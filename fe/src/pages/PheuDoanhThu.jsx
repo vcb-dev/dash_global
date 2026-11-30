@@ -71,7 +71,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   const applyChartFilter = useChartFilter();
   const [tableMode, setTableMode] = useState('kho');
   const apiFilters = useMemo(() => ({ ...filters, do_theo: doTheo }), [filters, doTheo]);
-  const { data, error, loading } = useApi('/api/pheu-doanh-thu', apiFilters, { skipCache: true });
+  const { data, error, loading } = useApi('/api/pheu-doanh-thu', apiFilters);
 
   const drawDaily = useCallback(
     (canvas) => {

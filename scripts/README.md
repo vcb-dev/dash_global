@@ -101,6 +101,7 @@ Chạy thẳng → schema `global` (trừ khi `run_draft.js`). Prefer draft trư
 | `check_pheu_jp_tc_vs_xuat.js` | Nhật 1–26/11: DT TC vs xuất (đơn TC xuất trước kỳ) |
 | `check_pheu_bridge.js` | Verify bridge waterfall + `nhom_don` + pheoOrders |
 | `check_pheu_chua_xuat_dt.js` | DT/tuổi đơn chốt chưa xuất vs cột fact |
+| `bench_api_timing.js` | Đo ms `filters` / `overview` / `pheu` (local DB) |
 
 ---
 

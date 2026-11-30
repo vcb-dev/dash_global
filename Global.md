@@ -117,6 +117,12 @@ Restart BE (PowerShell): kill process port 3847 nếu cần, `node server.js` tr
 
 **Schema:** `DB_SCHEMA` / `global` — helper `fq('table')` trong `be/lib/db.js`.
 
+**Perf (load nhanh hơn):**
+- `/api/filters`: bỏ `array_agg(DISTINCT ngay)`; sinh `data_days` trên Node; query song song; cache BE 5 phút.
+- `/api/overview`: `tonAsOf` tính 1 lần; SPU active không còn correlated `max(ngay)`; ~14 query chạy `Promise.all` qua pool.
+- `/api/pheu-doanh-thu`: KPI + daily song song; FE bỏ `skipCache`.
+- Cache API in-memory 90s (filters 300s); FE memory cache 60s. Bench: `node scripts/bench_api_timing.js`.
+
 ---
 
 ## Xuất Sapo / Shopify → CSV (up Supabase)

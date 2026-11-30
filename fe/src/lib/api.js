@@ -1,5 +1,6 @@
 const API_BASE = String(import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 const memory = new Map();
+const MEMORY_TTL_MS = 60_000;
 
 export function apiOrigin() {
   return API_BASE || window.location.origin;
@@ -77,7 +78,10 @@ export async function api(path, filters = {}, opts = {}) {
   }
 
   const key = u.toString();
-  if (!opts.skipCache && memory.has(key)) return memory.get(key);
+  if (!opts.skipCache && memory.has(key)) {
+    const hit = memory.get(key);
+    if (hit && Date.now() - hit.at < MEMORY_TTL_MS) return hit.value;
+  }
   const res = await fetch(key, { credentials: 'include', signal: opts.signal });
   if (res.status === 401) {
     bumpUnauthorized();
@@ -87,7 +91,7 @@ export async function api(path, filters = {}, opts = {}) {
   }
   if (!res.ok) throw new Error(await res.text());
   const json = await res.json();
-  memory.set(key, json);
+  memory.set(key, { at: Date.now(), value: json });
   if (memory.size > 40) memory.delete(memory.keys().next().value);
   return json;
 }

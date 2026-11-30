@@ -63,7 +63,8 @@ function qs(url) {
 }
 
 const API_CACHE = new Map();
-const API_CACHE_TTL = 20_000;
+const API_CACHE_TTL = 90_000;
+const FILTERS_CACHE_TTL = 300_000;
 
 function apiCacheKey(pathname, query) {
   return [
@@ -89,13 +90,18 @@ function apiCacheKey(pathname, query) {
   ].join('|');
 }
 
+function cacheTtl(pathname) {
+  if (pathname === '/api/filters') return FILTERS_CACHE_TTL;
+  return API_CACHE_TTL;
+}
+
 async function cachedJson(pathname, query, fn) {
   const key = apiCacheKey(pathname, query);
   const hit = API_CACHE.get(key);
-  if (hit && Date.now() - hit.at < API_CACHE_TTL) return hit.value;
+  if (hit && Date.now() - hit.at < cacheTtl(pathname)) return hit.value;
   const value = await fn();
   API_CACHE.set(key, { at: Date.now(), value });
-  if (API_CACHE.size > 80) API_CACHE.delete(API_CACHE.keys().next().value);
+  if (API_CACHE.size > 120) API_CACHE.delete(API_CACHE.keys().next().value);
   return value;
 }
 
@@ -137,7 +143,8 @@ async function handleApi(req, res, pathname, query) {
     pathname === '/api/pheu-orders'
       ? await fn()
       : await cachedJson(pathname, query, fn);
-  return send(res, req, 200, body, { 'Cache-Control': 'private, max-age=15' });
+  const maxAge = pathname === '/api/filters' ? 60 : 30;
+  return send(res, req, 200, body, { 'Cache-Control': `private, max-age=${maxAge}` });
 }
 
 async function handleAuth(req, res, pathname, query) {
