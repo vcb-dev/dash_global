@@ -56,7 +56,9 @@ Giữ login + bảo vệ API sau deploy; không commit `.env`.
 
 Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các trang dash gốc.
 
-**Hành động:** layout mock — bar Kỳ chốt + realtime; 3 card tóm tắt (mã/tồn/GT + badge thiếu·sắp hết·còn, bấm nhảy tới bảng); bảng **Ưu tiên** full width; dưới `grid-2` Theo dõi | Xả tồn (compact scroll). Note topbar: theo dõi danh mục ưu tiên tại chốt.
+**Hành động:** layout mock — bar Kỳ chốt + realtime; 3 card tóm tắt (mã/tồn/GT + badge thiếu·sắp hết·còn, bấm `scrollIntoView` — **không** dùng `href="#…"` để tránh lệch hash trang); bảng **Ưu tiên** full width; dưới `grid-2` Theo dõi | Xả tồn (compact scroll). Note topbar: theo dõi danh mục ưu tiên tại chốt.
+
+**Responsive (điện thoại/tablet ≤1100px):** sidebar drawer (☰ + backdrop, Esc đóng); topbar sticky blur; bộ lọc panel card (≤900px); KPI 2 cột, spark ẩn ≤560px; chart/table/Hành động 1 cột dễ đọc; safe-area; bảng font lớn hơn + scroll touch.
 
 ---
 

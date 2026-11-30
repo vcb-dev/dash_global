@@ -43,9 +43,16 @@ function packStats(pack) {
   };
 }
 
-function ActionCard({ href, tone, title, icon, stats, showAlert }) {
+function ActionCard({ targetId, tone, title, icon, stats, showAlert }) {
   return (
-    <a href={href} className={`hd-action-card hd-tone-${tone}`}>
+    <button
+      type="button"
+      className={`hd-action-card hd-tone-${tone}`}
+      onClick={() => {
+        const el = targetId ? document.getElementById(targetId) : null;
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }}
+    >
       <div className="hd-action-top">
         <span className="hd-action-icon" aria-hidden>
           {icon}
@@ -75,7 +82,7 @@ function ActionCard({ href, tone, title, icon, stats, showAlert }) {
       ) : (
         <div className="hd-action-badges muted">Không cảnh báo tồn</div>
       )}
-    </a>
+    </button>
   );
 }
 
@@ -249,7 +256,7 @@ function HanhDong({ filters, onSnapChange }) {
 
       <div className="hd-action-cards">
         <ActionCard
-          href="#hd-uu-tien"
+          targetId="hd-uu-tien"
           tone="navy"
           title="Ưu tiên về hàng / giữ stock"
           icon="✓"
@@ -257,7 +264,7 @@ function HanhDong({ filters, onSnapChange }) {
           showAlert
         />
         <ActionCard
-          href="#hd-theo-doi"
+          targetId="hd-theo-doi"
           tone="slate"
           title="Theo dõi"
           icon="◎"
@@ -265,7 +272,7 @@ function HanhDong({ filters, onSnapChange }) {
           showAlert
         />
         <ActionCard
-          href="#hd-xa-ton"
+          targetId="hd-xa-ton"
           tone="amber"
           title="Xả tồn / cắt đặt"
           icon="↓"

@@ -157,6 +157,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [filterOpts, setFilterOpts] = useState({ phan_khuc: [], phan_nhom: [] });
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [doTheo, setDoTheo] = useState('phat_sinh');
   const [openNavGroups, setOpenNavGroups] = useState(() => [
     pageGroup(
@@ -266,6 +267,24 @@ export default function App() {
   useEffect(() => {
     location.hash = page;
   }, [page]);
+
+  useEffect(() => {
+    document.body.classList.toggle('nav-lock', navOpen);
+    if (!navOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setNavOpen(false);
+    };
+    const onResize = () => {
+      if (window.matchMedia('(min-width: 1101px)').matches) setNavOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+      document.body.classList.remove('nav-lock');
+    };
+  }, [navOpen]);
 
   async function logout() {
     try {
@@ -656,8 +675,15 @@ export default function App() {
 
   return (
     <ChartFilterContext.Provider value={applyChartFilter}>
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
+      <button
+        type="button"
+        className="nav-backdrop"
+        aria-label="Đóng menu"
+        tabIndex={navOpen ? 0 : -1}
+        onClick={() => setNavOpen(false)}
+      />
+      <aside className={`sidebar${navOpen ? ' is-open' : ''}`} id="appSidebar">
         <div className="brand">Pancake BI</div>
         <nav className="nav">
           {navGroups.map((g) => {
@@ -705,6 +731,8 @@ export default function App() {
                         onClick={(e) => {
                           e.preventDefault();
                           setPage(p.id);
+                          setNavOpen(false);
+                          setFiltersOpen(false);
                         }}
                       >
                         <span className="nav-full">{p.label}</span>
@@ -729,6 +757,19 @@ export default function App() {
       </aside>
       <main className="main">
         <div className={`topbar${!meta.title && !meta.note ? ' topbar-filters-only' : ''}`}>
+          <button
+            type="button"
+            className="btn ghost nav-toggle"
+            aria-expanded={navOpen}
+            aria-controls="appSidebar"
+            aria-label={navOpen ? 'Đóng menu' : 'Mở menu'}
+            onClick={() => setNavOpen((v) => !v)}
+          >
+            <span className="toggle-ico" aria-hidden>
+              {navOpen ? '✕' : '☰'}
+            </span>
+            <span className="toggle-txt">Menu</span>
+          </button>
           {meta.title || meta.note ? (
             <div className="topbar-title">
               {meta.title ? <h1>{meta.title}</h1> : null}
@@ -739,11 +780,15 @@ export default function App() {
           ) : null}
           <button
             type="button"
-            className="btn ghost filter-toggle"
+            className={`btn ghost filter-toggle${filtersOpen ? ' is-on' : ''}`}
             aria-expanded={filtersOpen}
+            aria-label={filtersOpen ? 'Ẩn bộ lọc' : 'Hiện bộ lọc'}
             onClick={() => setFiltersOpen((v) => !v)}
           >
-            Bộ lọc
+            <span className="toggle-ico" aria-hidden>
+              ⌕
+            </span>
+            <span className="toggle-txt">{filtersOpen ? 'Ẩn lọc' : 'Bộ lọc'}</span>
           </button>
           <div className={`filters ${filtersOpen ? 'is-open' : ''}`} id="filtersPanel">
             {page === 'pheu-doanh-thu' ? (
