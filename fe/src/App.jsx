@@ -212,6 +212,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onUnauth = () => {
+      clearApiCache();
+      setUser(null);
+    };
+    window.addEventListener('auth:unauthorized', onUnauth);
+    return () => window.removeEventListener('auth:unauthorized', onUnauth);
+  }, []);
+
+  useEffect(() => {
     if (!user) return;
     api('/api/filters', applied)
       .then(setFilterOpts)

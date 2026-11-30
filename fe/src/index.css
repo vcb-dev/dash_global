@@ -1884,19 +1884,22 @@ table.data tfoot tr:hover td { background: #e8eef8; }
     width: min(300px, 88vw);
     z-index: 60;
     height: 100vh;
-    height: 100dvh;
     padding: 18px 14px calc(18px + env(safe-area-inset-bottom, 0px));
     flex-direction: column;
     flex-wrap: nowrap;
     align-items: stretch;
     overflow: auto;
-    transform: translateX(-105%);
+    -webkit-overflow-scrolling: touch;
+    transform: translate3d(-105%, 0, 0);
     transition: transform 0.22s ease;
     box-shadow: 10px 0 32px rgba(15, 23, 42, 0.3);
   }
+  @supports (height: 100dvh) {
+    .sidebar { height: 100dvh; }
+  }
   .sidebar.is-open,
   .app-shell.nav-open .sidebar {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   .brand {
     font-size: 1.05rem;

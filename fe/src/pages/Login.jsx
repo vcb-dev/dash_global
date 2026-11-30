@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { apiOrigin } from '../lib/api';
+import { apiOrigin, getJson } from '../lib/api';
 
 export default function Login({ onSuccess }) {
   const [username, setUsername] = useState('');
@@ -23,7 +23,14 @@ export default function Login({ onSuccess }) {
         setError(data.error || 'Đăng nhập thất bại');
         return;
       }
-      onSuccess?.(data.user);
+      const me = await getJson('/api/me').catch(() => null);
+      if (!me?.authenticated) {
+        setError(
+          'Đăng nhập OK nhưng trình duyệt không lưu phiên (thường gặp Safari). Dùng bản web mới nhất hoặc Chrome.'
+        );
+        return;
+      }
+      onSuccess?.(me.user || data.user);
     } catch {
       setError('Không kết nối được máy chủ');
     } finally {

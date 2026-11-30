@@ -100,6 +100,7 @@ function cookieSecure() {
 }
 
 function sessionCookie(value, maxAge) {
+  // SameSite=None; Secure: FE↔BE khác domain (direct). Cũng OK khi proxy same-origin (Vercel).
   const parts = [`session=${value}`, 'Path=/', 'HttpOnly', `Max-Age=${maxAge}`];
   if (cookieSecure()) {
     parts.push('SameSite=None', 'Secure');

@@ -60,6 +60,10 @@ Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các 
 
 **Responsive (điện thoại/tablet ≤1100px):** sidebar drawer (☰ + backdrop, Esc đóng); topbar sticky blur; bộ lọc panel card (≤900px); KPI 2 cột, spark ẩn ≤560px; chart/table/Hành động 1 cột dễ đọc; safe-area; bảng font lớn hơn + scroll touch.
 
+**Safari iOS trắng màn hình:** Vite 6 mặc định target Safari/iOS ≥16.4 — máy cũ hơn không parse bundle → trắng. Fix: `fe/vite.config.js` `build.target: ['es2019','safari13','ios13']` + ErrorBoundary trong `main.jsx`.
+
+**Safari iOS `unauthorized`:** FE Vercel gọi thẳng BE Railway = cookie third-party → Safari chặn. Fix: `fe/vercel.json` rewrite `/api`+`/auth` → Railway; **`VITE_API_BASE` để trống** (xóa biến trên Vercel nếu đang set URL Railway). Login kiểm tra `/api/me` sau khi đăng nhập; API 401 → về màn login.
+
 ---
 
 ## FE — Layout Phễu doanh thu

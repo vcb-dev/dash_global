@@ -27,9 +27,16 @@ export function filtersKey(filters = {}) {
   ].join('|');
 }
 
+function bumpUnauthorized() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+  }
+}
+
 export async function getJson(path, opts = {}) {
   const res = await fetch(`${apiOrigin()}${path}`, { credentials: 'include', signal: opts.signal });
   if (res.status === 401) {
+    if (!String(path).includes('/api/me')) bumpUnauthorized();
     const err = new Error('unauthorized');
     err.code = 401;
     throw err;
@@ -73,6 +80,7 @@ export async function api(path, filters = {}, opts = {}) {
   if (!opts.skipCache && memory.has(key)) return memory.get(key);
   const res = await fetch(key, { credentials: 'include', signal: opts.signal });
   if (res.status === 401) {
+    bumpUnauthorized();
     const err = new Error('unauthorized');
     err.code = 401;
     throw err;
