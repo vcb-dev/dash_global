@@ -25,7 +25,7 @@ description: >-
 | Frontend | `fe/` | `http://localhost:5173`, `VITE_API_URL` trỏ BE |
 | Backend | `be/` | `http://localhost:3847` |
 | Env BE | `be/.env` | `SUPABASE_DB_URL`, `DB_SCHEMA=global`, `FE_ORIGIN`, `AUTH_USERS` |
-| Login | FE + `/api/login` | `admin:DashGlobal2026`, `member:Member2026` (đổi trong `AUTH_USERS`, format `user:pass\|user2:pass2`) |
+| Login | FE + `/api/login` | `admin:Vienchibao@6688`, `member:Member2026` (đổi trong `AUTH_USERS`, format `user:pass\|user2:pass2`) |
 
 Chạy BE: `cd be && node server.js`. FE: `cd fe && npm run dev`.
 

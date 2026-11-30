@@ -177,6 +177,33 @@ button, input, select { font: inherit; }
   width: 100%;
   min-width: 0;
 }
+.login-pass-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.login-pass-wrap input {
+  padding-right: 42px;
+}
+.login-pass-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.login-pass-toggle:hover {
+  color: var(--navy);
+  background: rgba(15, 23, 42, 0.06);
+}
 .login-error {
   background: #fef2f2;
   color: var(--danger);

@@ -72,6 +72,29 @@ const KHOS = [
 
 const DEFAULT_FROM = '2026-10-01';
 const DEFAULT_TO = '2026-11-26';
+const RANGE_STORAGE_KEY = 'vcb_dash_range';
+
+function loadSavedRange() {
+  try {
+    const raw = sessionStorage.getItem(RANGE_STORAGE_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    if (j?.from && j?.to && String(j.from) <= String(j.to)) {
+      return { from: String(j.from), to: String(j.to) };
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function saveRange(from, to) {
+  try {
+    sessionStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify({ from, to }));
+  } catch {
+    /* ignore */
+  }
+}
 
 function groupPages() {
   const groups = [];
@@ -114,12 +137,13 @@ function pageGroup(pageId) {
 }
 
 export default function App() {
+  const savedRange = useMemo(() => loadSavedRange(), []);
   const [page, setPage] = useState(() => {
     const hash = location.hash.replace('#', '');
     return PAGES.some((p) => p.id === hash) ? hash : 'pheu-doanh-thu';
   });
-  const [from, setFrom] = useState(DEFAULT_FROM);
-  const [to, setTo] = useState(DEFAULT_TO);
+  const [from, setFrom] = useState(savedRange?.from || DEFAULT_FROM);
+  const [to, setTo] = useState(savedRange?.to || DEFAULT_TO);
   const [kho, setKho] = useState('All');
   const [phanKhuc, setPhanKhuc] = useState('All');
   const [phanNhom, setPhanNhom] = useState('All');
@@ -135,10 +159,10 @@ export default function App() {
   const [cauNoi, setCauNoi] = useState('All');
   const [pheuBuoc, setPheuBuoc] = useState('All');
   const [rangeBackup, setRangeBackup] = useState(null);
-  const [rangeReady, setRangeReady] = useState(false);
+  const [rangeReady, setRangeReady] = useState(!!savedRange);
   const [applied, setApplied] = useState({
-    from: DEFAULT_FROM,
-    to: DEFAULT_TO,
+    from: savedRange?.from || DEFAULT_FROM,
+    to: savedRange?.to || DEFAULT_TO,
     kho: 'All',
     phan_khuc: 'All',
     phan_nhom: 'All',
@@ -243,6 +267,7 @@ export default function App() {
     if (nextFrom > nextTo) nextFrom = nextTo;
     setFrom(nextFrom);
     setTo(nextTo);
+    saveRange(nextFrom, nextTo);
     if (stillDefault) setRangeBackup(null);
     setApplied((prev) => ({ ...prev, from: nextFrom, to: nextTo }));
     setRangeReady(true);
@@ -486,12 +511,16 @@ export default function App() {
 
   function applyNow(next) {
     clearTimeout(debounceRef.current);
+    if (next?.from && next?.to) saveRange(next.from, next.to);
     setApplied(next);
   }
 
   function applySoon(next) {
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setApplied(next), 180);
+    debounceRef.current = setTimeout(() => {
+      if (next?.from && next?.to) saveRange(next.from, next.to);
+      setApplied(next);
+    }, 180);
   }
 
   function applySpu(raw) {
@@ -911,22 +940,28 @@ export default function App() {
         ) : null}
 
         <div className="content">
-          {page === 'overview' ? <Overview filters={filters} /> : null}
-          {page === 'hanh-dong' ? (
-            <HanhDong filters={filters} onSnapChange={setSnapNow} />
-          ) : null}
-          {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} /> : null}
-          {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
-          {page === 'san-pham' ? <SanPham filters={filters} /> : null}
-          {page === 'ton-kho' ? <TonKho filters={filters} /> : null}
-          {page === 'day-ton-xau' ? (
-            <DayTonXau
-              filters={filters}
-              onSnapChange={setSnapNow}
-              onStatusChange={setDayStatusNow}
-            />
-          ) : null}
-          {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
+          {!rangeReady ? (
+            <div className="loading">Đang tải…</div>
+          ) : (
+            <>
+              {page === 'overview' ? <Overview filters={filters} /> : null}
+              {page === 'hanh-dong' ? (
+                <HanhDong filters={filters} onSnapChange={setSnapNow} />
+              ) : null}
+              {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} /> : null}
+              {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
+              {page === 'san-pham' ? <SanPham filters={filters} /> : null}
+              {page === 'ton-kho' ? <TonKho filters={filters} /> : null}
+              {page === 'day-ton-xau' ? (
+                <DayTonXau
+                  filters={filters}
+                  onSnapChange={setSnapNow}
+                  onStatusChange={setDayStatusNow}
+                />
+              ) : null}
+              {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
+            </>
+          )}
         </div>
       </main>
     </div>

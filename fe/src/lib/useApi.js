@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react';
-import { api, filtersKey } from './api';
+import { api, filtersKey, peekApi } from './api';
 
 export function useApi(path, filters, opts = {}) {
   const key = `${path}?${filtersKey(filters)}|skip=${opts.skipCache ? 1 : 0}`;
-  const [data, setData] = useState(null);
+  const cached = !opts.skipCache ? peekApi(path, filters) : null;
+  const [data, setData] = useState(cached);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
 
   useEffect(() => {
     const ac = new AbortController();
     let live = true;
-    setLoading(true);
+    const hit = !opts.skipCache ? peekApi(path, filters) : null;
+    if (hit) {
+      setData(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError('');
     api(path, filters, { signal: ac.signal, skipCache: !!opts.skipCache })
       .then((d) => {

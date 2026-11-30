@@ -25,7 +25,7 @@ const fq = (t) => `"${SCHEMA}"."${t}"`;
 const pool = new Pool({
   connectionString: ENV.SUPABASE_DB_URL,
   ssl: { rejectUnauthorized: false },
-  max: Number(ENV.DB_POOL_MAX || 8),
+  max: Number(ENV.DB_POOL_MAX || 12),
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 8_000,
   options: '-c statement_timeout=60000',

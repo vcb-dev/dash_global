@@ -25,7 +25,7 @@ description: >-
 | Frontend | `fe/` | `http://localhost:5173`, `VITE_API_URL` trỏ BE |
 | Backend | `be/` | `http://localhost:3847` |
 | Env BE | `be/.env` | `SUPABASE_DB_URL`, `DB_SCHEMA=global`, `FE_ORIGIN`, `AUTH_USERS` |
-| Login | FE + `/api/login` | `admin:DashGlobal2026`, `member:Member2026` (đổi trong `AUTH_USERS`, format `user:pass\|user2:pass2`) |
+| Login | FE + `/api/login` | `admin:Vienchibao@6688`, `member:Member2026` (đổi trong `AUTH_USERS`, format `user:pass\|user2:pass2`) |
 
 Chạy BE: `cd be && node server.js`. FE: `cd fe && npm run dev`.
 
@@ -118,10 +118,11 @@ Restart BE (PowerShell): kill process port 3847 nếu cần, `node server.js` tr
 **Schema:** `DB_SCHEMA` / `global` — helper `fq('table')` trong `be/lib/db.js`.
 
 **Perf (load nhanh hơn):**
-- `/api/filters`: bỏ `array_agg(DISTINCT ngay)`; sinh `data_days` trên Node; query song song; cache BE 5 phút.
+- `/api/filters`: bỏ `array_agg(DISTINCT ngay)`; sinh `data_days` trên Node; query song song; cache BE 10 phút.
 - `/api/overview`: `tonAsOf` tính 1 lần; SPU active không còn correlated `max(ngay)`; ~14 query chạy `Promise.all` qua pool.
-- `/api/pheu-doanh-thu`: KPI + daily song song; FE bỏ `skipCache`.
-- Cache API in-memory 90s (filters 300s); FE memory cache 60s. Bench: `node scripts/bench_api_timing.js`.
+- `/api/pheu-doanh-thu`: KPI/daily + đuôi (chua/SPU/kho/bridge/split/lead) song song qua pool (bỏ `withDb` giữ 1 connection); bench ~460ms (trước ~930ms).
+- Cache API in-memory 180s (filters 600s); warm cache lúc BE start; FE memory 120s + inflight dedupe + stale-while-revalidate (`peekApi`/`useApi`). Inflight **không** abort fetch chung (tránh StrictMode hủy request → kẹt “Đang tải…”).
+- FE: không fetch trang trước khi `rangeReady` (tránh double-query DEFAULT→clamp); nhớ kỳ lọc trong `sessionStorage`. Bench: `node scripts/bench_api_timing.js`.
 
 ---
 

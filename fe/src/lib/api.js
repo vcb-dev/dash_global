@@ -1,6 +1,7 @@
 const API_BASE = String(import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 const memory = new Map();
-const MEMORY_TTL_MS = 60_000;
+const inflight = new Map();
+const MEMORY_TTL_MS = 120_000;
 
 export function apiOrigin() {
   return API_BASE || window.location.origin;
@@ -82,20 +83,97 @@ export async function api(path, filters = {}, opts = {}) {
     const hit = memory.get(key);
     if (hit && Date.now() - hit.at < MEMORY_TTL_MS) return hit.value;
   }
-  const res = await fetch(key, { credentials: 'include', signal: opts.signal });
-  if (res.status === 401) {
-    bumpUnauthorized();
-    const err = new Error('unauthorized');
-    err.code = 401;
-    throw err;
+  if (!opts.skipCache && inflight.has(key)) {
+    return settleWithSignal(inflight.get(key), opts.signal);
   }
-  if (!res.ok) throw new Error(await res.text());
-  const json = await res.json();
-  memory.set(key, { at: Date.now(), value: json });
-  if (memory.size > 40) memory.delete(memory.keys().next().value);
-  return json;
+
+  // Không gắn AbortSignal vào fetch dùng chung — StrictMode/unmount abort
+  // trước đây hủy luôn request → lần sau nhận promise đã abort → kẹt "Đang tải…".
+  const req = (async () => {
+    const res = await fetch(key, { credentials: 'include' });
+    if (res.status === 401) {
+      bumpUnauthorized();
+      const err = new Error('unauthorized');
+      err.code = 401;
+      throw err;
+    }
+    if (!res.ok) throw new Error(await res.text());
+    const json = await res.json();
+    memory.set(key, { at: Date.now(), value: json });
+    if (memory.size > 40) memory.delete(memory.keys().next().value);
+    return json;
+  })();
+
+  if (!opts.skipCache) {
+    inflight.set(key, req);
+    req.finally(() => {
+      if (inflight.get(key) === req) inflight.delete(key);
+    });
+  }
+  return settleWithSignal(req, opts.signal);
+}
+
+function settleWithSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    return Promise.reject(err);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e);
+      }
+    );
+  });
+}
+
+export function peekApi(path, filters = {}) {
+  const u = new URL(path, apiOrigin() + '/');
+  if (filters.from) u.searchParams.set('from', filters.from);
+  if (filters.to) u.searchParams.set('to', filters.to);
+  if (filters.kho && filters.kho !== 'All') u.searchParams.set('kho', filters.kho);
+  if (filters.phan_khuc && filters.phan_khuc !== 'All') u.searchParams.set('phan_khuc', filters.phan_khuc);
+  if (filters.phan_nhom && filters.phan_nhom !== 'All') u.searchParams.set('phan_nhom', filters.phan_nhom);
+  if (filters.ma_cu_moi && filters.ma_cu_moi !== 'All') u.searchParams.set('ma_cu_moi', filters.ma_cu_moi);
+  if (filters.spu && filters.spu !== 'All') u.searchParams.set('spu', filters.spu);
+  if (filters.ngay_snapshot) u.searchParams.set('ngay_snapshot', filters.ngay_snapshot);
+  if (filters.trang_thai_day && filters.trang_thai_day !== 'All') {
+    u.searchParams.set('trang_thai_day', filters.trang_thai_day);
+  }
+  if (filters.flag_eta && filters.flag_eta !== 'All') u.searchParams.set('flag_eta', filters.flag_eta);
+  if (filters.trang_thai && filters.trang_thai !== 'All') u.searchParams.set('trang_thai', filters.trang_thai);
+  if (filters.tuoi_cho && filters.tuoi_cho !== 'All') u.searchParams.set('tuoi_cho', filters.tuoi_cho);
+  if (filters.lead_bucket && filters.lead_bucket !== 'All') {
+    u.searchParams.set('lead_bucket', filters.lead_bucket);
+  }
+  if (filters.cau_noi && filters.cau_noi !== 'All') u.searchParams.set('cau_noi', filters.cau_noi);
+  if (filters.pheu_buoc && filters.pheu_buoc !== 'All') u.searchParams.set('pheu_buoc', filters.pheu_buoc);
+  if (filters.do_theo) u.searchParams.set('do_theo', filters.do_theo);
+  if (filters.bucket) u.searchParams.set('bucket', filters.bucket);
+  if (path.includes('?')) {
+    const [base, qs] = path.split('?');
+    u.pathname = new URL(base, apiOrigin() + '/').pathname;
+    new URLSearchParams(qs).forEach((v, k) => u.searchParams.set(k, v));
+  }
+  const hit = memory.get(u.toString());
+  if (hit && Date.now() - hit.at < MEMORY_TTL_MS) return hit.value;
+  return null;
 }
 
 export function clearApiCache() {
   memory.clear();
+  inflight.clear();
 }

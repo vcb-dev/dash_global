@@ -63,8 +63,8 @@ function qs(url) {
 }
 
 const API_CACHE = new Map();
-const API_CACHE_TTL = 90_000;
-const FILTERS_CACHE_TTL = 300_000;
+const API_CACHE_TTL = 180_000;
+const FILTERS_CACHE_TTL = 600_000;
 
 function apiCacheKey(pathname, query) {
   return [
@@ -256,4 +256,13 @@ server.listen(PORT, () => {
   console.log(`CORS FE_ORIGIN: ${FE_ORIGIN}`);
   console.log(`Schema: ${ENV.DB_SCHEMA || 'global'}`);
   console.log(`Password login: ${auth.passwordAuthEnabled() ? 'on' : 'off'}`);
+  // Warm cache mặc định — lần mở dash đầu không chịu cold SQL đầy đủ.
+  setImmediate(() => {
+    const warmQ = { from: '2026-10-01', to: '2026-11-26', kho: 'All', do_theo: 'phat_sinh' };
+    Promise.all([
+      cachedJson('/api/filters', {}, () => queries.filterOptions()),
+      cachedJson('/api/overview', warmQ, () => queries.overview(warmQ)),
+      cachedJson('/api/pheu-doanh-thu', warmQ, () => queries.pheoDoanhThu(warmQ)),
+    ]).catch((e) => console.warn('warm cache:', e.message));
+  });
 });

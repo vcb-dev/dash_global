@@ -1965,7 +1965,7 @@ async function pheoDoanhThu(q) {
   const cauNoi = CAU_OK.has(String(q.cau_noi || '').trim()) ? String(q.cau_noi).trim() : '';
   const pheoBuoc = BUOC_OK.has(String(q.pheu_buoc || '').trim()) ? String(q.pheu_buoc).trim() : '';
   const hasSlice = !!(tuoiCho || leadBucket || cauNoi || pheoBuoc);
-  return withDb(async (c) => {
+  
     const p = [from, to];
     const ff = factFilters(q, p, 'f');
     const dimKpi = ensureDimJoin(ff);
@@ -2076,7 +2076,7 @@ async function pheoDoanhThu(q) {
       const pFocus = [from, to];
       const whereFocus = orderExtraWhere(pFocus);
       const focus = (
-        await c.query(
+        await dbQuery(
           `
         SELECT
           coalesce(sum(o.tong_sau_giam),0)::float AS dt,
@@ -2121,7 +2121,7 @@ async function pheoDoanhThu(q) {
       const pCohort = [from, to];
       const whereCohort = orderExtraWhere(pCohort);
       const cohort = (
-        await c.query(
+        await dbQuery(
           `
         SELECT
           coalesce(sum(o.tong_sau_giam),0)::float AS dt_chot,
@@ -2380,7 +2380,7 @@ async function pheoDoanhThu(q) {
       const pPrior = [priorFrom, priorTo];
       const wherePrior = orderExtraWhere(pPrior);
       const priorCohort = (
-        await c.query(
+        await dbQuery(
           `
         SELECT
           coalesce(sum(o.tong_sau_giam),0)::float AS dt_chot,
@@ -2421,8 +2421,10 @@ async function pheoDoanhThu(q) {
     if (tuoiCho) {
       tuoiStatusExtra = ` AND ${ageBucketSql('$2')} = ${pushParams(pChua, tuoiCho)}`;
     }
-    const chuaXuatByStatus = (
-      await c.query(
+    const pChuaAge = [from, to];
+    const whereChuaAge = orderExtraWhere(pChuaAge, { skipTuoi: true });
+    const [chuaStatusRes, chuaAgeRes] = await Promise.all([
+      dbQuery(
         `
       SELECT o.trang_thai_ten AS trang_thai,
              count(*)::int AS don,
@@ -2435,13 +2437,8 @@ async function pheoDoanhThu(q) {
       GROUP BY 1
       ORDER BY don DESC`,
         pChua
-      )
-    ).rows;
-
-    const pChuaAge = [from, to];
-    const whereChuaAge = orderExtraWhere(pChuaAge, { skipTuoi: true });
-    const chuaXuatByAge = (
-      await c.query(
+      ),
+      dbQuery(
         `
       SELECT
         ${ageBucketSql('$2')} AS bucket,
@@ -2453,8 +2450,10 @@ async function pheoDoanhThu(q) {
         AND o.trang_thai_ten IN ('waitting','submitted','new')
       GROUP BY 1`,
         pChuaAge
-      )
-    ).rows;
+      ),
+    ]);
+    const chuaXuatByStatus = chuaStatusRes.rows;
+    const chuaXuatByAge = chuaAgeRes.rows;
     const ageOrder = ['0-3', '4-7', '8-14', '15-30', '>30'];
     const ageLabel = {
       '0-3': '0–3 ngày',
@@ -2550,9 +2549,7 @@ async function pheoDoanhThu(q) {
         GROUP BY f.spu_key
       )`;
 
-    const bySpu = (
-      await c.query(
-        `
+    const bySpuSql = `
       WITH ${chotSpuCte},
       xuat AS (
         SELECT z.spu_key,
@@ -2648,16 +2645,14 @@ async function pheoDoanhThu(q) {
       WHERE 1=1 ${dimSpuWhere}
         AND (x.dt_chot <> 0 OR x.dt_xuat <> 0 OR x.dt_thanh_cong <> 0 OR x.dt_hoan <> 0 OR x.don_waitting > 0)
       ORDER BY x.dt_chot DESC NULLS LAST
-      LIMIT 200`,
-        pSpu
-      )
-    ).rows;
+      LIMIT 200`;
 
     const pKhoDt = [from, to];
     const ffKho = factFilters(q, pKhoDt, 'f');
     const dimKho = ensureDimJoin(ffKho);
 
-    let chotByKho;
+    let chotByKhoSql;
+    let chotByKhoParams;
     if (doTheo === 'nhom_don') {
       const pKhoChot = [from, to];
       let whereKhoChot = '';
@@ -2665,22 +2660,17 @@ async function pheoDoanhThu(q) {
       if (q.trang_thai && q.trang_thai !== 'All') {
         whereKhoChot += ` AND o.trang_thai_ten = ${pushParams(pKhoChot, q.trang_thai)}`;
       }
-      chotByKho = (
-        await c.query(
-          `
+      chotByKhoParams = pKhoChot;
+      chotByKhoSql = `
         SELECT o.kho,
                coalesce(sum(o.tong_sau_giam),0)::float AS dt_chot,
                count(*)::int AS don_chot
         FROM ${fq('fact_don_hang_moi_nhat')} o
         WHERE o.ngay BETWEEN $1::date AND $2::date ${whereKhoChot}
-        GROUP BY o.kho`,
-          pKhoChot
-        )
-      ).rows;
+        GROUP BY o.kho`;
     } else {
-      chotByKho = (
-        await c.query(
-          `
+      chotByKhoParams = pKhoDt;
+      chotByKhoSql = `
         SELECT f.kho,
                sum(f.order_revenue_vnd)::float AS dt_chot,
                sum(f.don_chot)::float AS don_chot
@@ -2688,10 +2678,7 @@ async function pheoDoanhThu(q) {
         ${dimKho.join}
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ffKho.where}
           ${notDichVuDt(dimKho.dim)}
-        GROUP BY f.kho`,
-          pKhoDt
-        )
-      ).rows;
+        GROUP BY f.kho`;
     }
 
     const pKhoXuat = [from, to];
@@ -2704,18 +2691,6 @@ async function pheoDoanhThu(q) {
       doTheo === 'nhom_don'
         ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date`
         : `o.ngay_xuat BETWEEN $1::date AND $2::date`;
-    const xuatByKho = (
-      await c.query(
-        `
-      SELECT o.kho,
-             coalesce(sum(o.tong_sau_giam),0)::float AS dt_xuat,
-             count(*)::int AS don_xuat
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      WHERE ${khoXuatPred} ${whereKhoXuat}
-      GROUP BY o.kho`,
-        pKhoXuat
-      )
-    ).rows;
 
     const pKhoTc = [from, to];
     let whereKhoTc = '';
@@ -2727,8 +2702,28 @@ async function pheoDoanhThu(q) {
       doTheo === 'nhom_don'
         ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date`
         : `o.ngay_thanh_cong BETWEEN $1::date AND $2::date`;
-    const tcByKho = (
-      await c.query(
+
+    const pKhoHoan = [from, to];
+    let whereKhoHoan = '';
+    if (q.kho && q.kho !== 'All') whereKhoHoan += ` AND o.kho = ${pushParams(pKhoHoan, q.kho)}`;
+    if (q.trang_thai && q.trang_thai !== 'All') {
+      whereKhoHoan += ` AND o.trang_thai_ten = ${pushParams(pKhoHoan, q.trang_thai)}`;
+    }
+
+    const [bySpuRes, chotKhoRes, xuatKhoRes, tcKhoRes, hoanKhoRes] = await Promise.all([
+      dbQuery(bySpuSql, pSpu),
+      dbQuery(chotByKhoSql, chotByKhoParams),
+      dbQuery(
+        `
+      SELECT o.kho,
+             coalesce(sum(o.tong_sau_giam),0)::float AS dt_xuat,
+             count(*)::int AS don_xuat
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      WHERE ${khoXuatPred} ${whereKhoXuat}
+      GROUP BY o.kho`,
+        pKhoXuat
+      ),
+      dbQuery(
         `
       SELECT o.kho,
              coalesce(sum(o.tong_sau_giam),0)::float AS dt_thanh_cong,
@@ -2737,17 +2732,8 @@ async function pheoDoanhThu(q) {
       WHERE ${khoTcPred} ${whereKhoTc}
       GROUP BY o.kho`,
         pKhoTc
-      )
-    ).rows;
-
-    const pKhoHoan = [from, to];
-    let whereKhoHoan = '';
-    if (q.kho && q.kho !== 'All') whereKhoHoan += ` AND o.kho = ${pushParams(pKhoHoan, q.kho)}`;
-    if (q.trang_thai && q.trang_thai !== 'All') {
-      whereKhoHoan += ` AND o.trang_thai_ten = ${pushParams(pKhoHoan, q.trang_thai)}`;
-    }
-    const hoanByKho = (
-      await c.query(
+      ),
+      dbQuery(
         `
       SELECT o.kho,
              coalesce(sum(o.tong_sau_giam),0)::float AS dt_hoan,
@@ -2757,8 +2743,13 @@ async function pheoDoanhThu(q) {
         AND o.trang_thai_ten IN ('returned','part_returned')
       GROUP BY o.kho`,
         pKhoHoan
-      )
-    ).rows;
+      ),
+    ]);
+    const bySpu = bySpuRes.rows;
+    const chotByKho = chotKhoRes.rows;
+    const xuatByKho = xuatKhoRes.rows;
+    const tcByKho = tcKhoRes.rows;
+    const hoanByKho = hoanKhoRes.rows;
 
     const khoMap = new Map();
     const ensureKho = (kho) => {
@@ -2804,13 +2795,24 @@ async function pheoDoanhThu(q) {
       }))
       .sort((a, b) => b.dt_chot - a.dt_chot);
 
-    let bridge_xuat_tc = null;
+    const pLead = [from, to];
+    const whereLead = orderExtraWhere(pLead, { skipLead: true, skipCau: true, skipBuoc: true, skipTuoi: true });
+    const leadPred =
+      doTheo === 'nhom_don'
+        ? `o.ngay BETWEEN $1::date AND $2::date
+           AND o.ngay_xuat IS NOT NULL
+           AND o.ngay_thanh_cong IS NOT NULL
+           AND o.ngay_thanh_cong <= $2::date`
+        : `o.ngay_thanh_cong BETWEEN $1::date AND $2::date
+           AND o.ngay_xuat IS NOT NULL`;
+
+    let bridgeP = Promise.resolve(null);
+    let splitP = Promise.resolve(null);
     if (doTheo === 'phat_sinh' && !tuoiCho) {
       const pBridge = [from, to];
       const whereBridge = orderExtraWhere(pBridge, { skipCau: true, skipLead: true, skipBuoc: true });
-      const bridge = (
-        await c.query(
-          `
+      bridgeP = dbQuery(
+        `
         SELECT
           coalesce(sum(o.tong_sau_giam) FILTER (
             WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
@@ -2842,49 +2844,13 @@ async function pheoDoanhThu(q) {
           )::int AS don_tc_trong_ky
         FROM ${fq('fact_don_hang_moi_nhat')} o
         WHERE 1=1 ${whereBridge}`,
-          pBridge
-        )
-      ).rows[0];
-      bridge_xuat_tc = {
-        xuat_trong_ky: {
-          bucket: 'xuat_trong_ky',
-          label: 'DT xuất trong kỳ',
-          dt: bridge?.dt_xuat_trong_ky || 0,
-          don: bridge?.don_xuat_trong_ky || 0,
-          sign: 0,
-        },
-        xuat_truoc_tc_trong_ky: {
-          bucket: 'xuat_truoc_tc_trong_ky',
-          label: 'Xuất trước kỳ, TC trong kỳ',
-          dt: bridge?.dt_xuat_truoc_tc_trong_ky || 0,
-          don: bridge?.don_xuat_truoc_tc_trong_ky || 0,
-          sign: 1,
-        },
-        xuat_trong_ky_chua_tc: {
-          bucket: 'xuat_trong_ky_chua_tc',
-          label: 'Xuất trong kỳ, chưa TC',
-          dt: bridge?.dt_xuat_trong_ky_chua_tc || 0,
-          don: bridge?.don_xuat_trong_ky_chua_tc || 0,
-          sign: -1,
-        },
-        tc_trong_ky: {
-          bucket: 'tc_trong_ky',
-          label: 'DT thành công trong kỳ',
-          dt: bridge?.dt_tc_trong_ky || 0,
-          don: bridge?.don_tc_trong_ky || 0,
-          sign: 0,
-        },
-      };
-    }
+        pBridge
+      ).then((r) => r.rows[0]);
 
-    // Phễu 2 phần (chỉ phát sinh): màu = đi tiếp từ bước trên trong kỳ; xám = mang từ trước kỳ.
-    let funnel_split = null;
-    if (doTheo === 'phat_sinh' && !tuoiCho) {
       const pSplit = [from, to];
       const whereSplit = orderExtraWhere(pSplit, { skipCau: true, skipLead: true, skipBuoc: true });
-      const split = (
-        await c.query(
-          `
+      splitP = dbQuery(
+        `
         SELECT
           coalesce(sum(o.tong_sau_giam) FILTER (
             WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
@@ -2920,9 +2886,93 @@ async function pheoDoanhThu(q) {
           )::int AS don_tc_xuat_truoc
         FROM ${fq('fact_don_hang_moi_nhat')} o
         WHERE 1=1 ${whereSplit}`,
-          pSplit
-        )
-      ).rows[0];
+        pSplit
+      ).then((r) => r.rows[0]);
+    }
+
+    const [bridge, split, leadStats, leadRaw] = await Promise.all([
+      bridgeP,
+      splitP,
+      dbQuery(
+        `
+      SELECT
+        count(*)::int AS don_total,
+        coalesce(
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY (o.ngay_thanh_cong - o.ngay_xuat)),
+          0
+        )::float AS median_days,
+        CASE WHEN count(*) = 0 THEN NULL
+             ELSE count(*) FILTER (
+               WHERE (o.ngay_thanh_cong - o.ngay_xuat) <= 2
+             )::float / count(*)::float
+        END AS pct_le_2,
+        CASE WHEN count(*) = 0 THEN NULL
+             ELSE count(*) FILTER (
+               WHERE (o.ngay_thanh_cong - o.ngay_xuat) <= 5
+             )::float / count(*)::float
+        END AS pct_le_5,
+        count(*) FILTER (
+          WHERE (o.ngay_thanh_cong - o.ngay_xuat) >= 6
+        )::int AS don_ge_6
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      WHERE ${leadPred} ${whereLead}`,
+        pLead
+      ).then((r) => r.rows[0]),
+      dbQuery(
+        `
+      SELECT
+        CASE
+          WHEN (o.ngay_thanh_cong - o.ngay_xuat) <= 5
+            THEN (o.ngay_thanh_cong - o.ngay_xuat)::text
+          WHEN (o.ngay_thanh_cong - o.ngay_xuat) <= 9 THEN '6-9'
+          WHEN (o.ngay_thanh_cong - o.ngay_xuat) <= 14 THEN '10-14'
+          ELSE '15+'
+        END AS bucket,
+        count(*)::int AS don,
+        coalesce(sum(o.tong_sau_giam),0)::float AS dt
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      WHERE ${leadPred} ${whereLead}
+      GROUP BY 1`,
+        pLead
+      ).then((r) => r.rows),
+    ]);
+
+    let bridge_xuat_tc = null;
+    if (bridge) {
+      bridge_xuat_tc = {
+        xuat_trong_ky: {
+          bucket: 'xuat_trong_ky',
+          label: 'DT xuất trong kỳ',
+          dt: bridge?.dt_xuat_trong_ky || 0,
+          don: bridge?.don_xuat_trong_ky || 0,
+          sign: 0,
+        },
+        xuat_truoc_tc_trong_ky: {
+          bucket: 'xuat_truoc_tc_trong_ky',
+          label: 'Xuất trước kỳ, TC trong kỳ',
+          dt: bridge?.dt_xuat_truoc_tc_trong_ky || 0,
+          don: bridge?.don_xuat_truoc_tc_trong_ky || 0,
+          sign: 1,
+        },
+        xuat_trong_ky_chua_tc: {
+          bucket: 'xuat_trong_ky_chua_tc',
+          label: 'Xuất trong kỳ, chưa TC',
+          dt: bridge?.dt_xuat_trong_ky_chua_tc || 0,
+          don: bridge?.don_xuat_trong_ky_chua_tc || 0,
+          sign: -1,
+        },
+        tc_trong_ky: {
+          bucket: 'tc_trong_ky',
+          label: 'DT thành công trong kỳ',
+          dt: bridge?.dt_tc_trong_ky || 0,
+          don: bridge?.don_tc_trong_ky || 0,
+          sign: 0,
+        },
+      };
+    }
+
+    let funnel_split = null;
+    if (split) {
       const pctOf = (a, b) => (b ? a / b : null);
       const xuatTuChotDt = Number(split?.dt_xuat_tu_chot_ky) || 0;
       const xuatTuChotDon = Number(split?.don_xuat_tu_chot_ky) || 0;
@@ -2994,63 +3044,6 @@ async function pheoDoanhThu(q) {
         ],
       };
     }
-
-    const pLead = [from, to];
-    const whereLead = orderExtraWhere(pLead, { skipLead: true, skipCau: true, skipBuoc: true, skipTuoi: true });
-    const leadPred =
-      doTheo === 'nhom_don'
-        ? `o.ngay BETWEEN $1::date AND $2::date
-           AND o.ngay_xuat IS NOT NULL
-           AND o.ngay_thanh_cong IS NOT NULL
-           AND o.ngay_thanh_cong <= $2::date`
-        : `o.ngay_thanh_cong BETWEEN $1::date AND $2::date
-           AND o.ngay_xuat IS NOT NULL`;
-    const leadStats = (
-      await c.query(
-        `
-      SELECT
-        count(*)::int AS don_total,
-        coalesce(
-          percentile_cont(0.5) WITHIN GROUP (ORDER BY (o.ngay_thanh_cong - o.ngay_xuat)),
-          0
-        )::float AS median_days,
-        CASE WHEN count(*) = 0 THEN NULL
-             ELSE count(*) FILTER (
-               WHERE (o.ngay_thanh_cong - o.ngay_xuat) <= 2
-             )::float / count(*)::float
-        END AS pct_le_2,
-        CASE WHEN count(*) = 0 THEN NULL
-             ELSE count(*) FILTER (
-               WHERE (o.ngay_thanh_cong - o.ngay_xuat) <= 5
-             )::float / count(*)::float
-        END AS pct_le_5,
-        count(*) FILTER (
-          WHERE (o.ngay_thanh_cong - o.ngay_xuat) >= 6
-        )::int AS don_ge_6
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      WHERE ${leadPred} ${whereLead}`,
-        pLead
-      )
-    ).rows[0];
-    const leadRaw = (
-      await c.query(
-        `
-      SELECT
-        CASE
-          WHEN (o.ngay_thanh_cong - o.ngay_xuat) <= 5
-            THEN (o.ngay_thanh_cong - o.ngay_xuat)::text
-          WHEN (o.ngay_thanh_cong - o.ngay_xuat) <= 9 THEN '6-9'
-          WHEN (o.ngay_thanh_cong - o.ngay_xuat) <= 14 THEN '10-14'
-          ELSE '15+'
-        END AS bucket,
-        count(*)::int AS don,
-        coalesce(sum(o.tong_sau_giam),0)::float AS dt
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      WHERE ${leadPred} ${whereLead}
-      GROUP BY 1`,
-        pLead
-      )
-    ).rows;
     const leadKeys = ['0', '1', '2', '3', '4', '5', '6-9', '10-14', '15+'];
     const leadMap = new Map(leadRaw.map((r) => [String(r.bucket), r]));
     const lead_time_xuat_tc = {
@@ -3093,10 +3086,8 @@ async function pheoDoanhThu(q) {
           ? 'Theo nhóm đơn: cohort o.ngay ∈ kỳ; xuất/TC = đã xảy ra đến ngày kết thúc kỳ (tỷ lệ ≤100%).'
           : 'Theo ngày phát sinh: phễu 2 phần — màu = đi tiếp trong kỳ từ bước trên; xám = mang từ trước kỳ.',
     };
-  });
 }
 
-/** Danh sách đơn theo bucket cầu nối Xuất→TC (Phễu). */
 async function pheoOrders(q) {
   const { from, to } = parseRange(q);
   const bucket = String(q.bucket || '').trim();
