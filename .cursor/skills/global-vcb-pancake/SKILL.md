@@ -58,6 +58,13 @@ Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các 
 
 ---
 
+## FE — Layout Phễu doanh thu
+
+- Toggle phát sinh | nhóm đơn (`do_theo` trong cache key); KPI **DT % · đơn %**; Phễu `skipCache`.
+- Phát sinh = 3 cột; tuổi đơn chưa xuất; lead time 4 ô KPI + đuôi xám; daily tension 0.
+
+File: `fe/src/pages/PheuDoanhThu.jsx`, `FunnelVisual.jsx`, `PheuBridgeWaterfall.jsx`.
+
 ## FE — Layout Overview (lỗi hay gặp)
 
 **Triệu chứng:** bảng “Chi tiết theo kho” chỉ rộng nửa card; hai card “kho” và “Tổng SPU” dính sát; “Danh sách đang bỏ” bị cắt cột khi xếp ngang.
@@ -70,8 +77,10 @@ Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các 
 **Chuẩn hiện tại:**
 
 - Wrapper trang: `className="page-stack"` — CSS `display: flex; flex-direction: column; gap: 18px`.
-- Phần SPU: `spu-panels` **xếp dọc** (`Theo phân khúc` rồi `Danh sách đang bỏ`), mỗi khối `spu-panel`, bảng `width: 100%` trong `.table-wrap`.
-- `table.data`: `table-layout: auto`; tránh `nowrap` hàng loạt trên cột dài (Tên).
+- Bảng dưới chart: `grid-2 overview-tables` — trái `overview-left-stack` (**Chi tiết theo kho** rồi **Danh sách đang bỏ**); phải **Tổng SPU** (chỉ Theo phân khúc).
+- **Danh sách đang bỏ:** mã bỏ khỏi Tổng SPU; **Tra mã · đang giữ / đang bỏ** nằm trong card này (không đặt ở card Tổng SPU); bảng thu gọn scroll (`.overview-bo-card`); không cột Phân khúc.
+- **Click phân khúc** trên `#overview` (Hàng mới / Bán chậm…): gọi `/api/spu-by-pk` → danh sách SPU **ngay trong card Tổng SPU** (SL cửa sổ, ngày nhập/tạo, tồn, Vì sao). Đóng = bấm lại hoặc nút Đóng.
+- `table.data`: `table-layout: auto`; tránh `nowrap` hàng loạt trên cột dài (Tên); không `compact` bảng full-width.
 
 File chính: `fe/src/pages/Overview.jsx`, `fe/src/index.css`, `fe/src/components/DataTable.jsx`.
 
@@ -151,7 +160,7 @@ Agent **không nhớ suông** từ chat cũ. Mỗi lần bắt đầu việc:
 
 **Sync UI từ Global:** diff render + CSS gốc → React component; không phá login/CI.
 
-**Sửa layout Overview:** dùng `page-stack`, không `compact` bảng full-width; SPU xếp dọc.
+**Sửa layout Overview:** `page-stack` + `overview-left-stack` (kho → đang bỏ + Tra mã giữ/bỏ); cột phải Tổng SPU/phân khúc; đang bỏ không cột phân khúc.
 
 **BE down:** đọc log terminal → DNS/pool → restart một process :3847.
 

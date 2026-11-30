@@ -1,0 +1,135 @@
+import { memo, useEffect, useState } from 'react';
+import { api } from '../lib/api';
+import { fmt } from '../lib/format';
+import { useChartFilter } from '../lib/chartFilter';
+import DataTable from './DataTable';
+
+const ROWS = [
+  { key: 'xuat_trong_ky', tone: 'base' },
+  { key: 'xuat_truoc_tc_trong_ky', tone: 'plus' },
+  { key: 'xuat_trong_ky_chua_tc', tone: 'minus' },
+  { key: 'tc_trong_ky', tone: 'result' },
+];
+
+function PheuBridgeWaterfall({ bridge, filters }) {
+  const applyChartFilter = useChartFilter();
+  const bucket = filters.cau_noi && filters.cau_noi !== 'All' ? filters.cau_noi : null;
+  const [orders, setOrders] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!bucket) {
+      setOrders(null);
+      setLoading(false);
+      setError('');
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    api('/api/pheu-orders', { ...filters, bucket }, { skipCache: true })
+      .then((res) => {
+        if (cancelled) return;
+        setOrders(res);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(String(e.message || e));
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bucket, filters]);
+
+  if (!bridge) return null;
+
+  const items = ROWS.map((r) => ({ ...r, ...(bridge[r.key] || {}) })).filter((r) => r.bucket);
+  const maxDt = Math.max(1, ...items.map((r) => Math.abs(Number(r.dt) || 0)));
+
+  return (
+    <div className="card pheo-bridge">
+      <h2>Cầu nối Xuất → Thành công</h2>
+      <p className="muted pheo-bridge-hint">Bấm hàng để lọc KPI + xem danh sách SPU</p>
+      <div className="pheo-bridge-rows">
+        {items.map((r) => {
+          const w = Math.max(4, (Math.abs(Number(r.dt) || 0) / maxDt) * 100);
+          const sign =
+            r.tone === 'plus' ? '+' : r.tone === 'minus' ? '−' : r.tone === 'result' ? '=' : '';
+          const on = bucket === r.bucket;
+          return (
+            <button
+              key={r.bucket}
+              type="button"
+              className={`pheo-bridge-row tone-${r.tone}${on ? ' on' : ''}`}
+              onClick={() => applyChartFilter({ cau_noi: r.bucket })}
+            >
+              <span className="pheo-bridge-label">
+                {sign ? <span className="pheo-bridge-sign">{sign}</span> : null}
+                {r.label}
+                <span className="muted"> ({fmt.num(r.don)} đơn)</span>
+              </span>
+              <span className="pheo-bridge-bar-wrap">
+                <span className="pheo-bridge-bar" style={{ width: `${w}%` }} />
+              </span>
+              <span className="pheo-bridge-dt num">
+                {r.tone === 'plus' ? '+' : r.tone === 'minus' ? '−' : ''}
+                {fmt.money(Math.abs(Number(r.dt) || 0))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {bucket ? (
+        <div className="pheo-bridge-orders">
+          {error ? <div className="error">{error}</div> : null}
+          {loading && !orders ? <div className="loading">Đang tải đơn…</div> : null}
+          {orders ? (
+            <DataTable
+              searchPlaceholder="Tìm SPU…"
+              wrapClassName="tall"
+              rows={orders.rows || []}
+              columns={[
+                {
+                  key: 'spu_key',
+                  label: 'SPU',
+                  search: true,
+                  sort: true,
+                  sortValue: (r) => r.spu_key || '',
+                },
+                { key: 'ten_san_pham', label: 'Tên SP' },
+                {
+                  key: 'ngay_xuat',
+                  label: 'Ngày xuất',
+                  sort: true,
+                  sortValue: (r) => r.ngay_xuat || '',
+                  render: (r) => r.ngay_xuat || '—',
+                },
+                {
+                  key: 'ngay_thanh_cong',
+                  label: 'Ngày TC',
+                  sort: true,
+                  sortValue: (r) => r.ngay_thanh_cong || '',
+                  render: (r) => r.ngay_thanh_cong || '—',
+                },
+                { key: 'kho', label: 'Kho' },
+                {
+                  key: 'dt',
+                  label: 'DT',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.dt,
+                  render: (r) => fmt.moneyFull(r.dt),
+                },
+              ]}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default memo(PheuBridgeWaterfall);

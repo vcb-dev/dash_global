@@ -1,6 +1,14 @@
 import { useMemo, useState } from 'react';
 
-export default function DataTable({ columns, rows, searchPlaceholder = 'Tìm…', footer, wrapClassName = '' }) {
+export default function DataTable({
+  columns,
+  rows,
+  searchPlaceholder = 'Tìm…',
+  footer,
+  wrapClassName = '',
+  onRowClick,
+  rowClassName,
+}) {
   const [sort, setSort] = useState({ key: null, dir: 'desc' });
   const [q, setQ] = useState('');
   const searchCols = columns.filter((c) => c.search);
@@ -46,10 +54,15 @@ export default function DataTable({ columns, rows, searchPlaceholder = 'Tìm…'
                 .filter(Boolean)
                 .join(' ');
               return (
-                <th key={col.key} className={className} onClick={() => toggleSort(col)}>
+                <th
+                  key={col.key}
+                  className={className}
+                  title={col.tip || undefined}
+                  onClick={() => toggleSort(col)}
+                >
                   {col.search ? (
                     <div className="th-search-wrap">
-                      <span className="th-label">
+                      <span className="th-label" title={col.tip || undefined}>
                         {col.sort ? <span className="sort-ind" aria-hidden="true" /> : null}
                         {col.label}
                       </span>
@@ -65,7 +78,10 @@ export default function DataTable({ columns, rows, searchPlaceholder = 'Tìm…'
                   ) : (
                     <>
                       {col.sort ? <span className="sort-ind" aria-hidden="true" /> : null}
-                      <span className="th-label">{col.label}</span>
+                      <span className="th-label" title={col.tip || undefined}>
+                        {col.label}
+                        {col.tip ? <span className="th-tip"> ⓘ</span> : null}
+                      </span>
                     </>
                   )}
                 </th>
@@ -82,7 +98,13 @@ export default function DataTable({ columns, rows, searchPlaceholder = 'Tìm…'
             </tr>
           ) : (
             visible.map((row, i) => (
-              <tr key={row._key || i}>
+              <tr
+                key={row._key || i}
+                className={[onRowClick ? 'row-click' : '', rowClassName ? rowClassName(row) : '']
+                  .filter(Boolean)
+                  .join(' ') || undefined}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+              >
                 {columns.map((col) => (
                   <td key={col.key} className={col.className || ''}>
                     {col.render ? col.render(row) : row[col.key]}

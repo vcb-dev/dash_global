@@ -78,6 +78,13 @@ function apiCacheKey(pathname, query) {
     query.ngay_snapshot || '',
     query.trang_thai_day || '',
     query.flag_eta || '',
+    query.trang_thai || '',
+    query.tuoi_cho || '',
+    query.lead_bucket || '',
+    query.cau_noi || '',
+    query.pheu_buoc || '',
+    query.do_theo || '',
+    query.bucket || '',
     query.key || '',
   ].join('|');
 }
@@ -117,12 +124,19 @@ async function handleApi(req, res, pathname, query) {
     '/api/phan-tich-dt': () => queries.phanTichDoanhThu(query),
     '/api/day-ton-xau': () => queries.dayTonXau(query),
     '/api/pheu-doanh-thu': () => queries.pheoDoanhThu(query),
+    '/api/pheu-orders': () => queries.pheoOrders(query),
     '/api/spu-check': () => queries.spuCheck(query),
+    '/api/spu-by-pk': () => queries.spuByPhanKhuc(query),
     '/api/filters': () => queries.filterOptions(),
   };
   const fn = map[pathname];
   if (!fn) return send(res, req, 404, { error: 'not found' });
-  const body = pathname === '/api/spu-check' ? await fn() : await cachedJson(pathname, query, fn);
+  const body =
+    pathname === '/api/spu-check' ||
+    pathname === '/api/spu-by-pk' ||
+    pathname === '/api/pheu-orders'
+      ? await fn()
+      : await cachedJson(pathname, query, fn);
   return send(res, req, 200, body, { 'Cache-Control': 'private, max-age=15' });
 }
 

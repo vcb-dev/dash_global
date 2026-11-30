@@ -72,20 +72,36 @@ function donutCenterPlugin(text, sub) {
     id: 'donutCenter',
     afterDraw(chart) {
       const meta = chart.getDatasetMeta(0);
-      if (!meta || !meta.data.length) return;
-      const { x, y } = meta.data[0];
+      if (!meta?.data?.length) return;
+      const arc = meta.data[0];
+      const { x, y } = arc;
+      const r = Number(arc.innerRadius) || 0;
+      if (r < 10) return;
       const ctx = chart.ctx;
+      const main = String(text ?? '');
+      const label = sub ? String(sub) : '';
       ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(8, r * 0.9), 0, Math.PI * 2);
+      ctx.clip();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if (sub) {
-        ctx.fillStyle = '#5b6b7a';
-        ctx.font = "600 11px 'Be Vietnam Pro', sans-serif";
-        ctx.fillText(sub, x, y - 14);
+      const maxW = r * 1.55;
+      let mainSize = Math.min(16, Math.max(10, r * 0.28));
+      let subSize = Math.min(10, Math.max(8, r * 0.16));
+      ctx.font = `800 ${mainSize}px 'Be Vietnam Pro', sans-serif`;
+      while (mainSize > 9 && ctx.measureText(main).width > maxW) {
+        mainSize -= 1;
+        ctx.font = `800 ${mainSize}px 'Be Vietnam Pro', sans-serif`;
       }
-      ctx.fillStyle = '#1b3a4b';
-      ctx.font = "800 22px 'Be Vietnam Pro', sans-serif";
-      ctx.fillText(text, x, y + (sub ? 8 : 0));
+      if (label) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = `600 ${subSize}px 'Be Vietnam Pro', sans-serif`;
+        ctx.fillText(label, x, y - mainSize * 0.62, maxW);
+      }
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `800 ${mainSize}px 'Be Vietnam Pro', sans-serif`;
+      ctx.fillText(main, x, y + (label ? mainSize * 0.38 : 0), maxW);
       ctx.restore();
     },
   };
@@ -96,6 +112,8 @@ export function bar(canvas, labels, values, opts = {}) {
   if (!canvas) return;
   const horizontal = !!opts.horizontal;
   const thick = opts.thick !== false;
+  const yFmt = opts.format === 'num' ? (v) => fmt.num(v) : (v) => moneyShort(v);
+  const tipFmt = opts.format === 'num' ? (v) => fmt.num(v) : (v) => moneyTip(v);
   canvas._chart = new Chart(canvas, {
     type: 'bar',
     data: {
@@ -103,11 +121,11 @@ export function bar(canvas, labels, values, opts = {}) {
       datasets: [
         {
           data: values,
-          backgroundColor: opts.color || COLORS.navy,
+          backgroundColor: opts.colors || opts.color || COLORS.navy,
           borderRadius: 10,
           maxBarThickness: opts.maxBarThickness || (horizontal ? (thick ? 52 : 28) : 56),
-          categoryPercentage: thick ? 0.72 : 0.6,
-          barPercentage: thick ? 0.9 : 0.75,
+          categoryPercentage: opts.categoryPercentage ?? (thick ? 0.72 : 0.6),
+          barPercentage: opts.barPercentage ?? (thick ? 0.9 : 0.75),
         },
       ],
     },
@@ -117,18 +135,27 @@ export function bar(canvas, labels, values, opts = {}) {
         indexAxis: horizontal ? 'y' : 'x',
         responsive: true,
         maintainAspectRatio: false,
-        layout: { padding: { top: 22, right: horizontal ? 56 : 8, left: horizontal ? 8 : 4, bottom: 4 } },
-        plugins: basePlugins({
-          datalabels: {
-            anchor: 'end',
-            align: horizontal ? 'end' : 'top',
-            offset: 4,
-            formatter: (v) => (opts.format === 'num' ? fmt.num(v) : moneyShort(v)),
+        layout: {
+          padding: {
+            top: opts.hideDatalabels ? 8 : 22,
+            right: horizontal ? 56 : 8,
+            left: horizontal ? 8 : 4,
+            bottom: 4,
           },
+        },
+        plugins: basePlugins({
+          datalabels: opts.hideDatalabels
+            ? { display: false }
+            : {
+                anchor: 'end',
+                align: horizontal ? 'end' : 'top',
+                offset: 4,
+                formatter: (v) => (opts.format === 'num' ? fmt.num(v) : moneyShort(v)),
+              },
           tooltip: {
             callbacks: {
               title: (items) => labels[items[0]?.dataIndex ?? 0] ?? '',
-              label: (c) => (opts.format === 'num' ? fmt.num(c.raw) : moneyTip(c.raw)),
+              label: (c) => tipFmt(c.raw),
             },
           },
         }),
@@ -139,19 +166,20 @@ export function bar(canvas, labels, values, opts = {}) {
               color: '#5b6b7a',
               font: { size: 11 },
               maxRotation: 0,
-              ...(horizontal ? { callback: (v) => moneyShort(v) } : {}),
+              ...(horizontal ? { callback: (v) => yFmt(v) } : {}),
             },
             border: { display: false },
           },
           y: {
             grid: { color: horizontal ? 'transparent' : '#edf1f5', drawBorder: false },
+            beginAtZero: true,
             ticks: {
               color: '#5b6b7a',
               font: { size: 12, weight: horizontal ? '600' : '400' },
               autoSkip: false,
               ...(horizontal
                 ? { callback(_v, i) { return labels[i] ?? ''; } }
-                : { callback: (v) => moneyShort(v) }),
+                : { callback: (v) => yFmt(v) }),
             },
             border: { display: false },
           },
@@ -288,7 +316,8 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
   const sum = values.reduce((a, b) => a + Number(b || 0), 0);
   const sumSafe = sum || 1;
   const centerMain = opts.center || (opts.format === 'num' ? fmt.num(sum) : moneyShort(sum));
-  const centerSub = opts.centerSub || 'Tổng';
+  const centerSub = opts.centerSub == null ? 'Tổng' : opts.centerSub;
+  const clean = opts.clean !== false;
   canvas._chart = new Chart(canvas, {
     type: 'doughnut',
     data: {
@@ -307,11 +336,11 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
         animation: false,
         responsive: true,
         maintainAspectRatio: false,
-        cutout: '58%',
-        layout: { padding: { top: 4, right: 4, bottom: 4, left: 4 } },
+        cutout: opts.cutout || '52%',
+        layout: { padding: { top: 2, right: opts.hideLegend ? 2 : 4, bottom: 2, left: 2 } },
         plugins: basePlugins({
           legend: {
-            display: true,
+            display: !opts.hideLegend,
             position: 'right',
             align: 'center',
             onClick: (_e, item) => {
@@ -323,7 +352,7 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
               boxHeight: 8,
               usePointStyle: true,
               pointStyle: 'circle',
-              padding: 10,
+              padding: 8,
               font: { size: 10 },
               generateLabels: (chart) => {
                 const ds = chart.data.datasets[0];
@@ -344,17 +373,31 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
               },
             },
           },
-          datalabels: {
-            color: '#fff',
-            font: { weight: '700', size: 10 },
-            formatter: (v) => {
-              const pct = (v / sumSafe) * 100;
-              if (pct < 8) return '';
-              const main = opts.format === 'num' ? fmt.num(v) : moneyShort(v);
-              return `${main}\n${pct.toFixed(0)}%`;
-            },
-            textAlign: 'center',
-          },
+          datalabels: clean
+            ? {
+                color: '#fff',
+                font: { weight: '700', size: opts.labelSize || 11 },
+                formatter: (v) => {
+                  const pct = (v / sumSafe) * 100;
+                  const min = opts.minLabelPct != null ? opts.minLabelPct : 3;
+                  if (pct < min) return '';
+                  return `${pct.toFixed(0)}%`;
+                },
+                textAlign: 'center',
+                clamp: true,
+                display: 'auto',
+              }
+            : {
+                color: '#fff',
+                font: { weight: '700', size: 10 },
+                formatter: (v) => {
+                  const pct = (v / sumSafe) * 100;
+                  if (pct < 8) return '';
+                  const main = opts.format === 'num' ? fmt.num(v) : moneyShort(v);
+                  return `${main}\n${pct.toFixed(0)}%`;
+                },
+                textAlign: 'center',
+              },
           tooltip: {
             callbacks: {
               label: (c) => {
@@ -388,7 +431,8 @@ export function multiLine(canvas, labels, series, opts = {}) {
       borderColor: color,
       backgroundColor: 'transparent',
       fill: false,
-      tension: 0.3,
+      tension: 0,
+      cubicInterpolationMode: 'monotone',
       pointRadius: dense ? 1.5 : 3,
       pointHoverRadius: 5,
       borderWidth: 2.2,

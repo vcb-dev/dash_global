@@ -19,15 +19,23 @@ const PAGES = [
     short: 'Phễu DT',
     group: 'Điều hành',
     title: 'Phễu doanh thu',
-    note: 'Theo dõi hành trình đơn hàng từ chốt → xuất → thành công',
+    note: '',
   },
-  { id: 'overview', label: 'Tổng quan điều hành', short: 'Tổng quan', group: 'Điều hành' },
+  {
+    id: 'overview',
+    label: 'Tổng quan điều hành',
+    short: 'Tổng quan',
+    group: 'Điều hành',
+    title: 'Tổng quan điều hành',
+    note: '',
+  },
   {
     id: 'hanh-dong',
     label: 'Hành động tuần này',
     short: 'Hành động',
     group: 'Điều hành',
     title: 'Hành động tuần này',
+    note: 'Theo dõi và xử lý các danh mục ưu tiên theo tình trạng tồn kho tại chốt.',
   },
   {
     id: 'phan-tich-dt',
@@ -78,6 +86,33 @@ function groupPages() {
   return groups;
 }
 
+const GROUP_ICON = {
+  'Điều hành': (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </svg>
+  ),
+  'Kinh doanh & sản phẩm': (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+      <path d="M3.3 7 12 12l8.7-5M12 22V12" />
+    </svg>
+  ),
+  'Tồn kho & cung ứng': (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M3 9.5 12 4l9 5.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5z" />
+      <path d="M9 21V12h6v9" />
+    </svg>
+  ),
+};
+
+function pageGroup(pageId) {
+  return PAGES.find((p) => p.id === pageId)?.group || PAGES[0].group;
+}
+
 export default function App() {
   const [page, setPage] = useState(() => {
     const hash = location.hash.replace('#', '');
@@ -95,6 +130,10 @@ export default function App() {
   const [trangThaiDay, setTrangThaiDay] = useState('All');
   const [flagEta, setFlagEta] = useState('All');
   const [trangThai, setTrangThai] = useState('All');
+  const [tuoiCho, setTuoiCho] = useState('All');
+  const [leadBucket, setLeadBucket] = useState('All');
+  const [cauNoi, setCauNoi] = useState('All');
+  const [pheuBuoc, setPheuBuoc] = useState('All');
   const [rangeBackup, setRangeBackup] = useState(null);
   const [rangeReady, setRangeReady] = useState(false);
   const [applied, setApplied] = useState({
@@ -109,16 +148,35 @@ export default function App() {
     trang_thai_day: 'All',
     flag_eta: 'All',
     trang_thai: 'All',
+    tuoi_cho: 'All',
+    lead_bucket: 'All',
+    cau_noi: 'All',
+    pheo_buoc: 'All',
   });
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [filterOpts, setFilterOpts] = useState({ phan_khuc: [], phan_nhom: [] });
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [doTheo, setDoTheo] = useState('phat_sinh');
+  const [openNavGroups, setOpenNavGroups] = useState(() => [
+    pageGroup(
+      typeof location !== 'undefined' ? location.hash.replace('#', '') : 'pheu-doanh-thu'
+    ),
+  ]);
+  const navClickTimer = useRef(null);
   const debounceRef = useRef(null);
   const stateRef = useRef({});
   const filters = useMemo(() => applied, [applied]);
   const meta = PAGES.find((p) => p.id === page) || {};
   const navGroups = useMemo(() => groupPages(), []);
+  const allNavTitles = useMemo(() => navGroups.map((g) => g.title), [navGroups]);
+
+  useEffect(() => {
+    const g = pageGroup(page);
+    setOpenNavGroups((cur) => (cur.includes(g) ? cur : [...cur, g]));
+  }, [page]);
+
+  useEffect(() => () => clearTimeout(navClickTimer.current), []);
 
   stateRef.current = {
     from,
@@ -133,6 +191,10 @@ export default function App() {
     trangThaiDay,
     flagEta,
     trangThai,
+    tuoiCho,
+    leadBucket,
+    cauNoi,
+    pheuBuoc,
     rangeBackup,
   };
 
@@ -229,6 +291,10 @@ export default function App() {
       trang_thai_day: s.trangThaiDay,
       flag_eta: s.flagEta,
       trang_thai: s.trangThai,
+      tuoi_cho: s.tuoiCho,
+      lead_bucket: s.leadBucket,
+      cau_noi: s.cauNoi,
+      pheo_buoc: s.pheuBuoc,
       ...patch,
     };
   }
@@ -245,8 +311,20 @@ export default function App() {
     let nextSpu = s.spu;
     let nextFlag = s.flagEta;
     let nextTrangThai = s.trangThai;
+    let nextTuoiCho = s.tuoiCho;
+    let nextLead = s.leadBucket;
+    let nextCau = s.cauNoi;
+    let nextBuoc = s.pheuBuoc;
     let nextBackup = s.rangeBackup;
     let changed = false;
+
+    const clearSlices = () => {
+      nextTuoiCho = 'All';
+      nextLead = 'All';
+      nextCau = 'All';
+      nextBuoc = 'All';
+    };
+    const toggleSlice = (cur, v) => (cur === v ? 'All' : v);
 
     for (const [key, raw] of Object.entries(patch || {})) {
       if (raw == null || raw === '') continue;
@@ -306,6 +384,38 @@ export default function App() {
         const v = String(raw);
         nextTrangThai = s.trangThai === v ? 'All' : v;
         changed = true;
+        continue;
+      }
+      if (key === 'tuoi_cho') {
+        const v = String(raw);
+        const next = toggleSlice(s.tuoiCho, v);
+        clearSlices();
+        nextTuoiCho = next;
+        changed = true;
+        continue;
+      }
+      if (key === 'lead_bucket') {
+        const v = String(raw);
+        const next = toggleSlice(s.leadBucket, v);
+        clearSlices();
+        nextLead = next;
+        changed = true;
+        continue;
+      }
+      if (key === 'cau_noi') {
+        const v = String(raw);
+        const next = toggleSlice(s.cauNoi, v);
+        clearSlices();
+        nextCau = next;
+        changed = true;
+        continue;
+      }
+      if (key === 'pheu_buoc') {
+        const v = String(raw);
+        const next = toggleSlice(s.pheuBuoc, v);
+        clearSlices();
+        nextBuoc = next;
+        changed = true;
       }
     }
     if (!changed) return;
@@ -320,6 +430,10 @@ export default function App() {
     setSpuInput(nextSpu === 'All' ? '' : nextSpu);
     setFlagEta(nextFlag);
     setTrangThai(nextTrangThai);
+    setTuoiCho(nextTuoiCho);
+    setLeadBucket(nextLead);
+    setCauNoi(nextCau);
+    setPheuBuoc(nextBuoc);
     setRangeBackup(nextBackup);
     clearApiCache();
     clearTimeout(debounceRef.current);
@@ -335,6 +449,10 @@ export default function App() {
       trang_thai_day: s.trangThaiDay,
       flag_eta: nextFlag,
       trang_thai: nextTrangThai,
+      tuoi_cho: nextTuoiCho,
+      lead_bucket: nextLead,
+      cau_noi: nextCau,
+      pheo_buoc: nextBuoc,
     });
   }, []);
 
@@ -348,14 +466,20 @@ export default function App() {
     debounceRef.current = setTimeout(() => setApplied(next), 180);
   }
 
-  function apply() {
-    const q = String(spuInput || '')
+  function applySpu(raw) {
+    const q = String(raw ?? spuInput ?? '')
       .trim()
       .toUpperCase();
     setSpu(q || 'All');
     setSpuInput(q);
-    applyNow(buildFilters({ spu: q || 'All' }));
+    applySoon(buildFilters({ spu: q || 'All' }));
     if (window.matchMedia('(max-width: 900px)').matches) setFiltersOpen(false);
+  }
+
+  function onSpuChange(value) {
+    setSpuInput(value);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => applySpu(value), 320);
   }
 
   function setKhoNow(next) {
@@ -418,6 +542,18 @@ export default function App() {
     } else if (key === 'trang_thai') {
       setTrangThai('All');
       applyNow(buildFilters({ trang_thai: 'All' }));
+    } else if (key === 'tuoi_cho') {
+      setTuoiCho('All');
+      applyNow(buildFilters({ tuoi_cho: 'All' }));
+    } else if (key === 'lead_bucket') {
+      setLeadBucket('All');
+      applyNow(buildFilters({ lead_bucket: 'All' }));
+    } else if (key === 'cau_noi') {
+      setCauNoi('All');
+      applyNow(buildFilters({ cau_noi: 'All' }));
+    } else if (key === 'pheu_buoc') {
+      setPheuBuoc('All');
+      applyNow(buildFilters({ pheo_buoc: 'All' }));
     } else if (key === 'all') {
       const restore = rangeBackup;
       setKho('All');
@@ -428,6 +564,10 @@ export default function App() {
       setSpuInput('');
       setFlagEta('All');
       setTrangThai('All');
+      setTuoiCho('All');
+      setLeadBucket('All');
+      setCauNoi('All');
+      setPheuBuoc('All');
       if (restore) {
         setFrom(restore.from);
         setTo(restore.to);
@@ -442,12 +582,30 @@ export default function App() {
           spu: 'All',
           flag_eta: 'All',
           trang_thai: 'All',
+          tuoi_cho: 'All',
+          lead_bucket: 'All',
+          cau_noi: 'All',
+          pheo_buoc: 'All',
           ...(restore ? { from: restore.from, to: restore.to } : {}),
         })
       );
     }
   }
 
+  const TUOI_CHO_LABEL = {
+    '0-3': '0–3 ngày',
+    '4-7': '4–7 ngày',
+    '8-14': '8–14 ngày',
+    '15-30': '15–30 ngày',
+    '>30': '>30 ngày',
+  };
+  const CAU_NOI_LABEL = {
+    xuat_trong_ky: 'Xuất trong kỳ',
+    xuat_truoc_tc_trong_ky: 'Xuất trước · TC trong kỳ',
+    xuat_trong_ky_chua_tc: 'Xuất trong kỳ · chưa TC',
+    tc_trong_ky: 'TC trong kỳ',
+  };
+  const BUOC_LABEL = { chot: 'Chốt', xuat: 'Xuất', thanh_cong: 'Thành công' };
   const chips = [];
   if (applied.kho !== 'All') chips.push({ key: 'kho', label: `Kho: ${applied.kho.replace('KHO ', '')}` });
   if (applied.phan_khuc !== 'All') chips.push({ key: 'phan_khuc', label: `PK: ${applied.phan_khuc}` });
@@ -456,6 +614,21 @@ export default function App() {
   if (applied.flag_eta !== 'All') chips.push({ key: 'flag_eta', label: `ETA: ${applied.flag_eta}` });
   if (applied.trang_thai && applied.trang_thai !== 'All') {
     chips.push({ key: 'trang_thai', label: `TT: ${applied.trang_thai}` });
+  }
+  if (applied.tuoi_cho && applied.tuoi_cho !== 'All') {
+    chips.push({
+      key: 'tuoi_cho',
+      label: `Tuổi chờ: ${TUOI_CHO_LABEL[applied.tuoi_cho] || applied.tuoi_cho}`,
+    });
+  }
+  if (applied.lead_bucket && applied.lead_bucket !== 'All') {
+    chips.push({ key: 'lead_bucket', label: `Lead: ${applied.lead_bucket} ngày` });
+  }
+  if (applied.cau_noi && applied.cau_noi !== 'All') {
+    chips.push({ key: 'cau_noi', label: `Cầu nối: ${CAU_NOI_LABEL[applied.cau_noi] || applied.cau_noi}` });
+  }
+  if (applied.pheu_buoc && applied.pheu_buoc !== 'All') {
+    chips.push({ key: 'pheu_buoc', label: `Bước: ${BUOC_LABEL[applied.pheu_buoc] || applied.pheu_buoc}` });
   }
   if (applied.spu !== 'All') chips.push({ key: 'spu', label: `SPU: ${applied.spu}` });
   if (rangeBackup && applied.from === applied.to) {
@@ -487,25 +660,62 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">Pancake BI</div>
         <nav className="nav">
-          {navGroups.map((g) => (
-            <div className="nav-group" key={g.title}>
-              <div className="nav-group-title">{g.title}</div>
-              {g.items.map((p) => (
-                <a
-                  key={p.id}
-                  href={`#${p.id}`}
-                  className={page === p.id ? 'active' : ''}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setPage(p.id);
+          {navGroups.map((g) => {
+            const open = openNavGroups.includes(g.title);
+            const hasActive = g.items.some((p) => p.id === page);
+            return (
+              <div className={`nav-group${open ? ' is-open' : ''}${hasActive ? ' has-active' : ''}`} key={g.title}>
+                <button
+                  type="button"
+                  className={`nav-group-btn${open || hasActive ? ' on' : ''}`}
+                  aria-expanded={open}
+                  title="Đúp chuột: mở/đóng cả 3 nhóm"
+                  onClick={() => {
+                    clearTimeout(navClickTimer.current);
+                    navClickTimer.current = setTimeout(() => {
+                      setOpenNavGroups((cur) =>
+                        cur.includes(g.title) ? cur.filter((t) => t !== g.title) : [...cur, g.title]
+                      );
+                    }, 220);
+                  }}
+                  onDoubleClick={() => {
+                    clearTimeout(navClickTimer.current);
+                    setOpenNavGroups((cur) => {
+                      const allOpen = allNavTitles.every((t) => cur.includes(t));
+                      return allOpen ? [] : [...allNavTitles];
+                    });
                   }}
                 >
-                  <span className="nav-full">{p.label}</span>
-                  <span className="nav-short">{p.short || p.label}</span>
-                </a>
-              ))}
-            </div>
-          ))}
+                  <span className="nav-group-ico">{GROUP_ICON[g.title] || null}</span>
+                  <span className="nav-group-label">
+                    <span className="nav-full">{g.title}</span>
+                    <span className="nav-short">{g.title.split(' ')[0]}</span>
+                  </span>
+                  <span className={`nav-chevron${open ? ' open' : ''}`} aria-hidden>
+                    ▾
+                  </span>
+                </button>
+                {open ? (
+                  <div className="nav-sub">
+                    {g.items.map((p) => (
+                      <a
+                        key={p.id}
+                        href={`#${p.id}`}
+                        className={page === p.id ? 'active' : ''}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setPage(p.id);
+                        }}
+                      >
+                        <span className="nav-full">{p.label}</span>
+                        <span className="nav-short">{p.short || p.label}</span>
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </nav>
         <div className="user-box">
           <div>{user?.name || user?.username || 'User'}</div>
@@ -518,13 +728,15 @@ export default function App() {
         </div>
       </aside>
       <main className="main">
-        <div className="topbar">
-          <div className="topbar-title">
-            <h1>{meta.title || meta.label}</h1>
-            <p className="page-note" hidden={!meta.note}>
-              {meta.note || ''}
-            </p>
-          </div>
+        <div className={`topbar${!meta.title && !meta.note ? ' topbar-filters-only' : ''}`}>
+          {meta.title || meta.note ? (
+            <div className="topbar-title">
+              {meta.title ? <h1>{meta.title}</h1> : null}
+              <p className="page-note" hidden={!meta.note}>
+                {meta.note || ''}
+              </p>
+            </div>
+          ) : null}
           <button
             type="button"
             className="btn ghost filter-toggle"
@@ -534,6 +746,27 @@ export default function App() {
             Bộ lọc
           </button>
           <div className={`filters ${filtersOpen ? 'is-open' : ''}`} id="filtersPanel">
+            {page === 'pheu-doanh-thu' ? (
+              <div className="field field-do-theo">
+                <span>Cách tính</span>
+                <div className="seg">
+                  <button
+                    type="button"
+                    className={`seg-btn ${doTheo === 'phat_sinh' ? 'on' : ''}`}
+                    onClick={() => setDoTheo('phat_sinh')}
+                  >
+                    Theo ngày phát sinh
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${doTheo === 'nhom_don' ? 'on' : ''}`}
+                    onClick={() => setDoTheo('nhom_don')}
+                  >
+                    Theo nhóm đơn
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <DateField
               label="Từ ngày"
               value={from}
@@ -598,17 +831,14 @@ export default function App() {
               <input
                 type="search"
                 value={spuInput}
-                placeholder="B0049 · Enter lọc trang"
+                placeholder="B0049"
                 autoComplete="off"
-                onChange={(e) => setSpuInput(e.target.value)}
+                onChange={(e) => onSpuChange(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') apply();
+                  if (e.key === 'Enter') applySpu(e.currentTarget.value);
                 }}
               />
             </label>
-            <button className="btn" type="button" onClick={apply}>
-              Áp dụng
-            </button>
           </div>
         </div>
 
@@ -632,7 +862,7 @@ export default function App() {
             <HanhDong filters={filters} onSnapChange={setSnapNow} />
           ) : null}
           {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} /> : null}
-          {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} /> : null}
+          {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
           {page === 'san-pham' ? <SanPham filters={filters} /> : null}
           {page === 'ton-kho' ? <TonKho filters={filters} /> : null}
           {page === 'day-ton-xau' ? (

@@ -1,44 +1,35 @@
+/** Thập phân dấu chấm (2.561), không dùng dấu phẩy kiểu vi-VN. */
+function dec(n, dig) {
+  return Number(n).toLocaleString('en-US', {
+    minimumFractionDigits: dig,
+    maximumFractionDigits: dig,
+  });
+}
+
 export const fmt = {
   num(n, dig = 0) {
     if (n == null || Number.isNaN(Number(n))) return '—';
-    return Number(n).toLocaleString('vi-VN', { maximumFractionDigits: dig, minimumFractionDigits: dig });
+    return dec(n, dig);
   },
+  /** < 1 tỷ → M (1 chữ số); ≥ 1 tỷ → "2.561 tỷ" (3 chữ số thập phân). */
   money(n) {
     if (n == null || Number.isNaN(Number(n))) return '—';
     const v = Number(n);
-    if (Math.abs(v) >= 1e9) {
-      return `${(v / 1e9).toLocaleString('vi-VN', {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      })} tỷ`;
-    }
-    if (Math.abs(v) >= 1e6) {
-      return `${(v / 1e6).toLocaleString('vi-VN', {
-        minimumFractionDigits: 1,
-        maximumFractionDigits: 1,
-      })}M`;
-    }
-    if (Math.abs(v) >= 1e3) {
-      return `${(v / 1e3).toLocaleString('vi-VN', {
-        maximumFractionDigits: 0,
-      })}K`;
-    }
-    return v.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
+    if (Math.abs(v) >= 1e9) return `${dec(v / 1e9, 3)} tỷ`;
+    if (Math.abs(v) >= 1e6) return `${dec(v / 1e6, 1)}M`;
+    if (Math.abs(v) >= 1e3) return `${dec(v / 1e3, 0)}K`;
+    return dec(v, 0);
   },
   moneyFull(n) {
     if (n == null || Number.isNaN(Number(n))) return '—';
-    return Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 0 });
+    return dec(n, 0);
   },
-  /** Giá trị TB/đơn dạng "3,939 triệu" */
+  /** Alias — cùng quy tắc money. */
   trieu(n) {
-    if (n == null || Number.isNaN(Number(n))) return '—';
-    return `${(Number(n) / 1e6).toLocaleString('vi-VN', {
-      minimumFractionDigits: 3,
-      maximumFractionDigits: 3,
-    })} triệu`;
+    return fmt.money(n);
   },
   pct(n) {
     if (n == null || Number.isNaN(Number(n))) return '—';
-    return `${(Number(n) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
+    return `${dec(Number(n) * 100, 1)}%`;
   },
 };

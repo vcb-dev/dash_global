@@ -3,7 +3,6 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
-import Kpi from '../components/Kpi';
 
 const CANH_BAO_CLASS = {
   'Thiếu hàng': 'stock-thieu',
@@ -32,7 +31,55 @@ function countCanhBao(rows) {
   return out;
 }
 
-function ActionTable({ title, pack, showStockAlert = true }) {
+function packStats(pack) {
+  const t = pack?.total || {};
+  const rows = pack?.rows || [];
+  const soMa = t.so_ma != null ? t.so_ma : rows.length;
+  return {
+    soMa,
+    ton: t.ton_sl ?? 0,
+    gt: t.ton_gt ?? 0,
+    cb: countCanhBao(rows),
+  };
+}
+
+function ActionCard({ href, tone, title, icon, stats, showAlert }) {
+  return (
+    <a href={href} className={`hd-action-card hd-tone-${tone}`}>
+      <div className="hd-action-top">
+        <span className="hd-action-icon" aria-hidden>
+          {icon}
+        </span>
+        <div className="hd-action-title">{title}</div>
+      </div>
+      <div className="hd-action-metrics">
+        <div className="hd-metric">
+          <span className="hd-metric-val">{fmt.num(stats.soMa)}</span>
+          <span className="hd-metric-lab">mã</span>
+        </div>
+        <div className="hd-metric">
+          <span className="hd-metric-val">{fmt.num(stats.ton)}</span>
+          <span className="hd-metric-lab">Tồn</span>
+        </div>
+        <div className="hd-metric">
+          <span className="hd-metric-val">{fmt.moneyFull(stats.gt)}</span>
+          <span className="hd-metric-lab">GT</span>
+        </div>
+      </div>
+      {showAlert ? (
+        <div className="hd-action-badges">
+          <span className="badge stock-thieu">{fmt.num(stats.cb.thieu)} thiếu</span>
+          <span className="badge stock-sap-het">{fmt.num(stats.cb.sapHet)} sắp hết</span>
+          <span className="badge stock-con">{fmt.num(stats.cb.con)} còn</span>
+        </div>
+      ) : (
+        <div className="hd-action-badges muted">Không cảnh báo tồn</div>
+      )}
+    </a>
+  );
+}
+
+function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
   const t = pack.total || {};
   const rows = pack.rows || [];
   const soMa = t.so_ma != null ? t.so_ma : rows.length;
@@ -138,21 +185,12 @@ function ActionTable({ title, pack, showStockAlert = true }) {
   footer.push({ content: fmt.num(t.dang_ve), className: 'num' }, { content: '' });
 
   return (
-    <div className="card table-card" style={{ minHeight: 'auto', marginBottom: 14 }}>
+    <div
+      id={id}
+      className={`card table-card hd-table-card${compact ? ' hd-table-compact' : ''}`}
+    >
       <div className="table-card-head">
         <h2>{title}</h2>
-        <div className="table-card-meta muted">
-          <span>
-            {fmt.num(soMa)} mã · tồn {fmt.num(t.ton_sl)} · GT {fmt.moneyFull(t.ton_gt)}
-          </span>
-          {showStockAlert && soMa ? (
-            <span className="stock-alert-summary">
-              <span className="badge stock-thieu">{fmt.num(cb.thieu)} thiếu</span>
-              <span className="badge stock-sap-het">{fmt.num(cb.sapHet)} sắp hết</span>
-              <span className="badge stock-con">{fmt.num(cb.con)} còn</span>
-            </span>
-          ) : null}
-        </div>
       </div>
       <DataTable searchPlaceholder="Tìm SPU…" rows={rows} columns={columns} footer={footer} />
     </div>
@@ -170,12 +208,15 @@ function HanhDong({ filters, onSnapChange }) {
   if (!data) return <div className="loading">Đang tải…</div>;
 
   const ky = data.ky || {};
+  const uuTien = packStats(data.banChay);
+  const theoDoi = packStats(data.banCham);
+  const xaTon = packStats(data.tonXau);
 
   return (
-    <div className={loading ? 'is-loading' : ''}>
-      <div className="inline-filters">
-        <label>
-          Kỳ chốt (1 / 15 / cuối tháng)
+    <div className={`page-stack hanh-dong-page${loading ? ' is-loading' : ''}`}>
+      <div className="card hd-ky-bar">
+        <label className="hd-ky-field">
+          Kỳ chốt
           <select value={data.snap || ''} onChange={(e) => onSnapChange?.(e.target.value)}>
             {(data.snapshots || []).length ? (
               (data.snapshots || []).map((s) => (
@@ -188,39 +229,72 @@ function HanhDong({ filters, onSnapChange }) {
             )}
           </select>
         </label>
+        <div className="hd-ky-meta">
+          <span className="hd-ky-chip">
+            <span className="hd-ky-chip-lab">Cửa sổ SL 30n</span>
+            <span>
+              {ky.tu_ngay_30 || '—'} → {ky.den_ngay_30 || '—'}
+            </span>
+          </span>
+          <span className="hd-ky-chip hd-ky-live">
+            <span className="hd-ky-dot" aria-hidden />
+            <span className="hd-ky-chip-lab">Theo dõi realtime</span>
+            <span>
+              {data.snap || '—'} → {data.to || '—'}
+            </span>
+            <span className="muted">Tồn {data.asOf || '—'}</span>
+          </span>
+        </div>
       </div>
 
-      <div className="kpi-row">
-        <Kpi
-          label="Kỳ đang xem"
-          value={ky.ky_trong_thang || '—'}
-          className="kpi-text"
-          sub={data.snap || ''}
+      <div className="hd-action-cards">
+        <ActionCard
+          href="#hd-uu-tien"
+          tone="navy"
+          title="Ưu tiên về hàng / giữ stock"
+          icon="✓"
+          stats={uuTien}
+          showAlert
         />
-        <Kpi
-          label="Cửa sổ SL 30n chốt"
-          value={`${ky.tu_ngay_30 || '—'} → ${ky.den_ngay_30 || '—'}`}
-          className="kpi-text"
+        <ActionCard
+          href="#hd-theo-doi"
+          tone="slate"
+          title="Theo dõi"
+          icon="◎"
+          stats={theoDoi}
+          showAlert
         />
-        <Kpi
-          label="Theo dõi realtime"
-          value={`${data.snap || '—'} → ${data.to || '—'}`}
-          tone="ok"
-          className="kpi-text"
-          sub={`DT/SL sau chốt · Tồn ${data.asOf || '—'}`}
+        <ActionCard
+          href="#hd-xa-ton"
+          tone="amber"
+          title="Xả tồn / cắt đặt"
+          icon="↓"
+          stats={xaTon}
+          showAlert={false}
         />
       </div>
 
       <ActionTable
+        id="hd-uu-tien"
         title="Ưu tiên về hàng / giữ stock (Bán chạy + Bán thường tại chốt)"
         pack={data.banChay || { rows: [] }}
       />
-      <ActionTable title="Theo dõi (Bán chậm tại chốt)" pack={data.banCham || { rows: [] }} />
-      <ActionTable
-        title="Xả tồn / cắt đặt (Tồn xấu tại chốt)"
-        pack={data.tonXau || { rows: [] }}
-        showStockAlert={false}
-      />
+
+      <div className="grid-2 hd-bottom-grid">
+        <ActionTable
+          id="hd-theo-doi"
+          title="Theo dõi (Bán chậm tại chốt)"
+          pack={data.banCham || { rows: [] }}
+          compact
+        />
+        <ActionTable
+          id="hd-xa-ton"
+          title="Xả tồn / cắt đặt (Tồn xấu tại chốt)"
+          pack={data.tonXau || { rows: [] }}
+          showStockAlert={false}
+          compact
+        />
+      </div>
     </div>
   );
 }

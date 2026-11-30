@@ -1,3 +1,5 @@
+import { fmt } from '../lib/format';
+
 function Sparkline({ values = [], color = '#5b4cdb' }) {
   const w = 88;
   const h = 36;
@@ -30,7 +32,7 @@ function Sparkline({ values = [], color = '#5b4cdb' }) {
   );
 }
 
-/** KPI có sparkline + % so với kỳ trước cùng độ dài bộ lọc. */
+/** KPI có sparkline + % (hoặc delta tuyệt đối) so với kỳ trước cùng độ dài bộ lọc. */
 export default function SparkKpi({
   label,
   value,
@@ -39,11 +41,16 @@ export default function SparkKpi({
   tone,
   color = '#5b4cdb',
   pct,
+  delta,
+  deltaSuffix = '',
   spark = [],
   compareHint = 'vs kỳ trước',
 }) {
-  const up = pct != null && pct >= 0;
-  const down = pct != null && pct < 0;
+  const useDelta = delta != null;
+  const metric = useDelta ? Number(delta) : pct;
+  const up = metric != null && metric > 0;
+  const down = metric != null && metric < 0;
+  const flat = metric != null && metric === 0;
   return (
     <div className={`kpi kpi-spark-card ${tone || ''}`.trim()}>
       <div className="kpi-head">
@@ -56,14 +63,25 @@ export default function SparkKpi({
       <div className="kpi-sub">{sub}</div>
       <div className="kpi-trend-row">
         <div className={`kpi-delta ${up ? 'up' : ''} ${down ? 'down' : ''}`.trim()}>
-          {pct == null ? (
+          {metric == null ? (
             <span className="muted">—</span>
+          ) : useDelta ? (
+            <>
+              <span className="kpi-delta-main">
+                <span aria-hidden>{up ? '↑' : down ? '↓' : '→'}</span>{' '}
+                {flat ? '0' : `${up ? '+' : ''}${fmt.num(metric)}`}
+                {deltaSuffix ? ` ${deltaSuffix}` : ''}
+              </span>
+              <span className="kpi-delta-hint">{compareHint}</span>
+            </>
           ) : (
             <>
-              <span aria-hidden>{up ? '↑' : '↓'}</span>{' '}
-              {up ? '+' : ''}
-              {(Number(pct) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%
-              <span className="kpi-delta-hint"> {compareHint}</span>
+              <span className="kpi-delta-main">
+                <span aria-hidden>{up || flat ? '↑' : '↓'}</span>{' '}
+                {up || flat ? '+' : ''}
+                {fmt.pct(metric).replace('%', '')}%
+              </span>
+              <span className="kpi-delta-hint">{compareHint}</span>
             </>
           )}
         </div>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, filtersKey } from './api';
 
-export function useApi(path, filters) {
-  const key = `${path}?${filtersKey(filters)}`;
+export function useApi(path, filters, opts = {}) {
+  const key = `${path}?${filtersKey(filters)}|skip=${opts.skipCache ? 1 : 0}`;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -12,7 +12,7 @@ export function useApi(path, filters) {
     let live = true;
     setLoading(true);
     setError('');
-    api(path, filters, { signal: ac.signal })
+    api(path, filters, { signal: ac.signal, skipCache: !!opts.skipCache })
       .then((d) => {
         if (!live) return;
         setData(d);

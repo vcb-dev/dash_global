@@ -18,6 +18,12 @@ export function filtersKey(filters = {}) {
     filters.trang_thai_day,
     filters.flag_eta,
     filters.trang_thai,
+    filters.tuoi_cho,
+    filters.lead_bucket,
+    filters.cau_noi,
+    filters.pheu_buoc,
+    filters.do_theo,
+    filters.bucket,
   ].join('|');
 }
 
@@ -47,6 +53,14 @@ export async function api(path, filters = {}, opts = {}) {
   }
   if (filters.flag_eta && filters.flag_eta !== 'All') u.searchParams.set('flag_eta', filters.flag_eta);
   if (filters.trang_thai && filters.trang_thai !== 'All') u.searchParams.set('trang_thai', filters.trang_thai);
+  if (filters.tuoi_cho && filters.tuoi_cho !== 'All') u.searchParams.set('tuoi_cho', filters.tuoi_cho);
+  if (filters.lead_bucket && filters.lead_bucket !== 'All') {
+    u.searchParams.set('lead_bucket', filters.lead_bucket);
+  }
+  if (filters.cau_noi && filters.cau_noi !== 'All') u.searchParams.set('cau_noi', filters.cau_noi);
+  if (filters.pheu_buoc && filters.pheu_buoc !== 'All') u.searchParams.set('pheu_buoc', filters.pheu_buoc);
+  if (filters.do_theo) u.searchParams.set('do_theo', filters.do_theo);
+  if (filters.bucket) u.searchParams.set('bucket', filters.bucket);
 
   // Allow path already containing query (e.g. /api/spu-check?key=)
   if (path.includes('?')) {

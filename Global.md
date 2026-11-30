@@ -56,7 +56,18 @@ Giữ login + bảo vệ API sau deploy; không commit `.env`.
 
 Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các trang dash gốc.
 
+**Hành động:** layout mock — bar Kỳ chốt + realtime; 3 card tóm tắt (mã/tồn/GT + badge thiếu·sắp hết·còn, bấm nhảy tới bảng); bảng **Ưu tiên** full width; dưới `grid-2` Theo dõi | Xả tồn (compact scroll). Note topbar: theo dõi danh mục ưu tiên tại chốt.
+
 ---
+
+## FE — Layout Phễu doanh thu
+
+- Toggle **Theo ngày phát sinh** | **Theo nhóm đơn** (`do_theo`) nằm trái topbar cùng bộ lọc; không chữ giải thích mode. KPI **DT % · đơn %**.
+- **Phát sinh:** cùng dáng phễu hình thang như nhóm đơn; mỗi tầng tách màu (trong kỳ) / xám sọc (mang từ trước); callout leak/inflow bên phải (`funnel_split`). **Nhóm đơn:** phễu cohort đặc.
+- Cross-filter Phễu (chip, bấm lại = tắt): tuổi chờ, lead_bucket, cau_noi, pheo_buoc, day/kho/spu.
+- Layout gọn: topbar tên trái + filters phải; gap trang/cột 8px đều; không note/Áp dụng; KPI thấp + spark nhỏ; phễu stageH~46; chart ~150px.
+
+File: `fe/src/pages/PheuDoanhThu.jsx`, `FunnelVisual.jsx`, `PheuBridgeWaterfall.jsx`, `fe/src/index.css`.
 
 ## FE — Layout Overview (lỗi hay gặp)
 
@@ -69,11 +80,20 @@ Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các 
 
 **Chuẩn hiện tại:**
 
-- Wrapper trang: `className="page-stack"` — CSS `display: flex; flex-direction: column; gap: 18px`.
-- Phần SPU: `spu-panels` **xếp dọc** (`Theo phân khúc` rồi `Danh sách đang bỏ`), mỗi khối `spu-panel`, bảng `width: 100%` trong `.table-wrap`.
-- `table.data`: `table-layout: auto`; tránh `nowrap` hàng loạt trên cột dài (Tên).
+- Wrapper trang: `className="page-stack overview-page"` — gap 8px; chart hàng trên ~188px; bảng đang bỏ max ~320px; không note topbar; không “cái”.
+- KPI Overview: `SparkKpi` + `%/spark vs kỳ trước` (`trend` từ `/api/overview`); **Tổng SPU** hiện delta tuyệt đối (`+/− n SPU`); PO (quá hạn/đang về) giữ `Kpi` thường.
+- Hàng dưới `grid-3`: kho | SPU gọn (donut↔legend gap ~3cm, `max-content`) | highlight.
+- Donut: center clip + font scale; slice chỉ `%`; `cutout` ~64%.
+- **Phân khúc SPU:** donut (ẩn legend Chart) + list chấm màu/số mã; bấm mục/slice → danh sách SPU.
+- **Sidebar accordion:** bấm nhóm để xổ/thu từng nhóm (mở nhiều nhóm cùng lúc được); **đúp chuột** một nhóm = mở cả 3 / đúp lại = thu cả 3. Trang active tô xanh nhạt.
+- Bảng dưới chart: `grid-2` — **Chi tiết theo kho** | **Tổng SPU theo phân khúc** (+ donut tỷ trọng số mã từ `byPk` đã lọc `tinh_vao_tong`).
+- **Tổng SPU UI:** bảng phân khúc chỉ hàng tính vào tổng. Mã không tính (DV/TG/thủ công…) chỉ ở **Danh sách đang bỏ** + Tra mã — không lặp dưới bảng phân khúc.
+- **TB/đơn** = DT tổng (kể cả mã TG, đã loại DV) / đơn chốt — khớp ô Doanh thu.
+- **fmt.money:** &lt; 1 tỷ → `M` (1 chữ số); ≥ 1 tỷ → `2.561 tỷ` (3 chữ số, thập phân dấu `.`). Phễu nhóm đơn cũng hiện %/spark so kỳ trước (cohort).
+- KPI Overview: icon + card bo góc, padding thấp trên Overview.
+- **Danh sách SPU** chỉ hiện khi bấm phân khúc (bấm lại = tắt); cột **Tiêu chí xếp**. API `/api/spu-by-pk`.
 
-File chính: `fe/src/pages/Overview.jsx`, `fe/src/index.css`, `fe/src/components/DataTable.jsx`.
+File chính: `fe/src/App.jsx`, `fe/src/pages/Overview.jsx`, `fe/src/components/Kpi.jsx`, `fe/src/index.css`.
 
 ---
 
@@ -151,7 +171,7 @@ Agent **không nhớ suông** từ chat cũ. Mỗi lần bắt đầu việc:
 
 **Sync UI từ Global:** diff render + CSS gốc → React component; không phá login/CI.
 
-**Sửa layout Overview:** dùng `page-stack`, không `compact` bảng full-width; SPU xếp dọc.
+**Sửa layout Overview:** `page-stack` + `overview-left-stack` (kho → đang bỏ + Tra mã giữ/bỏ); cột phải Tổng SPU/phân khúc; đang bỏ không cột phân khúc.
 
 **BE down:** đọc log terminal → DNS/pool → restart một process :3847.
 
