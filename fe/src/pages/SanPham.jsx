@@ -1,4 +1,5 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../lib/api';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -6,27 +7,166 @@ import { barLineShare, doughnut } from '../lib/charts';
 import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
-import Kpi from '../components/Kpi';
+import SparkKpi from '../components/SparkKpi';
+
+const PK_COLORS = {
+  'Tồn xấu': '#ef4444',
+  'Bán chạy': '#22c55e',
+  'Bán chậm': '#f59e0b',
+  'Bán thường': '#3b82f6',
+  'Hàng mới': '#38bdf8',
+};
+
+const Ico = {
+  money: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v10M9.5 9.5c.8-1 4.5-1.5 4.5 1s-3 1.8-3 2.8 2.8 1.5 4 0" />
+    </svg>
+  ),
+  box: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+    </svg>
+  ),
+  tag: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <path d="M20 12 12 4H5v7l8 8 7-7z" />
+      <circle cx="8.5" cy="8.5" r="1.2" />
+    </svg>
+  ),
+  layers: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <path d="M12 2 2 7l10 5 10-5-10-5z" />
+      <path d="M2 12l10 5 10-5M2 17l10 5 10-5" />
+    </svg>
+  ),
+};
+
+function pctVsPrev(cur, prev) {
+  const a = Number(cur);
+  const b = Number(prev);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) return 0;
+  return (a - b) / b;
+}
+
+/** Heat nhạt→đậm theo min/max của cột trong bảng. */
+function heatStyle(rows, key, rgb) {
+  const vals = (rows || []).map((r) => Number(r[key]) || 0);
+  const min = vals.length ? Math.min(...vals) : 0;
+  const max = vals.length ? Math.max(...vals) : 0;
+  const span = max - min || 1;
+  const [r, g, b] = rgb;
+  return (row) => {
+    const t = ((Number(row[key]) || 0) - min) / span;
+    const a = 0.1 + t * 0.48;
+    return { background: `rgba(${r},${g},${b},${a})` };
+  };
+}
+
+function nhomDat80(rows) {
+  let cum = 0;
+  const out = [];
+  for (const r of rows || []) {
+    out.push(r);
+    cum += Number(r.ty_trong_pct) || 0;
+    if (cum >= 80) break;
+  }
+  return out;
+}
 
 function SanPham({ filters }) {
   const applyChartFilter = useChartFilter();
   const { data, error, loading } = useApi('/api/san-pham', filters);
+  const [nhomPop, setNhomPop] = useState(false);
+  const nhomPopRef = useRef(null);
+  const [pkFocus, setPkFocus] = useState(null);
+  const [pkDetail, setPkDetail] = useState(null);
+  const [pkLoading, setPkLoading] = useState(false);
+  const [pkError, setPkError] = useState('');
+
+  const togglePk = useCallback((label) => {
+    setPkFocus((cur) => (cur === label ? null : label));
+  }, []);
+
+  useEffect(() => {
+    if (!nhomPop) return undefined;
+    const onDoc = (e) => {
+      if (nhomPopRef.current && !nhomPopRef.current.contains(e.target)) setNhomPop(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setNhomPop(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [nhomPop]);
+
+  useEffect(() => {
+    if (pkFocus === 'Xi') setPkFocus(null);
+  }, [pkFocus]);
+
+  useEffect(() => {
+    if (!pkFocus || pkFocus === 'Xi') {
+      setPkDetail(null);
+      setPkError('');
+      setPkLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setPkLoading(true);
+    setPkError('');
+    setPkDetail(null);
+    api('/api/spu-by-pk', { ...filters, phan_khuc: pkFocus }, { skipCache: true })
+      .then((res) => {
+        if (cancelled) return;
+        setPkDetail(res);
+        setPkLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setPkError(String(e.message || e));
+        setPkLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pkFocus, filters]);
+
+  const pkIn = useMemo(
+    () =>
+      (data?.byPk || [])
+        .filter((r) => r.tinh_vao_tong !== false && r.phan_khuc !== 'Xi')
+        .slice()
+        .sort((a, b) => (Number(b.so_ma) || 0) - (Number(a.so_ma) || 0)),
+    [data]
+  );
 
   const drawPk = useCallback(
     (canvas) => {
-      if (!data) return;
+      if (!pkIn.length) return;
+      const total = pkIn.reduce((s, r) => s + (Number(r.so_ma) || 0), 0);
       doughnut(
         canvas,
-        data.byPk.map((r) => r.phan_khuc),
-        data.byPk.map((r) => r.dt),
-        ['#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#dc2626', '#0f766e', '#64748b'],
+        pkIn.map((r) => r.phan_khuc),
+        pkIn.map((r) => r.so_ma),
+        pkIn.map((r) => PK_COLORS[r.phan_khuc] || '#94a3b8'),
         {
-          legendNamesOnly: true,
-          onClick: (label) => applyChartFilter({ phan_khuc: label }),
+          format: 'pct',
+          hideLegend: true,
+          center: `${fmt.num(total)} SPU`,
+          centerSub: '',
+          minLabelPct: 4,
+          labelSize: 11,
+          cutout: '64%',
+          onClick: (label) => togglePk(label),
         }
       );
     },
-    [data, applyChartFilter]
+    [pkIn, togglePk]
   );
   const drawNhom = useCallback(
     (canvas) => {
@@ -42,38 +182,319 @@ function SanPham({ filters }) {
     [data, applyChartFilter]
   );
 
+  const topDt = data?.topDt || data?.top || [];
+  const topTon = data?.topTon || [];
+  const dtHeat = useMemo(() => heatStyle(topDt, 'dt', [22, 163, 74]), [topDt]);
+  const gtHeat = useMemo(() => heatStyle(topTon, 'gt', [220, 38, 38]), [topTon]);
+  const nhom80Rows = useMemo(() => nhomDat80(data?.byNhom), [data]);
+
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) return <div className="loading">Đang tải…</div>;
 
+  const k = data.kpi || {};
+  const trend = data.trend || {};
+  const days = data.days;
+  const compareHint = days != null ? `${days} ngày trước` : 'kỳ trước';
+  const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
+  const pctSpu = pctVsPrev(k.so_spu, k.so_spu_truoc);
+  const pctTg =
+    trend.dt_trung_gian?.pct != null
+      ? Number(trend.dt_trung_gian.pct)
+      : pctVsPrev(k.dt_trung_gian, k.dt_trung_gian_truoc);
+  const pctXivang =
+    trend.dt_xivang?.pct != null
+      ? Number(trend.dt_xivang.pct)
+      : pctVsPrev(k.dt_xivang, k.dt_xivang_truoc);
+  const pctNhom80 = pctVsPrev(k.so_nhom_80, k.so_nhom_80_truoc);
+  const pkTotal = pkIn.reduce((s, r) => s + (Number(r.so_ma) || 0), 0);
+
   return (
-    <div className={loading ? 'is-loading' : ''}>
-      <div className="kpi-row">
-        <Kpi label="⚠ Doanh thu mã trung gian" value={fmt.money(data.warn_dt)} tone="warn" />
+    <div className={`sp-page page-stack${loading ? ' is-loading' : ''}`}>
+      <div className="kpi-row kpi-row-5">
+        <SparkKpi
+          label="Doanh thu kỳ"
+          tip="DT analytics đã lọc TG + DV; vẫn gồm XIVANGVANG."
+          icon={Ico.money}
+          value={fmt.money(k.dt)}
+          color="#5b4cdb"
+          pct={pctDt}
+          spark={trend.dt?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="SPU có bán"
+          icon={Ico.box}
+          value={fmt.num(k.so_spu)}
+          color="#3b82f6"
+          pct={pctSpu}
+          spark={trend.so_spu?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="DT mã trung gian"
+          tip="Không nằm trong Doanh thu kỳ (đã loại khỏi KPI DT)."
+          icon={Ico.tag}
+          tone="warn"
+          value={fmt.money(k.dt_trung_gian)}
+          color="#ea580c"
+          pct={pctTg}
+          spark={trend.dt_trung_gian?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="DT XIVANGVANG"
+          tip="Đã gồm trong Doanh thu kỳ (phan_khuc Xi)."
+          icon={Ico.tag}
+          value={fmt.money(k.dt_xivang)}
+          color="#0f766e"
+          pct={pctXivang}
+          spark={trend.dt_xivang?.spark || []}
+          compareHint={compareHint}
+        />
+        <div className={`kpi-pop align-end${nhomPop ? ' is-open' : ''}`} ref={nhomPopRef}>
+          <SparkKpi
+            label="Nhóm đạt 80% DT"
+            tip="Bấm để xem các phân nhóm cộng dồn ≥ 80% DT. So với cùng số ngày liền trước."
+            icon={Ico.layers}
+            value={fmt.num(k.so_nhom_80)}
+            color="#64748b"
+            pct={pctNhom80}
+            spark={trend.so_nhom?.spark || []}
+            compareHint={compareHint}
+            onClick={() => setNhomPop((v) => !v)}
+          />
+          {nhomPop ? (
+            <div className="kpi-pop-panel" role="dialog" aria-label="Nhóm đạt 80% DT">
+              <div className="kpi-pop-title">Phân nhóm đạt ≥ 80% DT</div>
+              <DataTable
+                searchPlaceholder="Tìm nhóm…"
+                wrapClassName="kpi-pop-table"
+                rows={nhom80Rows}
+                columns={[
+                  { key: 'nhom', label: 'Nhóm / mã', search: true },
+                  {
+                    key: 'sl',
+                    label: 'SL bán',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.sl,
+                    render: (r) => fmt.num(r.sl),
+                  },
+                  {
+                    key: 'dt',
+                    label: 'Giá trị',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.dt,
+                    render: (r) => fmt.moneyFull(r.dt),
+                  },
+                  {
+                    key: 'ty_trong_pct',
+                    label: '% DT',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.ty_trong_pct,
+                    render: (r) => `${fmt.num(r.ty_trong_pct, 1)}%`,
+                  },
+                ]}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
+
       <div className="grid-2">
-        <div className="card">
-          <h2>Doanh thu theo phân khúc</h2>
-          <ChartCanvas draw={drawPk} tall />
+        <div className="card sp-pk-card">
+          <h2>Phân khúc SPU</h2>
+          <div className="sp-pk-split overview-spu-split">
+            <div className="overview-spu-donut">
+              <ChartCanvas draw={drawPk} />
+            </div>
+            <ul className="overview-spu-legend">
+              {pkIn.map((r) => {
+                const color = PK_COLORS[r.phan_khuc] || '#94a3b8';
+                const on = pkFocus === r.phan_khuc;
+                const pct = pkTotal ? (Number(r.so_ma) || 0) / pkTotal : 0;
+                return (
+                  <li key={r.phan_khuc}>
+                    <button
+                      type="button"
+                      className={`overview-spu-leg${on ? ' on' : ''}`}
+                      onClick={() => togglePk(r.phan_khuc)}
+                    >
+                      <span className="overview-spu-left">
+                        <i className="overview-spu-dot" style={{ background: color }} aria-hidden />
+                        <span className="overview-spu-name">{r.phan_khuc}</span>
+                      </span>
+                      <span className="overview-spu-count num">
+                        {fmt.num(r.so_ma)}
+                        <span className="overview-spu-pct">{fmt.pct(pct)}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+              {!pkIn.length ? <li className="muted">Không có dữ liệu</li> : null}
+            </ul>
+          </div>
         </div>
         <div className="card">
-          <h2>Doanh thu theo phân nhóm</h2>
+          <h2>Doanh thu theo phân nhóm (Pareto)</h2>
           <ChartCanvas draw={drawNhom} tall />
         </div>
       </div>
-      <div className="card">
-        <h2>Top sản phẩm</h2>
-        <DataTable
-          searchPlaceholder="Tìm SPU…"
-          rows={data.top || []}
-          columns={[
-            { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
-            { key: 'spu_key', label: 'SPU', search: true },
-            { key: 'spunew', label: 'SPU new', search: true, render: (r) => r.spunew || '' },
-            { key: 'ten_san_pham', label: 'Tên sản phẩm' },
-            { key: 'dt', label: 'Doanh thu', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.moneyFull(r.dt) },
-            { key: 'sl', label: 'SL bán', className: 'num', sort: true, sortValue: (r) => r.sl, render: (r) => fmt.num(r.sl) },
-          ]}
-        />
+
+      {pkFocus ? (
+        <div className="card sp-pk-detail">
+          <div className="table-card-head">
+            <h2>
+              SPU · <BadgePk pk={pkFocus} /> (
+              {pkLoading && !pkDetail ? '…' : fmt.num(pkDetail?.rows?.length ?? pkDetail?.so_ma ?? 0)})
+            </h2>
+          </div>
+          {pkError ? <div className="error">{pkError}</div> : null}
+          {pkLoading && !pkDetail ? <div className="loading">Đang tải danh sách SPU…</div> : null}
+          {pkDetail ? (
+            <DataTable
+              searchPlaceholder="Tìm SPU…"
+              wrapClassName="sp-pk-detail-table"
+              rows={pkDetail.rows || []}
+              columns={[
+                {
+                  key: 'spunew',
+                  label: 'SPU',
+                  search: true,
+                  searchValue: (r) => r.spunew || r.spu_key || '',
+                  render: (r) => r.spunew || r.spu_key || '',
+                },
+                { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+                {
+                  key: 'sl_ban',
+                  label: 'SL bán',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.sl_ban,
+                  render: (r) => fmt.num(r.sl_ban),
+                },
+                {
+                  key: 'dt',
+                  label: 'Tổng DT',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.dt,
+                  render: (r) => fmt.moneyFull(r.dt),
+                },
+                {
+                  key: 'ton',
+                  label: 'Tồn kho',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.ton,
+                  render: (r) => fmt.num(r.ton),
+                },
+                {
+                  key: 'dang_ve',
+                  label: 'Đang về',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.dang_ve,
+                  render: (r) => fmt.num(r.dang_ve),
+                },
+                {
+                  key: 'ton_du_kien',
+                  label: 'Tồn dự kiến',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.ton_du_kien,
+                  render: (r) => fmt.num(r.ton_du_kien),
+                },
+              ]}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="grid-2">
+        <div className="card">
+          <h2>Top SPU có doanh thu cao nhất</h2>
+          <DataTable
+            searchPlaceholder="Tìm SPU…"
+            wrapClassName="sp-top-table"
+            rows={topDt}
+            columns={[
+              { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
+              {
+                key: 'spunew',
+                label: 'SPU',
+                search: true,
+                searchValue: (r) => r.spunew || r.spu_key || '',
+                render: (r) => r.spunew || r.spu_key || '',
+              },
+              { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+              {
+                key: 'dt',
+                label: 'Doanh thu',
+                className: 'num heat-cell',
+                sort: true,
+                sortValue: (r) => r.dt,
+                cellStyle: dtHeat,
+                render: (r) => fmt.moneyFull(r.dt),
+              },
+              {
+                key: 'sl',
+                label: 'SL bán',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.sl,
+                render: (r) => fmt.num(r.sl),
+              },
+            ]}
+          />
+        </div>
+        <div className="card">
+          <h2>Top SPU có giá trị tồn xấu cao nhất</h2>
+          <DataTable
+            searchPlaceholder="Tìm SPU…"
+            wrapClassName="sp-top-table"
+            rows={topTon}
+            columns={[
+              { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
+              {
+                key: 'spunew',
+                label: 'SPU',
+                search: true,
+                searchValue: (r) => r.spunew || r.spu_key || '',
+                render: (r) => r.spunew || r.spu_key || '',
+              },
+              { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+              {
+                key: 'gt',
+                label: 'GT tồn',
+                className: 'num heat-cell',
+                sort: true,
+                sortValue: (r) => r.gt,
+                cellStyle: gtHeat,
+                render: (r) => fmt.moneyFull(r.gt),
+              },
+              {
+                key: 'sl_ton',
+                label: 'SL tồn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.sl_ton,
+                render: (r) => fmt.num(r.sl_ton),
+              },
+              {
+                key: 'dt',
+                label: 'DT kỳ',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.dt,
+                render: (r) => fmt.moneyFull(r.dt),
+              },
+            ]}
+          />
+        </div>
       </div>
     </div>
   );

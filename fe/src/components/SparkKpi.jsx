@@ -35,6 +35,7 @@ function Sparkline({ values = [], color = '#5b4cdb' }) {
 /** KPI có sparkline + % (hoặc delta tuyệt đối) so với kỳ trước cùng độ dài bộ lọc. */
 export default function SparkKpi({
   label,
+  tip,
   value,
   sub,
   icon,
@@ -45,22 +46,47 @@ export default function SparkKpi({
   deltaSuffix = '',
   spark = [],
   compareHint = 'vs kỳ trước',
+  onClick,
+  className = '',
 }) {
   const useDelta = delta != null;
   const metric = useDelta ? Number(delta) : pct;
   const up = metric != null && metric > 0;
   const down = metric != null && metric < 0;
   const flat = metric != null && metric === 0;
+  const clickable = typeof onClick === 'function';
   return (
-    <div className={`kpi kpi-spark-card ${tone || ''}`.trim()}>
+    <div
+      className={`kpi kpi-spark-card ${tone || ''} ${clickable ? 'kpi-clickable' : ''} ${className}`.trim()}
+      onClick={onClick}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick(e);
+              }
+            }
+          : undefined
+      }
+    >
       <div className="kpi-head">
-        <span className="label">{label}</span>
+        <span className="label">
+          {label}
+          {tip ? (
+            <span className="kpi-tip" title={tip}>
+              ⓘ
+            </span>
+          ) : null}
+        </span>
         <span className="kpi-ico" aria-hidden>
           {icon}
         </span>
       </div>
       <div className="value">{value}</div>
-      <div className="kpi-sub">{sub}</div>
+      {sub ? <div className="kpi-sub">{sub}</div> : null}
       <div className="kpi-trend-row">
         <div className={`kpi-delta ${up ? 'up' : ''} ${down ? 'down' : ''}`.trim()}>
           {metric == null ? (

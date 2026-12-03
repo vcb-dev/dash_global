@@ -1,129 +1,347 @@
-import { memo, useCallback, useMemo } from 'react';
-import { useChartFilter } from '../lib/chartFilter';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { api } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
-import { bar } from '../lib/charts';
 import BadgePk from '../components/BadgePk';
-import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
-import Kpi from '../components/Kpi';
+import SparkKpi from '../components/SparkKpi';
+
+const PK_ORDER = ['Bán chạy', 'Bán thường', 'Bán chậm', 'Tồn xấu'];
+
+const Ico = {
+  money: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v10M9.5 9.5c.8-1 4.5-1.5 4.5 1s-3 1.8-3 2.8 2.8 1.5 4 0" />
+    </svg>
+  ),
+  box: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+    </svg>
+  ),
+  warn: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <path d="M12 3 2 20h20L12 3z" />
+      <path d="M12 10v4M12 17h.01" />
+    </svg>
+  ),
+  tag: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <path d="M20 12 12 4H5v7l8 8 7-7z" />
+      <circle cx="8.5" cy="8.5" r="1.2" />
+    </svg>
+  ),
+};
+
+function pctVsPrev(cur, prev) {
+  const a = Number(cur);
+  const b = Number(prev);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) return 0;
+  return (a - b) / b;
+}
+
+function heatStyle(rows, key, rgb) {
+  const vals = (rows || []).map((r) => Number(r[key]) || 0);
+  const min = vals.length ? Math.min(...vals) : 0;
+  const max = vals.length ? Math.max(...vals) : 0;
+  const span = max - min || 1;
+  const [r, g, b] = rgb;
+  return (row) => {
+    const t = ((Number(row[key]) || 0) - min) / span;
+    const a = 0.1 + t * 0.48;
+    return { background: `rgba(${r},${g},${b},${a})` };
+  };
+}
+
+function khoShort(kho) {
+  return String(kho || '').replace(/^KHO\s+/i, '') || '—';
+}
 
 function TonKho({ filters }) {
-  const applyChartFilter = useChartFilter();
   const { data, error, loading } = useApi('/api/ton-kho', filters);
+  const [cellFocus, setCellFocus] = useState(null);
+  const [cellDetail, setCellDetail] = useState(null);
+  const [cellLoading, setCellLoading] = useState(false);
+  const [cellError, setCellError] = useState('');
 
-  const pks = useMemo(() => (data ? [...new Set(data.matrix.map((r) => r.phan_khuc))] : []), [data]);
+  const pks = useMemo(() => {
+    if (!data?.matrix?.length) return [];
+    const set = new Set(data.matrix.map((r) => r.phan_khuc));
+    const ordered = PK_ORDER.filter((p) => set.has(p));
+    for (const p of set) if (!ordered.includes(p)) ordered.push(p);
+    return ordered;
+  }, [data]);
   const khos = useMemo(() => (data ? [...new Set(data.matrix.map((r) => r.kho))] : []), [data]);
+  const tonXau = data?.tonXau || [];
+  const gtHeat = useMemo(() => heatStyle(tonXau, 'gt', [220, 38, 38]), [tonXau]);
 
-  const drawKho = useCallback(
-    (canvas) => {
-      if (!data) return;
-      bar(
-        canvas,
-        data.byKho.map((r) => r.kho.replace('KHO ', '')),
-        data.byKho.map((r) => r.gt),
-        {
-          horizontal: true,
-          color: '#1d4ed8',
-          onClick: (label) => applyChartFilter({ kho: label }),
-        }
-      );
-    },
-    [data, applyChartFilter]
-  );
+  useEffect(() => {
+    if (!cellFocus) {
+      setCellDetail(null);
+      setCellError('');
+      setCellLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setCellLoading(true);
+    setCellError('');
+    setCellDetail(null);
+    api(
+      '/api/ton-kho-chitiet',
+      { ...filters, kho: cellFocus.kho, phan_khuc: cellFocus.phan_khuc },
+      { skipCache: true }
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setCellDetail(res);
+        setCellLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setCellError(String(e.message || e));
+        setCellLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cellFocus, filters]);
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) return <div className="loading">Đang tải…</div>;
 
+  const k = data.kpi || {};
+  const trend = data.trend || {};
+  const days = data.days;
+  const compareHint = days != null ? `${days} ngày trước` : 'kỳ trước';
   const cell = (kho, pk) => data.matrix.find((r) => r.kho === kho && r.phan_khuc === pk);
+  const pctGt = pctVsPrev(k.gt, k.gt_truoc);
+  const pctSl = pctVsPrev(k.sl, k.sl_truoc);
+  const pctXauShare = pctVsPrev(k.pct_gt_xau, k.gt_truoc > 0 ? k.gt_xau_truoc / k.gt_truoc : 0);
+  const pctMaXau = pctVsPrev(k.so_ma_xau, k.so_ma_xau_truoc);
 
   return (
-    <div className={loading ? 'is-loading' : ''}>
-      <div className="kpi-row">
-        <Kpi label="Giá trị tồn cuối kỳ" value={fmt.moneyFull(data.kpi.gt)} />
-        <Kpi label="Số lượng tồn cuối kỳ" value={fmt.num(data.kpi.sl)} />
+    <div className={`tk-page page-stack${loading ? ' is-loading' : ''}`}>
+      <div className="kpi-row kpi-row-4">
+        <SparkKpi
+          label="GT tồn cuối kỳ"
+          icon={Ico.money}
+          value={fmt.money(k.gt)}
+          color="#5b4cdb"
+          pct={pctGt}
+          spark={trend.gt?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="SL tồn cuối kỳ"
+          icon={Ico.box}
+          value={fmt.num(k.sl)}
+          color="#3b82f6"
+          pct={pctSl}
+          spark={trend.sl?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="% GT tồn xấu"
+          tip="GT tồn xấu / GT tồn cuối kỳ (phân khúc theo SL 30n tại kho)."
+          icon={Ico.warn}
+          tone="warn"
+          value={fmt.pct(k.pct_gt_xau)}
+          color="#ea580c"
+          pct={pctXauShare}
+          spark={trend.gt?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="SPU × kho tồn xấu"
+          tip="Số cặp SPU × kho phân loại Tồn xấu (cùng SPU ở 2 kho đếm 2)."
+          icon={Ico.tag}
+          value={fmt.num(k.so_ma_xau)}
+          color="#dc2626"
+          pct={pctMaXau}
+          spark={[]}
+          compareHint={compareHint}
+        />
       </div>
-      <div className="grid-2">
-        <div className="card">
-          <h2>Giá trị tồn theo kho</h2>
-          <ChartCanvas draw={drawKho} />
+
+      <div className="card">
+        <h2>Phân khúc theo kho</h2>
+        <div className="table-wrap tk-matrix">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>Kho</th>
+                {pks.map((p) => (
+                  <th key={p} className="num">
+                    {p}
+                  </th>
+                ))}
+                <th className="num">Tổng SL</th>
+                <th className="num">Tổng GT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {khos.map((kho) => {
+                let sumSl = 0;
+                let sumGt = 0;
+                return (
+                  <tr key={kho}>
+                    <td>{khoShort(kho)}</td>
+                    {pks.map((pk) => {
+                      const c = cell(kho, pk);
+                      const sl = c ? Number(c.sl) : 0;
+                      const gt = c ? Number(c.gt) : 0;
+                      sumSl += sl;
+                      sumGt += gt;
+                      const on = cellFocus?.kho === kho && cellFocus?.phan_khuc === pk;
+                      return (
+                        <td key={pk} className="num">
+                          {c ? (
+                            <button
+                              type="button"
+                              className={`tk-cell${on ? ' on' : ''}`}
+                              onClick={() =>
+                                setCellFocus((cur) =>
+                                  cur?.kho === kho && cur?.phan_khuc === pk ? null : { kho, phan_khuc: pk }
+                                )
+                              }
+                            >
+                              {fmt.num(c.sl)}
+                              <span className="muted">{fmt.money(c.gt)}</span>
+                            </button>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="num">
+                      <b>{fmt.num(sumSl)}</b>
+                    </td>
+                    <td className="num">
+                      <b>{fmt.money(sumGt)}</b>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
+      </div>
+
+      {cellFocus ? (
         <div className="card">
-          <h2>Phân khúc theo kho</h2>
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Kho</th>
-                  {pks.map((p) => (
-                    <th key={p} className="num">
-                      {p}
-                    </th>
-                  ))}
-                  <th className="num">Tổng SL</th>
-                </tr>
-              </thead>
-              <tbody>
-                {khos.map((kho) => {
-                  let sum = 0;
-                  return (
-                    <tr key={kho}>
-                      <td>{kho}</td>
-                      {pks.map((pk) => {
-                        const c = cell(kho, pk);
-                        const sl = c ? Number(c.sl) : 0;
-                        sum += sl;
-                        return (
-                          <td key={pk} className="num">
-                            {c ? (
-                              <>
-                                {fmt.num(c.sl)}
-                                <div className="muted">{fmt.money(c.gt)}</div>
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                        );
-                      })}
-                      <td className="num">
-                        <b>{fmt.num(sum)}</b>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="table-card-head">
+            <h2>
+              SPU · {khoShort(cellFocus.kho)} · <BadgePk pk={cellFocus.phan_khuc} /> (
+              {cellLoading && !cellDetail ? '…' : fmt.num(cellDetail?.rows?.length ?? cellDetail?.so_ma ?? 0)})
+            </h2>
           </div>
-        </div>
-      </div>
-      {(data.tonXauByKho || []).length > 0 ? (
-        <div className="kpi-row">
-          {(data.tonXauByKho || []).map((r) => (
-            <Kpi
-              key={r.kho}
-              label={`Tồn xấu · ${String(r.kho || '').replace(/^KHO\s+/i, '')}`}
-              value={fmt.num(r.so_ma)}
-              sub={`SL ${fmt.num(r.sl)} · GT ${fmt.moneyFull(r.gt)}`}
-              tone="warn"
+          {cellError ? <div className="error">{cellError}</div> : null}
+          {cellLoading && !cellDetail ? <div className="loading">Đang tải danh sách SPU…</div> : null}
+          {cellDetail ? (
+            <DataTable
+              searchPlaceholder="Tìm SPU…"
+              wrapClassName="tk-detail-table"
+              rows={cellDetail.rows || []}
+              columns={[
+                {
+                  key: 'spunew',
+                  label: 'SPU',
+                  search: true,
+                  searchValue: (r) => r.spunew || r.spu_key || '',
+                  render: (r) => r.spunew || r.spu_key || '',
+                },
+                { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+                { key: 'chung_loai', label: 'Phân nhóm' },
+                {
+                  key: 'sl',
+                  label: 'SL tồn',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.sl,
+                  render: (r) => fmt.num(r.sl),
+                },
+                {
+                  key: 'gt',
+                  label: 'GT tồn',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.gt,
+                  render: (r) => fmt.moneyFull(r.gt),
+                },
+                {
+                  key: 'dang_ve',
+                  label: 'Đang về',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.dang_ve,
+                  render: (r) => fmt.num(r.dang_ve),
+                },
+                {
+                  key: 'ton_du_kien',
+                  label: 'Tồn dự kiến',
+                  className: 'num',
+                  sort: true,
+                  sortValue: (r) => r.ton_du_kien,
+                  render: (r) => fmt.num(r.ton_du_kien),
+                },
+              ]}
             />
-          ))}
+          ) : null}
         </div>
       ) : null}
 
       <div className="card">
-        <h2>Chi tiết tồn xấu (theo từng kho)</h2>
+        <h2>Top SPU có giá trị tồn xấu cao nhất</h2>
         <DataTable
           searchPlaceholder="Tìm SPU…"
-          rows={data.tonXau}
+          wrapClassName="tk-xau-table"
+          rows={tonXau}
           columns={[
-            { key: 'spu_key', label: 'SPU', search: true },
+            {
+              key: 'spunew',
+              label: 'SPU',
+              search: true,
+              searchValue: (r) => r.spunew || r.spu_key || '',
+              render: (r) => r.spunew || r.spu_key || '',
+            },
             { key: 'ten_san_pham', label: 'Tên sản phẩm' },
-            { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
             { key: 'chung_loai', label: 'Phân nhóm' },
-            { key: 'kho', label: 'Kho' },
-            { key: 'sl', label: 'Tồn cuối kỳ (SL)', className: 'num', sort: true, sortValue: (r) => r.sl, render: (r) => fmt.num(r.sl) },
-            { key: 'gt', label: 'GT tồn', className: 'num', sort: true, sortValue: (r) => r.gt, render: (r) => fmt.moneyFull(r.gt) },
+            { key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) },
+            {
+              key: 'sl',
+              label: 'SL tồn',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.sl,
+              render: (r) => fmt.num(r.sl),
+            },
+            {
+              key: 'gt',
+              label: 'GT tồn',
+              className: 'num heat-cell',
+              sort: true,
+              sortValue: (r) => r.gt,
+              cellStyle: gtHeat,
+              render: (r) => fmt.moneyFull(r.gt),
+            },
+            {
+              key: 'dang_ve',
+              label: 'Đang về',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.dang_ve,
+              render: (r) => fmt.num(r.dang_ve),
+            },
+            {
+              key: 'ton_du_kien',
+              label: 'Tồn dự kiến',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.ton_du_kien,
+              render: (r) => fmt.num(r.ton_du_kien),
+            },
           ]}
         />
       </div>

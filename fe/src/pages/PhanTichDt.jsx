@@ -1,10 +1,17 @@
-import { memo, useCallback } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
-import { bar } from '../lib/charts';
-import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+
+function withNvRank(rows) {
+  const list = rows || [];
+  const ranked = list
+    .map((r, i) => ({ r, i, dt: Number(r.dt) || 0 }))
+    .sort((a, b) => b.dt - a.dt || a.i - b.i);
+  const rankOf = new Map(ranked.map((x, idx) => [x.r, idx + 1]));
+  return list.map((r) => ({ ...r, _rank: rankOf.get(r) || 99 }));
+}
 
 function deltaNode(v, asMoney = true) {
   if (v == null || Number.isNaN(Number(v))) return '—';
@@ -15,254 +22,428 @@ function deltaNode(v, asMoney = true) {
   return <span className={cls}>{`${sign}${body}`}</span>;
 }
 
-function PhanTichDt({ filters }) {
-  const { data, error, loading } = useApi('/api/phan-tich-dt', filters);
+function pctVsPrev(cur, prev) {
+  const a = Number(cur);
+  const b = Number(prev);
+  // Kỳ trước = 0 / thiếu data → không nhảy +100% bừa; hiện 0 đến khi có số để so.
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) return 0;
+  return (a - b) / b;
+}
 
-  const drawKenh = useCallback(
-    (canvas) => {
-      if (!data?.kenh?.length) return;
-      bar(
-        canvas,
-        data.kenh.map((r) => r.kenh),
-        data.kenh.map((r) => r.dt),
-        { horizontal: true, color: '#252e80', thick: true, maxBarThickness: 40 }
-      );
-    },
-    [data]
+/** "KHO NHẬT BẢN" → "Nhật Bản" (tiết diện tích cột). */
+function khoShort(kho) {
+  const s = String(kho || '').trim();
+  if (!s || s === '—') return '—';
+  return s.replace(/^KHO\s+/i, '');
+}
+
+/** ↑/↓ % so kỳ trước — cùng style Overview/Phễu. */
+function CompareHint({ pct, days, prior, label }) {
+  if (pct == null || Number.isNaN(Number(pct))) {
+    return <span className="muted">—</span>;
+  }
+  const n = Number(pct);
+  const up = n > 0;
+  const down = n < 0;
+  const flat = n === 0;
+  const hasPrior = prior != null && Number.isFinite(Number(prior)) && Number(prior) > 0;
+  const pctTxt = flat ? '0%' : `${up ? '+' : ''}${fmt.pct(n)}`;
+  const hint =
+    label ||
+    (days != null ? `${days} ngày trước` : 'kỳ trước');
+  return (
+    <div className={`kpi-delta ${up ? 'up' : ''} ${down ? 'down' : ''}`.trim()}>
+      <span className="kpi-delta-main">
+        <span aria-hidden>{up ? '↑' : down ? '↓' : '→'}</span> {pctTxt}
+        <span className="kpi-delta-hint">
+          {' '}
+          {hint}
+          {hasPrior ? ` (${fmt.num(prior)})` : ''}
+        </span>
+      </span>
+    </div>
   );
+}
+
+/** Số nhỏ (hủy/hoàn): hiện tăng/giảm N so với kỳ trước (M) — không dùng %. */
+function CountCompareHint({ cur, prior, label }) {
+  const a = Number(cur);
+  const b = Number(prior);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) {
+    return <span className="muted">—</span>;
+  }
+  const d = a - b;
+  const up = d > 0;
+  const down = d < 0;
+  const hint = label || 'kỳ trước';
+  return (
+    <div className={`kpi-delta ${up ? 'up' : ''} ${down ? 'down' : ''}`.trim()}>
+      <span className="kpi-delta-main">
+        <span aria-hidden>{up ? '↑' : down ? '↓' : '→'}</span> {fmt.num(Math.abs(d))}
+        <span className="kpi-delta-hint">
+          {' '}
+          so với {hint} ({fmt.num(b)})
+        </span>
+      </span>
+    </div>
+  );
+}
+
+function BridgeTable({ rows, keyLabel }) {
+  return (
+    <div className="card">
+      <h2>{keyLabel} — Δ DT</h2>
+      <DataTable
+        wrapClassName="pt-fill"
+        rows={rows || []}
+        columns={[
+          { key: 'key', label: keyLabel },
+          { key: 'dt', label: 'DT kỳ', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.moneyFull(r.dt) },
+          {
+            key: 'delta_dt',
+            label: 'Δ DT',
+            className: 'num',
+            sort: true,
+            sortValue: (r) => r.delta_dt,
+            render: (r) => deltaNode(r.delta_dt),
+          },
+          { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
+        ]}
+      />
+    </div>
+  );
+}
+
+const NV_BY_COLS = (soDonLabel) => [
+  { key: 'nv', label: 'NV chăm sóc', search: true },
+  {
+    key: 'so_don',
+    label: soDonLabel,
+    className: 'num',
+    sort: true,
+    sortValue: (r) => r.so_don,
+    render: (r) => fmt.num(r.so_don),
+  },
+  {
+    key: 'tong_tien',
+    label: 'Tổng tiền phiếu',
+    className: 'num',
+    sort: true,
+    sortValue: (r) => r.tong_tien,
+    render: (r) => fmt.moneyFull(r.tong_tien),
+  },
+];
+
+function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, soDonLabel, kpiProps }) {
+  const wrapRef = useRef(null);
+  const isOpen = open === id;
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onDoc = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(null);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(null);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen, setOpen]);
+
+  return (
+    <div className={`kpi-pop${isOpen ? ' is-open' : ''}${align === 'end' ? ' align-end' : ''}`} ref={wrapRef}>
+      <Kpi
+        {...kpiProps}
+        onClick={() => setOpen(isOpen ? null : id)}
+      />
+      {isOpen ? (
+        <div className="kpi-pop-panel" role="dialog" aria-label={title}>
+          <div className="kpi-pop-title">{title}</div>
+          <DataTable
+            searchPlaceholder="Tìm NV…"
+            wrapClassName="kpi-pop-table"
+            rows={rows || []}
+            columns={NV_BY_COLS(soDonLabel)}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PhanTichDt({ filters }) {
+  const { data, error, loading } = useApi('/api/phan-tich-dt', filters, { skipCache: true });
+  const [nvPop, setNvPop] = useState(null);
+
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) return <div className="loading">Đang tải…</div>;
 
   const k = data.kpi || {};
   const kh = data.khach || {};
-  const km = data.khuyen_mai || {};
   const vh = data.van_hanh || {};
   const tra = vh.tra_hang || {};
-  const ncc = data.ncc || {};
-  const notes = data.notes || {};
-  const deltaCls = (k.delta_dt || 0) < 0 ? 'danger' : (k.delta_dt || 0) > 0 ? 'ok' : '';
+  const days = data.days;
+  const topKh = kh.top || [];
+  const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
+  const pctDon = pctVsPrev(k.so_don, k.so_don_truoc);
+  const pctSp = pctVsPrev(k.so_san_pham, k.so_san_pham_truoc);
+  const compareLabel = tra.compare_hint || 'cùng kỳ tháng trước';
+  const nvStarRows = withNvRank(vh.nv);
 
   return (
-    <div className={loading ? 'is-loading' : ''}>
+    <div className={`pt-page page-stack${loading ? ' is-loading' : ''}`}>
       <div className="kpi-row">
-        <Kpi
-          label="Doanh thu kỳ"
-          value={fmt.money(k.dt)}
-          tone={deltaCls}
-          sub={
-            <>
-              trước {fmt.money(k.dt_truoc)} · {deltaNode(k.delta_dt)} ({fmt.pct(k.delta_pct)})
-            </>
-          }
+        <Kpi label="Doanh thu kỳ" value={fmt.money(k.dt)} sub={<CompareHint pct={pctDt} days={days} />} />
+        <Kpi label="Số đơn" value={fmt.num(k.so_don)} sub={<CompareHint pct={pctDon} days={days} />} />
+        <Kpi label="Số sản phẩm" value={fmt.num(k.so_san_pham)} sub={<CompareHint pct={pctSp} days={days} />} />
+        <KpiNvPop
+          id="huy"
+          open={nvPop}
+          setOpen={setNvPop}
+          title="NV chăm sóc — đơn hủy"
+          rows={vh.don_huy_by_nv}
+          soDonLabel="Số đơn hủy"
+          kpiProps={{
+            label: 'Đơn hủy',
+            value: fmt.num(tra.don_huy),
+            tone: 'danger',
+            sub: (
+              <CountCompareHint
+                cur={tra.don_huy}
+                prior={tra.don_huy_truoc}
+                label={compareLabel}
+              />
+            ),
+          }}
         />
-        <Kpi
-          label="Đơn chốt"
-          value={fmt.num(k.don)}
-          sub={
-            <>
-              trước {fmt.num(k.don_truoc)} · {deltaNode((k.don || 0) - (k.don_truoc || 0), false)}
-            </>
-          }
-        />
-        <Kpi label="SL bán" value={fmt.num(k.sl)} sub={`trước ${fmt.num(k.sl_truoc)}`} />
-        <Kpi
-          label="TB / đơn"
-          value={fmt.moneyFull(k.tb_don)}
-          sub={`${data.days || '—'} ngày · so ${data.prevFrom || ''} → ${data.prevTo || ''}`}
+        <KpiNvPop
+          id="hoan"
+          open={nvPop}
+          setOpen={setNvPop}
+          align="end"
+          title="NV chăm sóc — đơn hoàn"
+          rows={vh.don_hoan_by_nv}
+          soDonLabel="Số đơn hoàn"
+          kpiProps={{
+            label: 'Đơn hoàn',
+            value: fmt.num(tra.don_hoan),
+            tone: 'warn',
+            sub: (
+              <CountCompareHint
+                cur={tra.don_hoan}
+                prior={tra.don_hoan_truoc}
+                label={compareLabel}
+              />
+            ),
+          }}
         />
         <Kpi
           label="Retention (KH ≥2 đơn)"
           value={fmt.pct(kh.ty_le_retention)}
           sub={`${fmt.num(kh.kh_quay_lai)} / ${fmt.num(kh.so_kh)} KH`}
         />
-        <Kpi label="Tỷ lệ giảm giá" value={fmt.pct(km.ty_le_giam)} tone="warn" sub={`giảm ${fmt.money(km.giam_gia)}`} />
       </div>
 
-      <div className="pt-section">
-        <h3 className="pt-section-title">Khách hàng</h3>
+      <div className="grid-3 pt-match-row">
+        <BridgeTable rows={data.bridge?.kho} keyLabel="Kho" />
+        <BridgeTable rows={data.bridge?.phan_khuc} keyLabel="Phân khúc" />
+        <BridgeTable rows={data.bridge?.chung_loai} keyLabel="Chủng loại" />
+      </div>
+
+      <div className="grid-2 pt-overview pt-match-row">
         <div className="card">
-          <h2>Top KH theo doanh thu</h2>
+          <h2>DT theo kênh</h2>
           <DataTable
-            rows={kh.top || []}
+            wrapClassName="pt-fill"
+            rows={data.kenh || []}
             columns={[
-              { key: 'ten', label: 'KH', render: (r) => r.ten || r.kh_key || '' },
-              { key: 'phone', label: 'SĐT' },
-              { key: 'so_don', label: 'Số đơn', className: 'num', sort: true, sortValue: (r) => r.so_don, render: (r) => fmt.num(r.so_don) },
-              { key: 'dt', label: 'DT', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.moneyFull(r.dt) },
+              { key: 'kenh', label: 'Kênh' },
+              {
+                key: 'dt',
+                label: 'DT kỳ',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.dt,
+                render: (r) => fmt.moneyFull(r.dt),
+              },
+              {
+                key: 'dt_truoc',
+                label: 'DT trước',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.dt_truoc,
+                render: (r) => fmt.moneyFull(r.dt_truoc),
+              },
+              {
+                key: 'delta_dt',
+                label: 'Chênh lệch',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.delta_dt,
+                render: (r) => deltaNode(r.delta_dt),
+              },
+              {
+                key: 'don',
+                label: 'Đơn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.don,
+                render: (r) => fmt.num(r.don),
+              },
+            ]}
+          />
+        </div>
+        <div className="card">
+          <h2>KH theo đơn / DT ({fmt.num(topKh.length)})</h2>
+          <DataTable
+            wrapClassName="pt-fill pt-kh-table"
+            searchPlaceholder="Tìm KH…"
+            rows={topKh}
+            columns={[
+              {
+                key: 'ten',
+                label: 'KH',
+                search: true,
+                searchValue: (r) => `${r.ten || ''} ${r.phone || ''} ${r.kh_key || ''}`,
+                render: (r) => r.ten || r.kh_key || '',
+              },
+              {
+                key: 'so_don',
+                label: 'Đơn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.so_don,
+                render: (r) => fmt.num(r.so_don),
+              },
+              {
+                key: 'dt',
+                label: 'DT',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.dt,
+                render: (r) => fmt.moneyFull(r.dt),
+              },
             ]}
           />
         </div>
       </div>
 
-      <div className="pt-section">
-        <h3 className="pt-section-title">Kênh bán</h3>
-        <div className="grid-2">
-          <div className="card">
-            <h2>DT theo kênh (kỳ)</h2>
-            <ChartCanvas draw={drawKenh} tall />
-          </div>
-          <div className="card">
-            <h2>So kỳ trước</h2>
-            <p className="muted section-hint">{notes.ky_truoc || ''}</p>
-            <p className="muted section-hint">{notes.ads || ''}</p>
-            <p className="muted section-hint">{notes.trong || ''}</p>
-            <DataTable
-              rows={data.kenh || []}
-              columns={[
-                { key: 'kenh', label: 'Kênh' },
-                { key: 'dt', label: 'DT', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.moneyFull(r.dt) },
-                {
-                  key: 'dt_truoc',
-                  label: 'DT trước',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.dt_truoc,
-                  render: (r) => fmt.moneyFull(r.dt_truoc),
-                },
-                {
-                  key: 'delta_dt',
-                  label: 'Δ DT',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.delta_dt,
-                  render: (r) => deltaNode(r.delta_dt),
-                },
-                { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
-              ]}
-            />
-          </div>
+      <div className="grid-2 pt-match-row pt-huy-hoan">
+        <div className="card">
+          <h2>Chi tiết đơn hủy</h2>
+          <DataTable
+            searchPlaceholder="Tìm mã đơn / NV…"
+            wrapClassName="pt-detail"
+            rows={vh.don_huy_rows || []}
+            columns={[
+              { key: 'ngay', label: 'Ngày', sort: true, sortValue: (r) => r.ngay },
+              { key: 'order_id', label: 'Mã đơn', search: true },
+              {
+                key: 'kho',
+                label: 'Kho',
+                render: (r) => khoShort(r.kho),
+                sort: true,
+                sortValue: (r) => khoShort(r.kho),
+              },
+              { key: 'nv_ban', label: 'NV chăm sóc', search: true },
+              { key: 'kenh', label: 'Kênh' },
+              { key: 'khach', label: 'KH' },
+              {
+                key: 'tong_tien',
+                label: 'Tiền phiếu',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.tong_tien,
+                render: (r) => fmt.moneyFull(r.tong_tien),
+              },
+            ]}
+          />
+        </div>
+        <div className="card">
+          <h2>Chi tiết đơn hoàn</h2>
+          <DataTable
+            searchPlaceholder="Tìm mã đơn / NV…"
+            wrapClassName="pt-detail"
+            rows={vh.don_hoan_rows || []}
+            columns={[
+              { key: 'ngay', label: 'Ngày', sort: true, sortValue: (r) => r.ngay },
+              { key: 'order_id', label: 'Mã đơn', search: true },
+              {
+                key: 'kho',
+                label: 'Kho',
+                render: (r) => khoShort(r.kho),
+                sort: true,
+                sortValue: (r) => khoShort(r.kho),
+              },
+              { key: 'nv_ban', label: 'NV chăm sóc', search: true },
+              { key: 'kenh', label: 'Kênh' },
+              { key: 'khach', label: 'KH' },
+              {
+                key: 'tong_tien',
+                label: 'Tiền phiếu',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.tong_tien,
+                render: (r) => fmt.moneyFull(r.tong_tien),
+              },
+            ]}
+          />
         </div>
       </div>
 
-      <div className="pt-section">
-        <h3 className="pt-section-title">Giá & khuyến mãi</h3>
-        <div className="kpi-row">
-          <Kpi label="Giá niêm yết" value={fmt.money(km.gia_niem_yet)} />
-          <Kpi label="Giá bán thực" value={fmt.money(km.gia_ban)} />
-          <Kpi label="Tổng giảm" value={fmt.money(km.giam_gia)} tone="warn" />
-          <Kpi label="Tỷ lệ giảm" value={fmt.pct(km.ty_le_giam)} />
-        </div>
-      </div>
-
-      <div className="pt-section">
-        <h3 className="pt-section-title">Vận hành cửa hàng</h3>
-        <div className="grid-2">
-          <div className="card">
-            <h2>NV bán — top DT</h2>
-            <DataTable
-              rows={vh.nv || []}
-              columns={[
-                { key: 'nv', label: 'NV' },
-                { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
-                { key: 'dt', label: 'DT', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.moneyFull(r.dt) },
-              ]}
-            />
-          </div>
-          <div className="card">
-            <h2>Đơn chốt / hủy / hoàn</h2>
-            <div className="kpi-row compact">
-              <Kpi label="Đơn chốt" value={fmt.num(tra.don_chot)} tone="ok" />
-              <Kpi label="Đơn hủy" value={fmt.num(tra.don_huy)} tone="danger" />
-              <Kpi
-                label="Đơn hoàn"
-                value={fmt.num(tra.don_hoan)}
-                tone="warn"
-                sub={
-                  tra.don_hoan_1p
-                    ? `Hoàn 1 phần (POS): ${fmt.num(tra.don_hoan_1p)} — không gộp`
-                    : 'Khớp tab POS Đã hoàn'
-                }
-              />
-            </div>
-            <p className="muted section-hint">{notes.don_huy || ''}</p>
-            <DataTable
-              searchPlaceholder="Tìm NV…"
-              rows={vh.don_huy_by_nv || []}
-              columns={[
-                { key: 'nv', label: 'NV tạo / bán', search: true },
-                {
-                  key: 'so_don',
-                  label: 'Số đơn hủy',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.so_don,
-                  render: (r) => fmt.num(r.so_don),
-                },
-                {
-                  key: 'tong_tien',
-                  label: 'Tổng tiền phiếu',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.tong_tien,
-                  render: (r) => fmt.moneyFull(r.tong_tien),
-                },
-              ]}
-            />
-          </div>
-        </div>
-
-        <div className="grid-2" style={{ marginTop: 14 }}>
-          <div className="card">
-            <h2>Chi tiết đơn hủy</h2>
-            <DataTable
-              searchPlaceholder="Tìm mã đơn / NV…"
-              className="tall"
-              rows={vh.don_huy_rows || []}
-              columns={[
-                { key: 'ngay', label: 'Ngày', sort: true, sortValue: (r) => r.ngay },
-                { key: 'order_id', label: 'Mã đơn', search: true },
-                { key: 'kho', label: 'Kho' },
-                { key: 'nv_tao', label: 'NV tạo', search: true },
-                { key: 'nv_ban', label: 'NV bán', search: true },
-                { key: 'kenh', label: 'Kênh' },
-                { key: 'khach', label: 'KH' },
-                {
-                  key: 'tong_tien',
-                  label: 'Tiền phiếu',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.tong_tien,
-                  render: (r) => fmt.moneyFull(r.tong_tien),
-                },
-              ]}
-            />
-          </div>
-          <div className="card">
-            <h2>Chi tiết đơn hoàn</h2>
-            <DataTable
-              searchPlaceholder="Tìm mã đơn / NV…"
-              className="tall"
-              rows={vh.don_hoan_rows || []}
-              columns={[
-                { key: 'ngay', label: 'Ngày', sort: true, sortValue: (r) => r.ngay },
-                { key: 'order_id', label: 'Mã đơn', search: true },
-                { key: 'kho', label: 'Kho' },
-                { key: 'trang_thai', label: 'TT' },
-                { key: 'nv_tao', label: 'NV tạo', search: true },
-                { key: 'nv_ban', label: 'NV bán', search: true },
-                { key: 'kenh', label: 'Kênh' },
-                {
-                  key: 'tong_tien',
-                  label: 'Tiền phiếu',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.tong_tien,
-                  render: (r) => fmt.moneyFull(r.tong_tien),
-                },
-              ]}
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="pt-section">
-        <h3 className="pt-section-title">Nhà cung cấp & yếu tố ngoài</h3>
-        <div className="kpi-row">
-          <Kpi label="Số PO" value={fmt.num(ncc.so_po)} />
-          <Kpi label="Lead time TB (ngày)" value={ncc.lead_time_tb != null ? fmt.num(ncc.lead_time_tb, 1) : '—'} />
-          <Kpi label="Tỷ lệ nhận / đặt" value={fmt.pct(ncc.ty_le_nhan)} />
-          <Kpi label="Giá vàng ngày" value="—" sub={notes.gold || ''} />
-        </div>
+      <div className="card pt-nv-star-card">
+        <h2>
+          <span className="pt-nv-title-star" aria-hidden>
+            ★
+          </span>{' '}
+          Nhân viên ngôi sao
+        </h2>
+        <DataTable
+          wrapClassName="pt-fill"
+          rows={nvStarRows}
+          columns={[
+            {
+              key: 'nv',
+              label: 'NV',
+              search: true,
+              render: (r) => {
+                const rank = Number(r._rank) || 99;
+                const starCls = rank === 1 ? 'r1' : rank === 2 ? 'r2' : rank === 3 ? 'r3' : '';
+                const stars = rank === 1 ? '★★★' : rank === 2 ? '★★' : rank === 3 ? '★' : '';
+                return (
+                  <span className="pt-nv-name">
+                    {stars ? (
+                      <span className={`pt-nv-star ${starCls}`} aria-hidden>
+                        {stars}
+                      </span>
+                    ) : null}
+                    <span>{r.nv}</span>
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'don',
+              label: 'Đơn',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.don,
+              render: (r) => fmt.num(r.don),
+            },
+            {
+              key: 'dt',
+              label: 'Doanh thu',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.dt,
+              render: (r) => fmt.moneyFull(r.dt),
+            },
+          ]}
+        />
       </div>
     </div>
   );

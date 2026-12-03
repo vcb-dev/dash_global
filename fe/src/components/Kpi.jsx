@@ -1,8 +1,31 @@
-export default function Kpi({ label, value, sub, tone, icon, className = '' }) {
+export default function Kpi({ label, tip, value, sub, tone, icon, className = '', onClick }) {
+  const clickable = typeof onClick === 'function';
   return (
-    <div className={`kpi${tone ? ` ${tone}` : ''}${icon ? ' kpi-with-ico' : ''} ${className}`.trim()}>
+    <div
+      className={`kpi${tone ? ` ${tone}` : ''}${icon ? ' kpi-with-ico' : ''}${clickable ? ' kpi-clickable' : ''} ${className}`.trim()}
+      onClick={onClick}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick(e);
+              }
+            }
+          : undefined
+      }
+    >
       <div className="kpi-head">
-        <div className="label">{label}</div>
+        <div className="label">
+          {label}
+          {tip ? (
+            <span className="kpi-tip" title={tip}>
+              ⓘ
+            </span>
+          ) : null}
+        </div>
         {icon ? <div className={`kpi-ico${tone ? ` tone-${tone}` : ''}`}>{icon}</div> : null}
       </div>
       <div className="value">{value}</div>

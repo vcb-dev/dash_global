@@ -106,7 +106,11 @@ export default function DataTable({
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
               >
                 {columns.map((col) => (
-                  <td key={col.key} className={col.className || ''}>
+                  <td
+                    key={col.key}
+                    className={col.className || ''}
+                    style={col.cellStyle ? col.cellStyle(row) : undefined}
+                  >
                     {col.render ? col.render(row) : row[col.key]}
                   </td>
                 ))}

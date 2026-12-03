@@ -1,6 +1,6 @@
-/** Thập phân dấu chấm (2.561), không dùng dấu phẩy kiểu vi-VN. */
+/** Nghìn dấu chấm, thập phân dấu phẩy (kiểu vi-VN). */
 function dec(n, dig) {
-  return Number(n).toLocaleString('en-US', {
+  return Number(n).toLocaleString('vi-VN', {
     minimumFractionDigits: dig,
     maximumFractionDigits: dig,
   });
@@ -11,7 +11,7 @@ export const fmt = {
     if (n == null || Number.isNaN(Number(n))) return '—';
     return dec(n, dig);
   },
-  /** < 1 tỷ → M (1 chữ số); ≥ 1 tỷ → "2.561 tỷ" (3 chữ số thập phân). */
+  /** < 1 tỷ → M (1 chữ số); ≥ 1 tỷ → "2,561 tỷ" (3 chữ số thập phân). */
   money(n) {
     if (n == null || Number.isNaN(Number(n))) return '—';
     const v = Number(n);

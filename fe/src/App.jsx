@@ -14,19 +14,19 @@ import DateField, { nearestValid } from './components/DateField';
 
 const PAGES = [
   {
-    id: 'pheu-doanh-thu',
-    label: 'Phễu doanh thu',
-    short: 'Phễu DT',
-    group: 'Điều hành',
-    title: 'Phễu doanh thu',
-    note: '',
-  },
-  {
     id: 'overview',
     label: 'Tổng quan điều hành',
     short: 'Tổng quan',
     group: 'Điều hành',
     title: 'Tổng quan điều hành',
+    note: '',
+  },
+  {
+    id: 'pheu-doanh-thu',
+    label: 'Phễu doanh thu',
+    short: 'Phễu DT',
+    group: 'Điều hành',
+    title: 'Phễu doanh thu',
     note: '',
   },
   {
@@ -38,15 +38,26 @@ const PAGES = [
     note: 'Theo dõi và xử lý các danh mục ưu tiên theo tình trạng tồn kho tại chốt.',
   },
   {
-    id: 'phan-tich-dt',
-    label: 'Phân tích doanh thu',
-    short: 'PT DT',
+    id: 'san-pham',
+    label: 'Sản phẩm & phân khúc',
+    short: 'Sản phẩm',
     group: 'Kinh doanh & sản phẩm',
-    title: 'Phân tích doanh thu',
-    note: 'So kỳ trước cùng độ dài · DT tổng đã loại Dịch vụ/Đặt hàng · Mã trung gian vẫn tính',
+    title: 'Sản phẩm & phân khúc',
   },
-  { id: 'san-pham', label: 'Sản phẩm & phân khúc', short: 'Sản phẩm', group: 'Kinh doanh & sản phẩm' },
-  { id: 'ton-kho', label: 'Tồn kho cuối kỳ', short: 'Tồn kho', group: 'Tồn kho & cung ứng' },
+  {
+    id: 'phan-tich-dt',
+    label: 'Chi tiết doanh thu',
+    short: 'CT DT',
+    group: 'Kinh doanh & sản phẩm',
+    title: 'Chi tiết doanh thu',
+  },
+  {
+    id: 'ton-kho',
+    label: 'Tồn kho cuối kỳ',
+    short: 'Tồn kho',
+    group: 'Tồn kho & cung ứng',
+    title: 'Tồn kho cuối kỳ',
+  },
   {
     id: 'day-ton-xau',
     label: 'Hiệu quả đẩy tồn xấu',
@@ -140,7 +151,7 @@ export default function App() {
   const savedRange = useMemo(() => loadSavedRange(), []);
   const [page, setPage] = useState(() => {
     const hash = location.hash.replace('#', '');
-    return PAGES.some((p) => p.id === hash) ? hash : 'pheu-doanh-thu';
+    return PAGES.some((p) => p.id === hash) ? hash : 'overview';
   });
   const [from, setFrom] = useState(savedRange?.from || DEFAULT_FROM);
   const [to, setTo] = useState(savedRange?.to || DEFAULT_TO);
@@ -185,7 +196,7 @@ export default function App() {
   const [doTheo, setDoTheo] = useState('phat_sinh');
   const [openNavGroups, setOpenNavGroups] = useState(() => [
     pageGroup(
-      typeof location !== 'undefined' ? location.hash.replace('#', '') : 'pheu-doanh-thu'
+      typeof location !== 'undefined' ? location.hash.replace('#', '') : 'overview'
     ),
   ]);
   const navClickTimer = useRef(null);

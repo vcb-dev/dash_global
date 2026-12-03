@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { destroyChart } from '../lib/charts';
 
-export default function ChartCanvas({ draw, tall }) {
+export default function ChartCanvas({ draw, tall, className = '', style }) {
   const ref = useRef(null);
 
   useEffect(() => {
@@ -12,7 +12,7 @@ export default function ChartCanvas({ draw, tall }) {
   }, [draw]);
 
   return (
-    <div className={`chart-box ${tall ? 'tall' : ''}`}>
+    <div className={`chart-box ${tall ? 'tall' : ''} ${className}`.trim()} style={style}>
       <canvas ref={ref} />
     </div>
   );

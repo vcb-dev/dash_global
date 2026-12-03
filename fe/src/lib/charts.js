@@ -122,7 +122,7 @@ export function bar(canvas, labels, values, opts = {}) {
         {
           data: values,
           backgroundColor: opts.colors || opts.color || COLORS.navy,
-          borderRadius: 10,
+          borderRadius: opts.borderRadius ?? 10,
           maxBarThickness: opts.maxBarThickness || (horizontal ? (thick ? 52 : 28) : 56),
           categoryPercentage: opts.categoryPercentage ?? (thick ? 0.72 : 0.6),
           barPercentage: opts.barPercentage ?? (thick ? 0.9 : 0.75),
@@ -137,10 +137,10 @@ export function bar(canvas, labels, values, opts = {}) {
         maintainAspectRatio: false,
         layout: {
           padding: {
-            top: opts.hideDatalabels ? 8 : 22,
-            right: horizontal ? 56 : 8,
-            left: horizontal ? 8 : 4,
-            bottom: 4,
+            top: opts.padTop ?? (opts.hideDatalabels ? 8 : 22),
+            right: opts.padRight ?? (horizontal ? 56 : 8),
+            left: opts.padLeft ?? (horizontal ? 8 : 4),
+            bottom: opts.padBottom ?? 4,
           },
         },
         plugins: basePlugins({
@@ -161,21 +161,33 @@ export function bar(canvas, labels, values, opts = {}) {
         }),
         scales: {
           x: {
-            grid: { display: !horizontal, color: '#edf1f5', drawBorder: false },
+            grid: {
+              display: opts.hideGrid || opts.hideXGrid ? false : !horizontal,
+              color: '#edf1f5',
+              drawBorder: false,
+            },
             ticks: {
               color: '#5b6b7a',
               font: { size: 11 },
               maxRotation: 0,
               ...(horizontal ? { callback: (v) => yFmt(v) } : {}),
             },
-            border: { display: false },
+            border: {
+              display: !opts.hideGrid || !!opts.showBaseline,
+              color: '#d8dee6',
+            },
           },
           y: {
-            grid: { color: horizontal ? 'transparent' : '#edf1f5', drawBorder: false },
+            grid: {
+              display: opts.hideGrid ? false : undefined,
+              color: horizontal || opts.hideGrid ? 'transparent' : '#edf1f5',
+              drawBorder: false,
+              drawTicks: !opts.hideGrid,
+            },
             beginAtZero: true,
             ticks: {
               color: '#5b6b7a',
-              font: { size: 12, weight: horizontal ? '600' : '400' },
+              font: { size: 11, weight: horizontal ? '600' : '400' },
               autoSkip: false,
               ...(horizontal
                 ? { callback(_v, i) { return labels[i] ?? ''; } }
@@ -194,11 +206,17 @@ export function bar(canvas, labels, values, opts = {}) {
 export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
   destroyChart(canvas);
   if (!canvas) return;
-  const shares = (sharePcts || []).map((v) =>
-    v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v)
-  );
-  const nums = shares.filter((v) => v != null);
-  const gMax = nums.length ? Math.max(...nums) : 50;
+  const amounts = (values || []).map((v) => Number(v) || 0);
+  const total = amounts.reduce((a, b) => a + b, 0) || 1;
+  const shares = (sharePcts || []).map((v, i) => {
+    if (v != null && v !== '' && !Number.isNaN(Number(v))) return Number(v);
+    return Math.round((amounts[i] / total) * 1000) / 10;
+  });
+  let run = 0;
+  const cumPcts = amounts.map((v) => {
+    run += v;
+    return Math.round((run / total) * 1000) / 10;
+  });
   canvas._chart = new Chart(canvas, {
     data: {
       labels,
@@ -231,8 +249,8 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
         },
         {
           type: 'line',
-          label: 'Tỷ trọng %',
-          data: shares,
+          label: '% lũy kế',
+          data: cumPcts,
           borderColor: COLORS.growth,
           backgroundColor: COLORS.growth,
           borderWidth: 2,
@@ -241,7 +259,7 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
           pointBackgroundColor: '#fff',
           pointBorderColor: COLORS.growth,
           pointBorderWidth: 2,
-          tension: 0.25,
+          tension: 0.2,
           yAxisID: 'yPct',
           order: 1,
           spanGaps: false,
@@ -265,10 +283,12 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
             callbacks: {
               label: (c) => {
                 if (c.dataset.yAxisID === 'yPct') {
-                  if (c.raw == null) return 'Tỷ trọng: —';
-                  return `Tỷ trọng: ${Number(c.raw).toFixed(1)}%`;
+                  if (c.raw == null) return '% lũy kế: —';
+                  return `% lũy kế: ${Number(c.raw).toFixed(1)}%`;
                 }
-                return `Doanh thu: ${moneyTip(c.raw)}`;
+                const share = shares[c.dataIndex];
+                const tip = `Doanh thu: ${moneyTip(c.raw)}`;
+                return share == null ? tip : `${tip} (${Number(share).toFixed(1)}%)`;
               },
             },
           },
@@ -293,7 +313,7 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
             type: 'linear',
             position: 'right',
             min: 0,
-            max: Math.min(100, Math.ceil((gMax + 8) / 5) * 5),
+            max: 100,
             grid: { drawOnChartArea: false },
             ticks: {
               color: COLORS.growth,
@@ -423,19 +443,25 @@ export function multiLine(canvas, labels, series, opts = {}) {
   if (!canvas) return;
   const n = (labels || []).length;
   const dense = n > 14;
+  const soft = !!opts.softFill;
+  const dashStyles = [[], [6, 4], [2, 3]];
   const datasets = (series || []).map((s, i) => {
     const color = s.color || [COLORS.navy, COLORS.teal, COLORS.orange][i % 3];
     return {
       label: s.label || `Series ${i + 1}`,
       data: s.values || [],
       borderColor: color,
-      backgroundColor: 'transparent',
-      fill: false,
-      tension: 0,
-      cubicInterpolationMode: 'monotone',
-      pointRadius: dense ? 1.5 : 3,
-      pointHoverRadius: 5,
-      borderWidth: 2.2,
+      backgroundColor: soft ? `${color}14` : 'transparent',
+      fill: soft,
+      tension: opts.tension ?? 0,
+      borderDash: opts.varyDash === false ? [] : dashStyles[i % dashStyles.length],
+      pointRadius: dense ? 2 : 3,
+      pointHoverRadius: 6,
+      pointBackgroundColor: color,
+      pointBorderColor: '#fff',
+      pointBorderWidth: 1.5,
+      borderWidth: i === 0 ? 2.8 : 2.2,
+      order: series.length - i,
       datalabels: { display: false },
     };
   });
@@ -453,7 +479,15 @@ export function multiLine(canvas, labels, series, opts = {}) {
           legend: {
             display: true,
             position: 'bottom',
-            labels: { boxWidth: 12, boxHeight: 12, font: { size: 11 }, color: '#475569' },
+            labels: {
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 8,
+              boxHeight: 8,
+              padding: 14,
+              font: { size: 11 },
+              color: '#475569',
+            },
           },
           tooltip: {
             backgroundColor: '#1e293b',
@@ -479,6 +513,9 @@ export function multiLine(canvas, labels, series, opts = {}) {
             border: { display: false },
           },
           y: {
+            beginAtZero: true,
+            min: 0,
+            suggestedMin: 0,
             grid: { color: '#edf1f5' },
             ticks: { color: '#5b6b7a', font: { size: 10 }, callback: (v) => moneyShort(v) },
             border: { display: false },

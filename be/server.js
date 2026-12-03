@@ -125,6 +125,7 @@ async function handleApi(req, res, pathname, query) {
     '/api/overview': () => queries.overview(query),
     '/api/san-pham': () => queries.sanPham(query),
     '/api/ton-kho': () => queries.tonKho(query),
+    '/api/ton-kho-chitiet': () => queries.tonKhoChiTiet(query),
     '/api/hang-dang-ve': () => queries.hangDangVe(query),
     '/api/hanh-dong': () => queries.hanhDong(query),
     '/api/phan-tich-dt': () => queries.phanTichDoanhThu(query),

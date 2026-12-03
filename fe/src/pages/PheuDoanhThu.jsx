@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -6,24 +6,33 @@ import { bar, multiLine } from '../lib/charts';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import FunnelVisual from '../components/FunnelVisual';
-import PheuBridgeWaterfall from '../components/PheuBridgeWaterfall';
+import PheuBridgeWaterfall, { PheuBridgeOrders } from '../components/PheuBridgeWaterfall';
 import SparkKpi from '../components/SparkKpi';
+
+const TUOI_LABEL = {
+  '0-3': '0–3 ngày',
+  '4-7': '4–7 ngày',
+  '8-14': '8–14 ngày',
+  '15-30': '15–30 ngày',
+  '>30': '>30 ngày',
+};
 
 const TIP_PHAT_SINH =
   'Đếm theo ngày phát sinh từng bước, có thể >100% do đơn xuất kỳ trước, giao thành công kỳ này.';
 const TIP_PCT_TC_SPU =
-  'DT thành công / DT chốt — hai bước có thể không cùng nhóm đơn (chế độ ngày phát sinh).';
+  'Số đơn thành công / số đơn chốt — hai bước có thể không cùng nhóm đơn (chế độ ngày phát sinh).';
 const TIP_CHUA_XUAT =
-  'Đơn chốt trong kỳ chưa có ngày xuất. DT = tổng tiền đơn (có thể khác DT chốt analytics).';
+  'Đơn trong kỳ (trừ hủy/hoàn) chưa có ngày xuất.';
 
-function rateBar(pct, tone = 'navy') {
-  const w = Math.max(0, Math.min(100, (Number(pct) || 0) * 100));
-  return (
-    <div className="kpi-bar">
-      <div className={`kpi-bar-fill tone-${tone}`} style={{ width: `${w}%` }} />
-    </div>
-  );
-}
+/** Palette đồng bộ phễu mock. */
+const C = {
+  chot: '#1a4db3',
+  xuat: '#0095f6',
+  tc: '#00a86b',
+  chotSoft: '#93c5fd',
+  xuatSoft: '#bae6fd',
+  mute: '#cbd5e1',
+};
 
 /** Chuẩn hoá lead_time (object mới hoặc mảng cũ 0..15). */
 function normalizeLead(raw) {
@@ -72,6 +81,11 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   const [tableMode, setTableMode] = useState('kho');
   const apiFilters = useMemo(() => ({ ...filters, do_theo: doTheo }), [filters, doTheo]);
   const { data, error, loading } = useApi('/api/pheu-doanh-thu', apiFilters);
+  const tuoiCho = filters.tuoi_cho && filters.tuoi_cho !== 'All' ? filters.tuoi_cho : '';
+
+  useEffect(() => {
+    if (tuoiCho) setTableMode('spu');
+  }, [tuoiCho]);
 
   const drawDaily = useCallback(
     (canvas) => {
@@ -80,11 +94,16 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
         canvas,
         data.daily.map((r) => r.ngay),
         [
-          { label: 'Chốt', values: data.daily.map((r) => r.dt_chot), color: '#5b4cdb' },
-          { label: 'Xuất', values: data.daily.map((r) => r.dt_xuat), color: '#3b82f6' },
-          { label: 'Thành công', values: data.daily.map((r) => r.dt_thanh_cong), color: '#22c55e' },
+          { label: 'DT chốt', values: data.daily.map((r) => r.dt_chot), color: C.chot },
+          { label: 'Xuất', values: data.daily.map((r) => r.dt_xuat), color: C.xuat },
+          { label: 'Thành công', values: data.daily.map((r) => r.dt_thanh_cong), color: C.tc },
         ],
-        { onClick: (label) => applyChartFilter({ day: label }) }
+        {
+          tension: 0.2,
+          softFill: false,
+          varyDash: false,
+          onClick: (label) => applyChartFilter({ day: label }),
+        }
       );
     },
     [data, applyChartFilter]
@@ -92,7 +111,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
 
   const drawChoXuatAge = useCallback(
     (canvas) => {
-      const rows = data?.chuaXuatByAge || [];
+      const rows = (data?.chuaXuatByAge || []).filter((r) => Number(r.don) > 0);
       if (!rows.length) return;
       const selected = filters.tuoi_cho && filters.tuoi_cho !== 'All' ? filters.tuoi_cho : '';
       bar(
@@ -102,9 +121,17 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
         {
           format: 'num',
           colors: rows.map((r) =>
-            selected ? (r.bucket === selected ? '#252e80' : '#c7d2fe') : '#5b4cdb'
+            selected ? (r.bucket === selected ? C.chot : C.chotSoft) : C.chot
           ),
-          maxBarThickness: 40,
+          maxBarThickness: 44,
+          borderRadius: { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 },
+          categoryPercentage: 0.7,
+          barPercentage: 0.82,
+          padTop: 16,
+          padBottom: 2,
+          padLeft: 2,
+          padRight: 6,
+          hideXGrid: true,
           onClick: (_label, i) => {
             const bucket = rows[i]?.bucket;
             if (bucket) applyChartFilter({ tuoi_cho: bucket });
@@ -117,7 +144,9 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
 
   const drawLead = useCallback(
     (canvas) => {
-      const rows = normalizeLead(data?.lead_time_xuat_tc).buckets || [];
+      const rows = (normalizeLead(data?.lead_time_xuat_tc).buckets || []).filter(
+        (r) => Number(r.don) > 0
+      );
       if (!rows.length) return;
       const selected = filters.lead_bucket && filters.lead_bucket !== 'All' ? filters.lead_bucket : '';
       bar(
@@ -127,11 +156,15 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
         {
           format: 'num',
           colors: rows.map((r) => {
-            if (selected) return r.key === selected ? '#252e80' : '#cbd5e1';
-            return r.tail ? '#cbd5e1' : '#3b82f6';
+            if (selected) return r.key === selected ? C.xuat : C.mute;
+            return r.tail ? C.mute : C.xuat;
           }),
-          hideDatalabels: true,
-          maxBarThickness: 36,
+          maxBarThickness: 52,
+          borderRadius: 8,
+          categoryPercentage: 0.9,
+          barPercentage: 0.95,
+          hideGrid: true,
+          padTop: 18,
           onClick: (_label, i) => {
             const key = rows[i]?.key;
             if (key) applyChartFilter({ lead_bucket: key });
@@ -174,20 +207,18 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
     {
       key: 'xuat',
       label: 'xuất',
-      title: 'DT xuất',
+      title: 'Đơn xuất',
       dt: k.dt_xuat || 0,
       don: k.don_xuat || 0,
       pct_tren: k.ty_le_xuat_chot,
-      pct_don: k.ty_le_xuat_chot_don,
     },
     {
       key: 'thanh_cong',
       label: 'thành công',
-      title: 'DT thành công',
+      title: 'Thành công',
       dt: k.dt_thanh_cong || 0,
       don: k.don_thanh_cong || 0,
       pct_tren: k.ty_le_tc_xuat,
-      pct_don: k.ty_le_tc_xuat_don,
     },
   ];
 
@@ -197,7 +228,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       ? {
           dt: chuaTong.dt,
           don: chuaTong.don,
-          label: 'Đơn chốt chưa xuất',
+          label: 'Đơn chưa xuất',
           tip: TIP_CHUA_XUAT,
           hint: isPhatSinh ? 'Chốt trong kỳ · chưa xuất' : 'Chờ hàng, Chờ xử lý…',
           filterKey: 'pheu_buoc:chot',
@@ -220,6 +251,37 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
             filterKey: 'pheu_buoc:xuat',
           }
         : null,
+  ];
+
+  const spuColsChuaXuat = [
+    {
+      key: 'spu_key',
+      label: 'SPU',
+      search: true,
+      render: (r) => (
+        <button type="button" className="linkish" onClick={() => applyChartFilter({ spu: r.spu_key })}>
+          {r.spu_key}
+          {r.cho_hang_po ? <span className="tag-po"> chờ hàng PO</span> : null}
+        </button>
+      ),
+    },
+    { key: 'ten_san_pham', label: 'Tên SP' },
+    {
+      key: 'don_chot',
+      label: 'Số đơn',
+      className: 'num',
+      sort: true,
+      sortValue: (r) => r.don_chot,
+      render: (r) => fmt.num(r.don_chot),
+    },
+    {
+      key: 'dt_chot',
+      label: 'DT',
+      className: 'num',
+      sort: true,
+      sortValue: (r) => r.dt_chot,
+      render: (r) => fmt.moneyFull(r.dt_chot),
+    },
   ];
 
   const spuCols = [
@@ -265,16 +327,10 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       tip: TIP_PCT_TC_SPU,
       className: 'num',
       sort: true,
-      sortValue: (r) => r.ty_le_tc,
-      render: (r) => fmt.pct(r.ty_le_tc),
-    },
-    {
-      key: 'dt_hoan',
-      label: '% hoàn',
-      className: 'num',
-      sort: true,
-      sortValue: (r) => (r.dt_chot ? r.dt_hoan / r.dt_chot : null),
-      render: (r) => fmt.pct(r.dt_chot ? r.dt_hoan / r.dt_chot : null),
+      sortValue: (r) =>
+        r.don_chot ? (Number(r.don_thanh_cong) || 0) / Number(r.don_chot) : null,
+      render: (r) =>
+        fmt.pct(r.don_chot ? (Number(r.don_thanh_cong) || 0) / Number(r.don_chot) : null),
     },
   ];
 
@@ -318,104 +374,67 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       tip: TIP_PCT_TC_SPU,
       className: 'num',
       sort: true,
-      sortValue: (r) => r.ty_le_tc,
-      render: (r) => fmt.pct(r.ty_le_tc),
-    },
-    {
-      key: 'dt_hoan',
-      label: '% hoàn',
-      className: 'num',
-      sort: true,
-      sortValue: (r) => (r.dt_chot ? r.dt_hoan / r.dt_chot : null),
-      render: (r) => fmt.pct(r.dt_chot ? r.dt_hoan / r.dt_chot : null),
+      sortValue: (r) =>
+        r.don_chot ? (Number(r.don_thanh_cong) || 0) / Number(r.don_chot) : null,
+      render: (r) =>
+        fmt.pct(r.don_chot ? (Number(r.don_thanh_cong) || 0) / Number(r.don_chot) : null),
     },
   ];
 
   return (
     <div className={`page-stack pheo-page${loading ? ' is-loading' : ''}`}>
-      <div className="kpi-row kpi-row-5">
+      <div className="kpi-row kpi-row-3">
         <SparkKpi
           label="DT chốt"
+          tip="Cùng Doanh thu Overview: fact analytics, lọc DV/hộp, giữ XIVANG."
           icon="▦"
           value={fmt.money(k.dt_chot)}
-          sub={`${fmt.num(k.don_chot)} đơn`}
-          color="#5b4cdb"
+          color={C.chot}
           pct={trend.chot?.pct}
           spark={trend.chot?.spark || []}
           compareHint={compareHint}
         />
         <SparkKpi
           label="DT xuất"
+          tip={isPhatSinh ? TIP_PHAT_SINH : undefined}
           icon="↗"
           value={fmt.money(k.dt_xuat)}
-          sub={`${fmt.num(k.don_xuat)} đơn`}
-          color="#3b82f6"
+          color={C.xuat}
           pct={trend.xuat?.pct}
           spark={trend.xuat?.spark || []}
           compareHint={compareHint}
         />
         <SparkKpi
           label="DT thành công"
+          tip={isPhatSinh ? TIP_PHAT_SINH : undefined}
           icon="✓"
           tone="ok"
           value={fmt.money(k.dt_thanh_cong)}
-          sub={`${fmt.num(k.don_thanh_cong)} đơn`}
-          color="#22c55e"
+          color={C.tc}
           pct={trend.thanh_cong?.pct}
           spark={trend.thanh_cong?.spark || []}
           compareHint={compareHint}
         />
-        <div className="kpi">
-          <div className="kpi-head">
-            <span className="label">
-              Tỷ lệ xuất/chốt
-              {isPhatSinh ? (
-                <span className="kpi-tip" title={TIP_PHAT_SINH}>
-                  ⓘ
-                </span>
-              ) : null}
-            </span>
-            <span className="kpi-ico" aria-hidden>
-              %
-            </span>
-          </div>
-          <div className="value">DT {fmt.pct(k.ty_le_xuat_chot)}</div>
-          <div className="kpi-sub">đơn {fmt.pct(k.ty_le_xuat_chot_don)}</div>
-          {rateBar(k.ty_le_xuat_chot, 'navy')}
-        </div>
-        <div className="kpi">
-          <div className="kpi-head">
-            <span className="label">
-              Tỷ lệ thành công/xuất
-              {isPhatSinh ? (
-                <span className="kpi-tip" title={TIP_PHAT_SINH}>
-                  ⓘ
-                </span>
-              ) : null}
-            </span>
-            <span className="kpi-ico" aria-hidden>
-              %
-            </span>
-          </div>
-          <div className="value">DT {fmt.pct(k.ty_le_tc_xuat)}</div>
-          <div className="kpi-sub">đơn {fmt.pct(k.ty_le_tc_xuat_don)}</div>
-          {rateBar(k.ty_le_tc_xuat, 'ok')}
-        </div>
       </div>
 
       <div className="grid-2 pheo-mid">
         <div className="card">
           <FunnelVisual
             stages={funnelStages}
-            drops={isPhatSinh && data.funnel_split ? [] : funnelDrops}
-            split={data.funnel_split || null}
-            layout={isPhatSinh && data.funnel_split ? 'split' : isPhatSinh ? 'columns' : 'funnel'}
+            drops={funnelDrops}
+            layout="dark"
+            title="Phễu doanh thu"
+            rateSub="(so với đơn chốt)"
             activeKey={
               filters.pheu_buoc && filters.pheu_buoc !== 'All'
                 ? filters.pheu_buoc
-                : filters.cau_noi && filters.cau_noi !== 'All'
-                  ? filters.cau_noi
-                  : ''
+                : filters.cau_noi === 'xuat_trong_ky' ||
+                    filters.cau_noi === 'xuat_trong_ky_chua_tc'
+                  ? 'xuat'
+                  : filters.cau_noi === 'xuat_truoc_tc_trong_ky' ||
+                      filters.cau_noi === 'tc_trong_ky'
+                    ? 'thanh_cong'
+                    : ''
             }
             onStageClick={(key) => applyChartFilter({ pheo_buoc: key })}
             onDropClick={(filterKey) => {
@@ -424,17 +443,15 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
             }}
           />
         </div>
-        <div className="card">
+        <div className="card pheo-age">
           <h2>Tuổi đơn chốt chưa xuất</h2>
           <p className="muted pheo-bridge-hint">
             {fmt.num(chuaTong.don)} đơn · {fmt.money(chuaTong.dt)}
             {filters.tuoi_cho && filters.tuoi_cho !== 'All' ? ' · đang lọc' : ''}
           </p>
-          <ChartCanvas draw={drawChoXuatAge} />
+          <ChartCanvas draw={drawChoXuatAge} className="pheo-age-chart" />
         </div>
       </div>
-
-      {isPhatSinh && bridge ? <PheuBridgeWaterfall bridge={bridge} filters={filters} /> : null}
 
       <div className="grid-2 pheo-charts-row">
         <div className="card pheo-day">
@@ -476,31 +493,61 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
         </div>
       </div>
 
-      <div className="card table-card">
-        <div className="table-card-head">
-          <h2>Theo {tableMode === 'spu' ? 'SPU' : 'Kho'}</h2>
-          <div className="seg">
-            <button
-              type="button"
-              className={`seg-btn ${tableMode === 'kho' ? 'on' : ''}`}
-              onClick={() => setTableMode('kho')}
-            >
-              Kho
-            </button>
-            <button
-              type="button"
-              className={`seg-btn ${tableMode === 'spu' ? 'on' : ''}`}
-              onClick={() => setTableMode('spu')}
-            >
-              SPU
-            </button>
+      <div className="pheo-bridge-kho-stack">
+        <div className={`grid-2 pheo-bridge-kho${isPhatSinh && bridge ? '' : ' solo'}`}>
+          {isPhatSinh && bridge ? <PheuBridgeWaterfall bridge={bridge} filters={filters} /> : null}
+          <div className="card table-card">
+            <div className="table-card-head">
+              <h2>
+                {tuoiCho
+                  ? `SPU · chốt chưa xuất ${TUOI_LABEL[tuoiCho] || tuoiCho}`
+                  : `Theo ${tableMode === 'spu' ? 'SPU' : 'Kho'}`}
+              </h2>
+              <div className="seg">
+                <button
+                  type="button"
+                  className={`seg-btn ${tableMode === 'kho' ? 'on' : ''}`}
+                  onClick={() => setTableMode('kho')}
+                >
+                  Kho
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${tableMode === 'spu' ? 'on' : ''}`}
+                  onClick={() => setTableMode('spu')}
+                >
+                  SPU
+                </button>
+              </div>
+            </div>
+            <DataTable
+              searchPlaceholder={tableMode === 'spu' ? 'Tìm SPU…' : 'Tìm kho…'}
+              wrapClassName={tuoiCho ? 'pheo-spu-age-table' : ''}
+              rows={tableMode === 'spu' ? data.bySpu || [] : data.byKho || []}
+              columns={
+                tableMode === 'spu' ? (tuoiCho ? spuColsChuaXuat : spuCols) : khoCols
+              }
+              footer={
+                tuoiCho && tableMode === 'spu'
+                  ? (() => {
+                      const rows = data.bySpu || [];
+                      const don =
+                        Number(data.kpi?.don_chot) ||
+                        Number(data.chuaXuatTong?.don) ||
+                        0;
+                      const dt = rows.reduce((s, r) => s + (Number(r.dt_chot) || 0), 0);
+                      return [
+                        { content: `Tổng ${fmt.num(rows.length)} mã`, colSpan: 2 },
+                        { content: fmt.num(don), className: 'num' },
+                        { content: fmt.moneyFull(dt), className: 'num' },
+                      ];
+                    })()
+                  : undefined
+              }
+            />
           </div>
         </div>
-        <DataTable
-          searchPlaceholder={tableMode === 'spu' ? 'Tìm SPU…' : 'Tìm kho…'}
-          rows={tableMode === 'spu' ? data.bySpu || [] : data.byKho || []}
-          columns={tableMode === 'spu' ? spuCols : khoCols}
-        />
+        {isPhatSinh ? <PheuBridgeOrders filters={filters} /> : null}
       </div>
     </div>
   );

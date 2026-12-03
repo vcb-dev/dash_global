@@ -9,6 +9,7 @@ import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import SparkKpi from '../components/SparkKpi';
+import { TIP_TB_DON } from '../lib/tips';
 
 const PK_COLORS = {
   'Tồn xấu': '#ef4444',
@@ -60,7 +61,7 @@ const Ico = {
 
 function Overview({ filters }) {
   const applyChartFilter = useChartFilter();
-  const { data, error, loading } = useApi('/api/overview', filters);
+  const { data, error, loading } = useApi('/api/overview', filters, { skipCache: true });
   const [lookup, setLookup] = useState('');
   const [lookupHtml, setLookupHtml] = useState(null);
   const [pkFocus, setPkFocus] = useState(null);
@@ -221,8 +222,6 @@ function Overview({ filters }) {
   const m = data.spuMeta || {};
   const trend = data.trend || {};
   const compareHint = trend.label || 'vs kỳ trước';
-  const dtPct = trend.dt?.pct;
-  const dtUp = dtPct != null && dtPct >= 0;
   const pkIn = (m.byPk || [])
     .filter((r) => r.tinh_vao_tong !== false)
     .slice()
@@ -250,7 +249,7 @@ function Overview({ filters }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Đơn chốt"
+          label="Số đơn"
           icon={Ico.cart}
           value={fmt.num(k.don)}
           color="#3b82f6"
@@ -259,7 +258,7 @@ function Overview({ filters }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Số lượng bán"
+          label="Số sản phẩm"
           icon={Ico.tag}
           value={fmt.num(k.sl)}
           color="#0f766e"
@@ -269,6 +268,7 @@ function Overview({ filters }) {
         />
         <SparkKpi
           label="Giá trị TB/đơn"
+          tip={TIP_TB_DON}
           icon={Ico.money}
           value={fmt.money(k.tb_don)}
           color="#5b4cdb"
@@ -303,7 +303,7 @@ function Overview({ filters }) {
           <ChartCanvas draw={drawDay} />
         </div>
       </div>
-      <div className="grid-3 overview-tables">
+      <div className="grid-2 overview-tables">
         <div className="card">
           <h2>Chi tiết theo kho</h2>
           <DataTable
@@ -320,7 +320,7 @@ function Overview({ filters }) {
               },
               {
                 key: 'don',
-                label: 'Đơn',
+                label: 'Số đơn',
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.don,
@@ -328,7 +328,7 @@ function Overview({ filters }) {
               },
               {
                 key: 'sl',
-                label: 'SL',
+                label: 'Số SP',
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.sl,
@@ -337,6 +337,7 @@ function Overview({ filters }) {
               {
                 key: 'tb_don',
                 label: 'TB/đơn',
+                tip: TIP_TB_DON,
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.tb_don,
@@ -373,26 +374,6 @@ function Overview({ filters }) {
               })}
               {!pkIn.length ? <li className="muted">Không có dữ liệu</li> : null}
             </ul>
-          </div>
-        </div>
-        <div className="card overview-highlight">
-          <div className="overview-hi-label">Doanh thu kỳ này</div>
-          <div className="overview-hi-value">{fmt.money(k.dt)}</div>
-          <div className={`overview-hi-delta${dtPct == null ? '' : dtUp ? ' up' : ' down'}`}>
-            {dtPct == null ? (
-              '—'
-            ) : (
-              <>
-                <span className="overview-hi-main">
-                  {dtUp ? '↑' : '↓'} {dtUp ? '+' : ''}
-                  {fmt.pct(dtPct).replace('%', '')}%
-                </span>
-                <span className="overview-hi-hint">{compareHint}</span>
-              </>
-            )}
-          </div>
-          <div className="overview-hi-sub muted">
-            {fmt.num(k.don)} đơn · TB/đơn {fmt.money(k.tb_don)}
           </div>
         </div>
       </div>
