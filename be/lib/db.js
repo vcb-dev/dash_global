@@ -22,8 +22,15 @@ const ENV = loadEnv();
 const SCHEMA = ENV.DB_SCHEMA || 'global';
 const fq = (t) => `"${SCHEMA}"."${t}"`;
 
+// BE chạy nhiều query song song → dùng transaction pooler (cổng 6543): trần client
+// cao, không đụng giới hạn 15 của session pooler (5432). Scripts ETL vẫn giữ 5432
+// qua SUPABASE_DB_URL vì cần session liên tục (transaction, Client đơn).
+const POOL_URL =
+  ENV.SUPABASE_POOL_URL ||
+  (ENV.SUPABASE_DB_URL || '').replace(':5432/', ':6543/');
+
 const pool = new Pool({
-  connectionString: ENV.SUPABASE_DB_URL,
+  connectionString: POOL_URL,
   ssl: { rejectUnauthorized: false },
   max: Number(ENV.DB_POOL_MAX || 12),
   idleTimeoutMillis: 30_000,

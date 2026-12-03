@@ -1,17 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-  --ink: #1b3a4b;
-  --muted: #5b6b7a;
-  --line: #d8dee6;
-  --bg: #eef2f6;
+  --ink: #16324e;
+  --muted: #5b7088;
+  --line: #dbe6f5;
+  --bg: #f6f8fc;
   --card: #ffffff;
   --navy: #252e80;
   --accent: #0f766e;
   --warn: #b45309;
   --danger: #b91c1c;
   --ok: #15803d;
-  --shadow: 0 8px 24px rgba(27, 58, 75, 0.08);
+  --shadow: 0 8px 24px rgba(37, 99, 235, 0.10);
 }
 
 * { box-sizing: border-box; }
@@ -21,8 +21,8 @@ html, body {
   font-family: 'Be Vietnam Pro', 'IBM Plex Sans', sans-serif;
   color: var(--ink);
   background:
-    radial-gradient(1200px 500px at 10% -10%, #d9e7f5 0%, transparent 55%),
-    radial-gradient(900px 400px at 100% 0%, #dcefe9 0%, transparent 50%),
+    radial-gradient(1200px 500px at 10% -10%, #eaf2ff 0%, transparent 55%),
+    radial-gradient(900px 400px at 100% 0%, #f0f7ff 0%, transparent 50%),
     var(--bg);
 }
 
@@ -35,8 +35,9 @@ button, input, select { font: inherit; }
   min-height: 100vh;
 }
 .sidebar {
-  background: linear-gradient(180deg, #15245c 0%, #1e2f78 55%, #172a52 100%);
-  color: #f4f7fb;
+  background: #ffffff;
+  color: var(--ink);
+  border-right: 1px solid var(--line);
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
@@ -51,8 +52,9 @@ button, input, select { font: inherit; }
   font-weight: 700;
   letter-spacing: 0.02em;
   padding: 6px 10px 14px;
-  border-bottom: 1px solid rgba(255,255,255,0.12);
+  border-bottom: 1px solid var(--line);
   line-height: 1.25;
+  color: var(--ink);
 }
 .nav { display: flex; flex-direction: column; gap: 8px; flex: 1; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
@@ -65,17 +67,17 @@ button, input, select { font: inherit; }
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: rgba(255,255,255,0.88);
+  color: var(--ink);
   font: inherit;
   font-size: 0.84rem;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
-.nav-group-btn:hover { background: rgba(255,255,255,0.08); }
+.nav-group-btn:hover { background: #eff4ff; }
 .nav-group-btn.on {
-  background: rgba(255,255,255,0.14);
-  color: #fff;
+  background: #e8f1ff;
+  color: var(--navy);
 }
 .nav-group-ico {
   display: inline-flex;
@@ -101,19 +103,21 @@ button, input, select { font: inherit; }
   display: block;
   padding: 8px 12px;
   border-radius: 8px;
-  color: rgba(255,255,255,0.72);
+  color: var(--muted);
   font-weight: 500;
   font-size: 0.8rem;
   line-height: 1.35;
+  border-left: 3px solid transparent;
 }
 .nav-sub a:hover {
-  background: rgba(255,255,255,0.08);
-  color: #fff;
+  background: #eff4ff;
+  color: var(--ink);
 }
 .nav-sub a.active {
-  color: #93c5fd;
+  color: var(--navy);
   font-weight: 700;
-  background: rgba(59, 130, 246, 0.18);
+  background: #e8f1ff;
+  border-left-color: var(--navy);
 }
 .nav-short { display: none; }
 .nav-full { display: inline; }
@@ -121,7 +125,8 @@ button, input, select { font: inherit; }
   margin-top: auto;
   padding: 10px;
   border-radius: 10px;
-  background: rgba(0,0,0,0.18);
+  background: #f2f6fc;
+  border: 1px solid var(--line);
   font-size: 0.72rem;
   line-height: 1.35;
   word-break: break-word;
@@ -132,7 +137,7 @@ button, input, select { font: inherit; }
 .logout {
   display: inline-block;
   margin-top: 6px;
-  color: #fecaca;
+  color: var(--danger);
   font-size: 0.72rem;
   background: none;
   border: 0;
@@ -766,7 +771,7 @@ button, input, select { font: inherit; }
 }
 .pk-pick.on {
   font-weight: 700;
-  outline: 2px solid #252e80;
+  outline: 2px solid var(--navy);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -1281,8 +1286,7 @@ table.data tr.row-click:hover td {
   height: 100%;
   overflow: hidden;
 }
-.hdv-page > .kpi-row,
-.hdv-page > .hdv-eta-row,
+.hdv-page > .hdv-topline,
 .hdv-page > .hdv-charts {
   flex: 0 0 auto;
 }
@@ -1306,10 +1310,20 @@ table.data tr.row-click:hover td {
   border-radius: 7px;
 }
 .hdv-page .kpi-sub { font-size: 0.62rem; margin-top: 2px; line-height: 1.25; }
-.hdv-eta-row {
+/* Gộp 4 KPI + 3 card ETA vào 1 hàng — tiết kiệm chiều cao, chừa đất cho bảng.
+   auto-fit: đủ rộng thì 7 ô trên 1 dòng, hẹp thì tự xuống dòng. */
+.hdv-topline {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
   gap: 6px;
+  align-items: stretch;
+}
+.hdv-topline .kpi { height: 100%; }
+.hdv-topline .hdv-eta-card {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
 }
 .hdv-eta-card {
   display: flex;
@@ -1354,9 +1368,9 @@ table.data tr.row-click:hover td {
 }
 .hdv-page .chart-box.hdv-chart {
   flex: 1 1 auto;
-  height: 220px !important;
-  min-height: 200px !important;
-  max-height: 240px;
+  height: 150px !important;
+  min-height: 140px !important;
+  max-height: 160px;
   margin: 0;
 }
 .hdv-page > .table-card.hdv-detail {
@@ -1382,6 +1396,9 @@ table.data tr.row-click:hover td {
   top: 0;
   z-index: 2;
 }
+/* Bảng Chi tiết PO dễ đọc hơn (chữ to hơn mặc định 0.84rem). */
+.hdv-page .table-wrap.hdv-table table.data { font-size: 0.9rem; }
+.hdv-page .table-wrap.hdv-table table.data td { padding: 8px 12px; }
 
 .sp-page.page-stack { gap: 6px; }
 .sp-page .card { padding: 8px 10px 10px; border-radius: 10px; }

@@ -403,7 +403,7 @@ function Overview({ filters }) {
                 { key: 'ten_san_pham', label: 'Tên SP' },
                 {
                   key: 'sl_30_ngay',
-                  label: 'SL cửa sổ',
+                  label: 'SL bán (30 ngày)',
                   className: 'num',
                   sort: true,
                   sortValue: (r) => r.sl_30_ngay,

@@ -169,8 +169,9 @@ async function insertRows(client, name, def, rows, lanTai) {
 
 // Cửa sổ hoạt động: tối đa 30 ngày nhưng không vượt quá đầu tháng của ngày chốt
 // (tránh kéo Oct vào khi đã có fact dài → phình Tổng SPU / lệch phân khúc).
+/** Cửa sổ SL ~30 ngày về trước ngày chốt tồn — không cắt đầu tháng. */
 function sqlBanWindow(refAlias = 'ref') {
-  return `GREATEST(${refAlias}.ngay_chot - 29, date_trunc('month', ${refAlias}.ngay_chot)::date)`;
+  return `${refAlias}.ngay_chot - 29`;
 }
 
 // Ghi phân khúc vào dim_spu (chung_loai + phan_khuc cùng một dim, không tách bảng).
@@ -250,6 +251,22 @@ async function ensureSnapshotTonXau(client) {
 
 async function refreshSnapshotTonXau(client, { force = false } = {}) {
   await ensureSnapshotTonXau(client);
+
+  // DB đã chuyển snapshot tồn xấu sang bản THEO KHO (PK gồm cột `kho`, thêm
+  // don_30_tai_chot/ky_trong_thang/thang, view vw_day_ton_xau per-kho — trang
+  // "Đẩy tồn xấu" đang dùng bản này). Refresh cũ ở đây theo spu không còn khớp:
+  // chạy sẽ lỗi ON CONFLICT (2 cột vs PK 3 cột) và ghi đè view per-kho bằng
+  // schema cũ. Phát hiện bản mới → bỏ qua, giữ nguyên snapshot + view.
+  const perKho = await client.query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = 'snapshot_ton_xau' AND column_name = 'kho'`,
+    [SCHEMA]
+  );
+  if (perKho.rowCount) {
+    console.log('snapshot_ton_xau: bản theo kho (mới) → bỏ qua refresh cũ, giữ nguyên snapshot + view');
+    return null;
+  }
+
   const ref = await client.query(`SELECT max(ngay)::date AS ngay_chot FROM ${fq('fact_ton_kho_moi_nhat')}`);
   const ngayChot = ref.rows[0].ngay_chot;
   if (!ngayChot) {

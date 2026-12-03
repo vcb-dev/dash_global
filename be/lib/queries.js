@@ -2015,17 +2015,17 @@ async function spuByPhanKhuc(q) {
                       d.ngay_chot_phan_khuc - 29,
                       date_trunc('month', d.ngay_chot_phan_khuc)::date
                     )
-                 THEN '0 bán + nhập lần đầu trong cửa sổ phân khúc'
+                 THEN '0 bán + nhập lần đầu trong 30 ngày gần nhất'
                WHEN d.phan_khuc = 'Hàng mới'
-                 THEN '0 bán + ngày tạo mã trong cửa sổ phân khúc'
+                 THEN '0 bán + ngày tạo mã trong 30 ngày gần nhất'
                WHEN d.phan_khuc = 'Tồn xấu'
-                 THEN '0 bán, không mới nhập/tạo trong cửa sổ'
+                 THEN '0 bán, không mới nhập/tạo trong 30 ngày'
                WHEN d.phan_khuc = 'Bán chậm'
-                 THEN 'SL cửa sổ 1–9'
+                 THEN 'SL bán 1–9'
                WHEN d.phan_khuc = 'Bán thường'
-                 THEN 'SL cửa sổ 10–30'
+                 THEN 'SL bán 10–30'
                WHEN d.phan_khuc = 'Bán chạy'
-                 THEN 'SL cửa sổ > 30'
+                 THEN 'SL bán > 30'
                WHEN d.phan_khuc = 'Mã trung gian'
                  THEN 'Mã trung gian (không tính Tổng SPU)'
                WHEN d.phan_khuc = 'Dịch vụ/Đặt hàng'
