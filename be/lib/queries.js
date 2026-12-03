@@ -766,8 +766,8 @@ async function overview(q) {
 async function sanPham(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days } = prevRange(from, to);
-  return withDb(async (c) => {
-    const asOf = await tonCuoiKyNgay(c, from, to, q.kho);
+  {
+    const asOf = await tonCuoiKyNgay(from, to, q.kho);
     const excludePk = `AND coalesce(d.phan_khuc,'') NOT IN ('Mã trung gian','Dịch vụ/Đặt hàng')`;
 
     function buildSaleWhere(params) {
@@ -802,7 +802,7 @@ async function sanPham(q) {
 
     const [byPkRes, byNhomRes, byNhomPrevRes, topDtRes, kpiCurRes, kpiPrevRes, extraDtRes, extraDtPrevRes, dailyRes] =
       await Promise.all([
-      c.query(
+      dbQuery(
         `
         SELECT coalesce(d.phan_khuc,'(trống)') AS phan_khuc,
                count(*)::int AS so_ma,
@@ -816,7 +816,7 @@ async function sanPham(q) {
         ORDER BY tinh_vao_tong DESC, so_ma DESC`,
         spuP
       ),
-      c.query(
+      dbQuery(
         `
         WITH cur AS (
           SELECT coalesce(nullif(d.chung_loai,''),'(trống)') AS nhom,
@@ -835,7 +835,7 @@ async function sanPham(q) {
         LIMIT 15`,
         pCur
       ),
-      c.query(
+      dbQuery(
         `
         WITH cur AS (
           SELECT coalesce(nullif(d.chung_loai,''),'(trống)') AS nhom,
@@ -853,7 +853,7 @@ async function sanPham(q) {
         LIMIT 15`,
         pPrev
       ),
-      c.query(
+      dbQuery(
         `
         WITH cur AS (
           SELECT f.spu_key, d.spunew, d.ten_san_pham, d.phan_khuc,
@@ -884,7 +884,7 @@ async function sanPham(q) {
         LIMIT 50`,
         pBoth
       ),
-      c.query(
+      dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt,
                count(DISTINCT f.spu_key) FILTER (
@@ -895,7 +895,7 @@ async function sanPham(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${wCur} ${excludePk}`,
         pCur
       ),
-      c.query(
+      dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt,
                count(DISTINCT f.spu_key) FILTER (
@@ -906,7 +906,7 @@ async function sanPham(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${wPrev} ${excludePk}`,
         pPrev
       ),
-      c.query(
+      dbQuery(
         `
         SELECT
           coalesce(sum(f.order_revenue_vnd) FILTER (
@@ -920,7 +920,7 @@ async function sanPham(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${wCur}`,
         pCur
       ),
-      c.query(
+      dbQuery(
         `
         SELECT
           coalesce(sum(f.order_revenue_vnd) FILTER (
@@ -934,7 +934,7 @@ async function sanPham(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${wPrev}`,
         pPrev
       ),
-      c.query(
+      dbQuery(
         `
         SELECT f.ngay::text AS ngay,
                coalesce(sum(f.order_revenue_vnd) FILTER (
@@ -978,7 +978,7 @@ async function sanPham(q) {
       wTon += dimWhere(qNoPk, pTon, 'd');
       wSale += dimWhere(qNoPk, pTon, 'd');
       topTon = (
-        await c.query(
+        await dbQuery(
           `
           WITH metric AS (
             SELECT f.spu_key, f.kho, coalesce(sum(f.so_luong), 0)::float AS sl_30
@@ -1116,17 +1116,17 @@ async function sanPham(q) {
       topTon,
       warn_dt: dtTg,
     };
-  });
+  }
 }
 
 /** Giống PBI: VAR d = MAX(fact_ton_kho[ngay]) trong kỳ → chỉ SUM tồn ngày d (không cộng cả kỳ). */
-async function tonCuoiKyNgay(c, from, to, kho) {
+async function tonCuoiKyNgay(from, to, kho) {
   const p = [from, to];
   let khoSql = '';
   if (kho && kho !== 'All') khoSql = ` AND t.kho = ${pushParams(p, kho)}`;
 
   let asOf = (
-    await c.query(
+    await dbQuery(
       `SELECT max(t.ngay)::text AS d
        FROM ${fq('fact_ton_kho_moi_nhat')} t
        WHERE t.ngay BETWEEN $1::date AND $2::date ${khoSql}`,
@@ -1140,7 +1140,7 @@ async function tonCuoiKyNgay(c, from, to, kho) {
     let kho2 = '';
     if (kho && kho !== 'All') kho2 = ` AND t.kho = ${pushParams(p2, kho)}`;
     asOf = (
-      await c.query(
+      await dbQuery(
         `SELECT max(t.ngay)::text AS d
          FROM ${fq('fact_ton_kho_moi_nhat')} t
          WHERE t.ngay <= $1::date ${kho2}`,
@@ -1208,8 +1208,11 @@ function tonKhoCte(q, asOf) {
 async function tonKho(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days } = prevRange(from, to);
-  return withDb(async (c) => {
-    const asOf = await tonCuoiKyNgay(c, from, to, q.kho);
+  const [asOf, asOfPrev] = await Promise.all([
+    tonCuoiKyNgay(from, to, q.kho),
+    tonCuoiKyNgay(prevFrom, prevTo, q.kho),
+  ]);
+  {
     if (!asOf) {
       return {
         from,
@@ -1239,17 +1242,16 @@ async function tonKho(q) {
     }
 
     const { p, baseCte } = tonKhoCte(q, asOf);
-    const asOfPrev = await tonCuoiKyNgay(c, prevFrom, prevTo, q.kho);
 
     const [kpiRes, xauRes, byKhoRes, matrixRes, tonXauRes, dailyRes, kpiPrevPack] = await Promise.all([
-      c.query(
+      dbQuery(
         `
         ${baseCte}
         SELECT coalesce(sum(sl),0)::float AS sl, coalesce(sum(gt),0)::float AS gt
         FROM filtered`,
         p
       ),
-      c.query(
+      dbQuery(
         `
         ${baseCte}
         SELECT count(*)::int AS so_ma_xau,
@@ -1259,7 +1261,7 @@ async function tonKho(q) {
         WHERE phan_khuc = 'Tồn xấu'`,
         p
       ),
-      c.query(
+      dbQuery(
         `
         ${baseCte}
         SELECT kho, sum(sl)::float AS sl, sum(gt)::float AS gt
@@ -1267,7 +1269,7 @@ async function tonKho(q) {
         GROUP BY kho ORDER BY gt DESC`,
         p
       ),
-      c.query(
+      dbQuery(
         `
         ${baseCte}
         SELECT kho, phan_khuc, sum(sl)::float AS sl, sum(gt)::float AS gt
@@ -1276,7 +1278,7 @@ async function tonKho(q) {
         ORDER BY kho, phan_khuc`,
         p
       ),
-      c.query(
+      dbQuery(
         `
         ${baseCte},
         po AS (
@@ -1300,7 +1302,7 @@ async function tonKho(q) {
         let wDaily = ` AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN')`;
         if (q.kho && q.kho !== 'All') wDaily += ` AND t.kho = ${pushParams(pDaily, q.kho)}`;
         wDaily += dimWhere({ ...q, phan_khuc: 'All' }, pDaily, 'd');
-        return c.query(
+        return dbQuery(
           `
           SELECT t.ngay::text AS ngay,
                  coalesce(sum(t.inventory_value),0)::float AS gt,
@@ -1321,14 +1323,14 @@ async function tonKho(q) {
         ? (async () => {
             const prev = tonKhoCte(q, asOfPrev);
             const [k, x] = await Promise.all([
-              c.query(
+              dbQuery(
                 `
                 ${prev.baseCte}
                 SELECT coalesce(sum(sl),0)::float AS sl, coalesce(sum(gt),0)::float AS gt
                 FROM filtered`,
                 prev.p
               ),
-              c.query(
+              dbQuery(
                 `
                 ${prev.baseCte}
                 SELECT count(*)::int AS so_ma_xau,
@@ -1415,7 +1417,7 @@ async function tonKho(q) {
       tonXau,
       tonXauByKho,
     };
-  });
+  }
 }
 
 /** Chi tiết SPU theo kho + phân khúc tính (SL 30n) — bấm ô matrix. */
@@ -1427,7 +1429,7 @@ async function tonKhoChiTiet(q) {
     return { from, to, kho, phan_khuc: pk, rows: [] };
   }
   return withDb(async (c) => {
-    const asOf = await tonCuoiKyNgay(c, from, to, kho);
+    const asOf = await tonCuoiKyNgay(from, to, kho);
     if (!asOf) return { from, to, asOf: null, kho, phan_khuc: pk, rows: [] };
 
     const qCell = { ...q, kho, phan_khuc: 'All' };
@@ -1611,7 +1613,7 @@ async function hanhDong(q) {
     }
     const ky = kyRows.find((s) => s.ngay_snapshot === snap) || null;
 
-    const asOf = await tonCuoiKyNgay(c, from, to, q.kho);
+    const asOf = await tonCuoiKyNgay(from, to, q.kho);
     if (!asOf || !snap || !ky) {
       return {
         asOf,
@@ -1847,7 +1849,7 @@ async function spuCheck(q) {
       )
     ).rows;
 
-    const asOf = await tonCuoiKyNgay(c, from, to, q.kho);
+    const asOf = await tonCuoiKyNgay(from, to, q.kho);
     let ton = [];
     if (asOf) {
       ton = (
@@ -1942,7 +1944,7 @@ async function spuByPhanKhuc(q) {
   if (!pk || pk === 'All') return { phan_khuc: pk, rows: [] };
   const { from, to } = parseRange(q);
   return withDb(async (c) => {
-    const asOf = await tonCuoiKyNgay(c, from, to, q.kho);
+    const asOf = await tonCuoiKyNgay(from, to, q.kho);
     const p = [];
     // Không lặp filter PK trong dimWhere — đã lọc ở WHERE = pk.
     const qNoPk = { ...q, phan_khuc: 'All' };
@@ -2061,13 +2063,14 @@ async function spuByPhanKhuc(q) {
 async function phanTichDoanhThu(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days } = prevRange(from, to);
-  return withDb(async (c) => {
+  // Tất cả truy vấn dưới đây độc lập → chạy song song qua pool (1 lớp round-trip
+  // thay vì ~18 lớp nối tiếp trên 1 connection).
+  {
     const p = [from, to];
     const ff = factFilters(q, p, 'f');
     const dim = ensureDimJoin(ff);
 
-    const kpiCur = (
-      await c.query(
+    const qKpiCur = dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -2075,14 +2078,12 @@ async function phanTichDoanhThu(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
           ${notDichVuDt(dim.dim)}`,
         p
-      )
-    ).rows[0];
+    );
 
     const pPrev = [prevFrom, prevTo];
     const ffPrev = factFilters(q, pPrev, 'f');
     const dimPrev = ensureDimJoin(ffPrev);
-    const kpiPrev = (
-      await c.query(
+    const qKpiPrev = dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -2090,16 +2091,14 @@ async function phanTichDoanhThu(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ffPrev.where}
           ${notDichVuDt(dimPrev.dim)}`,
         pPrev
-      )
-    ).rows[0];
+    );
 
     // Số đơn / SP — POS loại trừ đã hoàn + đã hủy (canceled/returned).
-    async function kpiDonSp(fromD, toD) {
+    function kpiDonSp(fromD, toD) {
       const pd = [fromD, toD];
       let khoD = '';
       if (q.kho && q.kho !== 'All') khoD = ` AND o.kho = ${pushParams(pd, q.kho)}`;
-      return (
-        await c.query(
+      return dbQuery(
           `
           SELECT count(DISTINCT o.order_id)::int AS so_don,
                  coalesce(sum(ct.so_luong),0)::float AS so_san_pham
@@ -2108,18 +2107,16 @@ async function phanTichDoanhThu(q) {
           WHERE o.ngay BETWEEN $1::date AND $2::date ${khoD}
             AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
           pd
-        )
-      ).rows[0];
+      );
     }
-    const donSpCur = await kpiDonSp(from, to);
-    const donSpPrev = await kpiDonSp(prevFrom, prevTo);
+    const qDonSpCur = kpiDonSp(from, to);
+    const qDonSpPrev = kpiDonSp(prevFrom, prevTo);
 
     const rangeParams = q.kho && q.kho !== 'All' ? [from, to, prevFrom, prevTo, q.kho] : [from, to, prevFrom, prevTo];
     const khoF5 = q.kho && q.kho !== 'All' ? ' AND f.kho = $5' : '';
 
-    async function bridgeDim(expr) {
-      return (
-        await c.query(
+    function bridgeDim(expr) {
+      return dbQuery(
           `
           WITH cur AS (
             SELECT ${expr} AS key,
@@ -2152,13 +2149,12 @@ async function phanTichDoanhThu(q) {
           ORDER BY delta_dt ASC
           LIMIT 12`,
           rangeParams
-        )
-      ).rows;
+      );
     }
 
-    const bridgeKho = await bridgeDim(`coalesce(nullif(btrim(f.kho),''),'(trống)')`);
-    const bridgePk2 = await bridgeDim(`coalesce(nullif(btrim(d.phan_khuc),''),'(trống)')`);
-    const bridgeNhom = await bridgeDim(`coalesce(nullif(btrim(d.chung_loai),''),'(trống)')`);
+    const qBridgeKho = bridgeDim(`coalesce(nullif(btrim(f.kho),''),'(trống)')`);
+    const qBridgePk2 = bridgeDim(`coalesce(nullif(btrim(d.phan_khuc),''),'(trống)')`);
+    const qBridgeNhom = bridgeDim(`coalesce(nullif(btrim(d.chung_loai),''),'(trống)')`);
 
     // ---- Khách hàng ----
     let khoO = '';
@@ -2167,8 +2163,7 @@ async function phanTichDoanhThu(q) {
       khoO = ` AND o.kho = ${pushParams(pKh, q.kho)}`;
     }
     const khHangBan = `AND ${sqlOrderHasHangBan('o')}`;
-    const khach = (
-      await c.query(
+    const qKhach = dbQuery(
         `
         WITH od AS (
           SELECT o.order_id,
@@ -2197,11 +2192,9 @@ async function phanTichDoanhThu(q) {
                ELSE count(*) FILTER (WHERE so_don >= 2)::float / count(*)::float END AS ty_le_retention
         FROM agg`,
         pKh
-      )
-    ).rows[0];
+    );
 
-    const topKh = (
-      await c.query(
+    const qTopKh = dbQuery(
         `
         SELECT coalesce(nullif(btrim(o.bill_phone),''), nullif(btrim(o.customer_id),''), o.order_id) AS kh_key,
                max(o.bill_name) AS ten,
@@ -2216,16 +2209,14 @@ async function phanTichDoanhThu(q) {
         GROUP BY 1
         ORDER BY dt DESC NULLS LAST, so_don DESC`,
         pKh
-      )
-    ).rows;
+    );
 
     // ---- Kênh ----
     const pKenh = [from, to, prevFrom, prevTo];
     let khoK = '';
     if (q.kho && q.kho !== 'All') khoK = ` AND o.kho = $5`;
     const kenhParams = q.kho && q.kho !== 'All' ? [...pKenh, q.kho] : pKenh;
-    const byKenh = (
-      await c.query(
+    const qByKenh = dbQuery(
         `
         WITH cur AS (
           SELECT coalesce(nullif(btrim(o.kenh),''),'Web') AS kenh,
@@ -2254,15 +2245,13 @@ async function phanTichDoanhThu(q) {
         FROM cur c FULL OUTER JOIN prev p ON p.kenh = c.kenh
         ORDER BY delta_dt ASC`,
         kenhParams
-      )
-    ).rows;
+    );
 
     // ---- Giá / KM (từ dòng đơn) ----
     const pKm = [from, to];
     let khoCt = '';
     if (q.kho && q.kho !== 'All') khoCt = ` AND ct.kho = ${pushParams(pKm, q.kho)}`;
-    const km = (
-      await c.query(
+    const qKm = dbQuery(
         `
         SELECT
           sum(ct.so_luong * coalesce(ct.gia_niem_yet,0))::float AS gia_niem_yet,
@@ -2278,12 +2267,10 @@ async function phanTichDoanhThu(q) {
           AND o.trang_thai_ten IN ('delivered','shipped','received_money')
           ${notDichVuDt('d')}`,
         pKm
-      )
-    ).rows[0];
+    );
 
     // ---- NV ngôi sao: cùng rule KPI Số đơn (trừ hủy/hoàn), NV chăm sóc ----
-    const byNv = (
-      await c.query(
+    const qByNv = dbQuery(
         `
         SELECT coalesce(nullif(btrim(o.nv_ban),''),'(trống)') AS nv,
                count(DISTINCT o.order_id)::int AS don,
@@ -2294,16 +2281,14 @@ async function phanTichDoanhThu(q) {
           AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
         GROUP BY 1 ORDER BY dt DESC NULLS LAST LIMIT 12`,
         pKh
-      )
-    ).rows;
+    );
 
     // Hủy/hoàn: so cùng kỳ tháng trước (1–26/11 vs 1–26/10). Không gộp part_returned.
     const { prevFrom: huyPrevFrom, prevTo: huyPrevTo } = prevMonthAlign(from, to);
     const pTra = [from, to, huyPrevFrom, huyPrevTo];
     let khoTra = '';
     if (q.kho && q.kho !== 'All') khoTra = ` AND o.kho = ${pushParams(pTra, q.kho)}`;
-    const traHangStatus = (
-      await c.query(
+    const qTra = dbQuery(
         `
         SELECT
           count(*) FILTER (
@@ -2325,22 +2310,9 @@ async function phanTichDoanhThu(q) {
         WHERE (o.ngay BETWEEN $1::date AND $2::date OR o.ngay BETWEEN $3::date AND $4::date)
           ${khoTra}`,
         pTra
-      )
-    ).rows[0];
+    );
 
-    const traHang = {
-      don_huy: traHangStatus.don_huy,
-      don_hoan: traHangStatus.don_hoan,
-      don_hoan_1p: traHangStatus.don_hoan_1p,
-      don_huy_truoc: traHangStatus.don_huy_truoc,
-      don_hoan_truoc: traHangStatus.don_hoan_truoc,
-      compare_hint: 'cùng kỳ tháng trước',
-      prior_from: huyPrevFrom,
-      prior_to: huyPrevTo,
-    };
-
-    const donHoanRows = (
-      await c.query(
+    const qDonHoanRows = dbQuery(
         `
         SELECT o.order_id,
                o.ngay::text AS ngay,
@@ -2357,11 +2329,9 @@ async function phanTichDoanhThu(q) {
         ORDER BY o.ngay DESC, o.order_id DESC
         LIMIT 200`,
         pKh
-      )
-    ).rows;
+    );
 
-    const donHoanByNv = (
-      await c.query(
+    const qDonHoanByNv = dbQuery(
         `
         SELECT coalesce(nullif(btrim(o.nv_ban),''), '(trống)') AS nv,
                count(*)::int AS so_don,
@@ -2372,12 +2342,10 @@ async function phanTichDoanhThu(q) {
         GROUP BY 1
         ORDER BY so_don DESC, tong_tien DESC`,
         pKh
-      )
-    ).rows;
+    );
 
     // Đơn hủy — theo NV chăm sóc (nv_ban)
-    const donHuyRows = (
-      await c.query(
+    const qDonHuyRows = dbQuery(
         `
         SELECT o.order_id,
                o.ngay::text AS ngay,
@@ -2393,11 +2361,9 @@ async function phanTichDoanhThu(q) {
         ORDER BY o.ngay DESC, o.order_id DESC
         LIMIT 200`,
         pKh
-      )
-    ).rows;
+    );
 
-    const donHuyByNv = (
-      await c.query(
+    const qDonHuyByNv = dbQuery(
         `
         SELECT coalesce(nullif(btrim(o.nv_ban),''), '(trống)') AS nv,
                count(*)::int AS so_don,
@@ -2408,25 +2374,59 @@ async function phanTichDoanhThu(q) {
         GROUP BY 1
         ORDER BY so_don DESC, tong_tien DESC`,
         pKh
-      )
-    ).rows;
+    );
 
-    let maBoSafe = [];
-    try {
-      maBoSafe = (
-        await c.query(
-          `SELECT spu_key, coalesce(ten_san_pham, ghi_chu) AS ten_san_pham, ly_do
+    const qMaBo = dbQuery(
+      `SELECT spu_key, coalesce(ten_san_pham, ghi_chu) AS ten_san_pham, ly_do
            FROM ${fq('vw_spu_loai_tru_doanh_thu')} ORDER BY spu_key`
-        )
-      ).rows;
-    } catch (_) {
-      maBoSafe = (
-        await c.query(
-          `SELECT spu_key, ten_san_pham, phan_khuc AS ly_do
+    ).catch(() =>
+      dbQuery(
+        `SELECT spu_key, ten_san_pham, phan_khuc AS ly_do
            FROM ${fq('dim_spu')} WHERE phan_khuc = 'Dịch vụ/Đặt hàng' ORDER BY 1`
-        )
-      ).rows;
-    }
+      )
+    );
+
+    const [
+      rKpiCur, rKpiPrev, rDonSpCur, rDonSpPrev,
+      rBridgeKho, rBridgePk2, rBridgeNhom,
+      rKhach, rTopKh, rByKenh, rKm, rByNv, rTra,
+      rDonHoanRows, rDonHoanByNv, rDonHuyRows, rDonHuyByNv, rMaBo,
+    ] = await Promise.all([
+      qKpiCur, qKpiPrev, qDonSpCur, qDonSpPrev,
+      qBridgeKho, qBridgePk2, qBridgeNhom,
+      qKhach, qTopKh, qByKenh, qKm, qByNv, qTra,
+      qDonHoanRows, qDonHoanByNv, qDonHuyRows, qDonHuyByNv, qMaBo,
+    ]);
+
+    const kpiCur = rKpiCur.rows[0];
+    const kpiPrev = rKpiPrev.rows[0];
+    const donSpCur = rDonSpCur.rows[0];
+    const donSpPrev = rDonSpPrev.rows[0];
+    const bridgeKho = rBridgeKho.rows;
+    const bridgePk2 = rBridgePk2.rows;
+    const bridgeNhom = rBridgeNhom.rows;
+    const khach = rKhach.rows[0];
+    const topKh = rTopKh.rows;
+    const byKenh = rByKenh.rows;
+    const km = rKm.rows[0];
+    const byNv = rByNv.rows;
+    const traHangStatus = rTra.rows[0];
+    const donHoanRows = rDonHoanRows.rows;
+    const donHoanByNv = rDonHoanByNv.rows;
+    const donHuyRows = rDonHuyRows.rows;
+    const donHuyByNv = rDonHuyByNv.rows;
+    const maBoSafe = rMaBo.rows;
+
+    const traHang = {
+      don_huy: traHangStatus.don_huy,
+      don_hoan: traHangStatus.don_hoan,
+      don_hoan_1p: traHangStatus.don_hoan_1p,
+      don_huy_truoc: traHangStatus.don_huy_truoc,
+      don_hoan_truoc: traHangStatus.don_hoan_truoc,
+      compare_hint: 'cùng kỳ tháng trước',
+      prior_from: huyPrevFrom,
+      prior_to: huyPrevTo,
+    };
 
     const dt = kpiCur.dt || 0;
     const dtTruoc = kpiPrev.dt || 0;
@@ -2476,7 +2476,7 @@ async function phanTichDoanhThu(q) {
           'Hủy = canceled; Hoàn = Đã hoàn (returned) — khớp tab POS, không gộp Hoàn 1 phần. Đếm theo ngày tạo đơn (ngay). Gán theo NV chăm sóc (nv_ban).',
       },
     };
-  });
+  }
 }
 
 /** Trang Tồn xấu đã đẩy — cohort snapshot + tiến độ đơn chốt sau chốt. */

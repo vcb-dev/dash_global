@@ -1,8 +1,40 @@
-import { Chart } from 'chart.js/auto';
+import {
+  Chart,
+  BarController,
+  LineController,
+  DoughnutController,
+  BarElement,
+  LineElement,
+  PointElement,
+  ArcElement,
+  CategoryScale,
+  LinearScale,
+  Tooltip,
+  Legend,
+  Title,
+  Filler,
+} from 'chart.js';
 import ChartDataLabels from 'chartjs-plugin-datalabels';
 import { fmt } from './format';
 
-Chart.register(ChartDataLabels);
+// Chỉ đăng ký bar/line/doughnut + scale/plugin thực dùng (bỏ 'chart.js/auto'
+// để tree-shake các loại chart không dùng → giảm bundle).
+Chart.register(
+  BarController,
+  LineController,
+  DoughnutController,
+  BarElement,
+  LineElement,
+  PointElement,
+  ArcElement,
+  CategoryScale,
+  LinearScale,
+  Tooltip,
+  Legend,
+  Title,
+  Filler,
+  ChartDataLabels
+);
 
 const COLORS = {
   navy: '#252e80',

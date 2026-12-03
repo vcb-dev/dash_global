@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiOrigin, clearApiCache, getJson } from './lib/api';
 import { ChartFilterContext, toFullKho } from './lib/chartFilter';
-import DayTonXau from './pages/DayTonXau';
-import HangDangVe from './pages/HangDangVe';
-import HanhDong from './pages/HanhDong';
 import Login from './pages/Login';
-import Overview from './pages/Overview';
-import PhanTichDt from './pages/PhanTichDt';
-import PheuDoanhThu from './pages/PheuDoanhThu';
-import SanPham from './pages/SanPham';
-import TonKho from './pages/TonKho';
 import DateField, { nearestValid } from './components/DateField';
+
+// Code-split từng trang dash — chỉ tải JS (gồm chart.js) khi mở trang đó,
+// giảm bundle lần đầu. Login giữ eager cho màn đăng nhập.
+const DayTonXau = lazy(() => import('./pages/DayTonXau'));
+const HangDangVe = lazy(() => import('./pages/HangDangVe'));
+const HanhDong = lazy(() => import('./pages/HanhDong'));
+const Overview = lazy(() => import('./pages/Overview'));
+const PhanTichDt = lazy(() => import('./pages/PhanTichDt'));
+const PheuDoanhThu = lazy(() => import('./pages/PheuDoanhThu'));
+const SanPham = lazy(() => import('./pages/SanPham'));
+const TonKho = lazy(() => import('./pages/TonKho'));
 
 const PAGES = [
   {
@@ -954,7 +957,7 @@ export default function App() {
           {!rangeReady ? (
             <div className="loading">Đang tải…</div>
           ) : (
-            <>
+            <Suspense fallback={<div className="loading">Đang tải…</div>}>
               {page === 'overview' ? <Overview filters={filters} /> : null}
               {page === 'hanh-dong' ? (
                 <HanhDong filters={filters} onSnapChange={setSnapNow} />
@@ -971,7 +974,7 @@ export default function App() {
                 />
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
-            </>
+            </Suspense>
           )}
         </div>
       </main>
