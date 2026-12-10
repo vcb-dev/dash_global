@@ -298,7 +298,12 @@ export default function App() {
   }, [user, project, applied.ma_cu_moi, applied.kho, applied.phan_khuc]);
 
   // Đổi project → reset kho về "Tất cả" (kho global và vietnam khác nhau hoàn toàn).
+  // Chỉ chạy khi thật sự đổi project. Nếu chạy cả lúc mở trang, lệnh áp lọc trễ
+  // (applySoon) sẽ ghi đè khoảng ngày thật khi /api/filters trả về nhanh.
+  const prevProjectRef = useRef(project);
   useEffect(() => {
+    if (prevProjectRef.current === project) return;
+    prevProjectRef.current = project;
     setKhoNow('All');
     setPkNow('All');
     setNhomNow('All');

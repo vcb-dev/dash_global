@@ -12,6 +12,7 @@ fe/.env
 # dependencies & runtime
 node_modules/
 be/node_modules/
+be/dist/
 fe/node_modules/
 fe/dist/
 tools/node/

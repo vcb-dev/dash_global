@@ -3455,3 +3455,16 @@ table.data tfoot tr:hover td { background: #e8eef8; }
 body.nav-lock {
   overflow: hidden;
 }
+
+/* Nút tải thêm dòng của DataTable */
+table.data tr.row-more td { text-align: center; padding: 6px; }
+table.data tr.row-more button {
+  border: 1px solid #d8dee6;
+  border-radius: 8px;
+  background: #fff;
+  color: #252e80;
+  font: inherit;
+  font-weight: 600;
+  padding: 4px 12px;
+  cursor: pointer;
+}

@@ -303,18 +303,21 @@ function sqlOrderHasHangBan(orderAlias = 'o') {
   )`;
 }
 
-/** Join tỷ lệ DT dòng sạch (loại DV/bộ đo ni) theo order_id. */
+/**
+ * Join tỷ lệ DT dòng sạch (loại DV/bộ đo ni) theo order_id.
+ * LATERAL: chỉ cộng dòng của các đơn đã lọc (dùng index order_id), không
+ * GROUP BY toàn bộ bảng chi tiết ở mỗi query.
+ */
 function sqlJoinOrderDtClean(orderAlias = 'o') {
   return `
-    LEFT JOIN (
-      SELECT ct.order_id,
-             sum(greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0))::float AS rev_all,
+    LEFT JOIN LATERAL (
+      SELECT sum(greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0))::float AS rev_all,
              sum(greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0))
                FILTER (WHERE ${DV_LINE_OK})::float AS rev_ok
       FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
       LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
-      GROUP BY ct.order_id
-    ) _odc ON _odc.order_id = ${orderAlias}.order_id`;
+      WHERE ct.order_id = ${orderAlias}.order_id
+    ) _odc ON true`;
 }
 
 function sqlOrderDtClean(orderAlias = 'o') {
@@ -2142,7 +2145,7 @@ async function hanhDong(q) {
                ELSE 'Còn hàng'
              END AS canh_bao,
              CASE
-          AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng')
+               WHEN pk.phan_khuc = 'Bán chạy' THEN 'Ưu tiên nhận/QC/lên kệ'
                WHEN pk.phan_khuc = 'Bán thường' THEN 'Giữ stock — cân nhắc đặt nếu thiếu'
                WHEN pk.phan_khuc = 'Tồn xấu' THEN 'Xả tồn / cắt đặt'
                WHEN pk.phan_khuc = 'Bán chậm' THEN 'Theo dõi — hạn chế nhập'
@@ -4018,7 +4021,9 @@ async function pheoDoanhThu(q) {
           )::int AS don_tc_trong_ky
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
-        WHERE 1=1 ${whereBridge}`,
+        WHERE (o.ngay BETWEEN $1::date AND $2::date
+            OR o.ngay_xuat BETWEEN $1::date AND $2::date
+            OR o.ngay_thanh_cong BETWEEN $1::date AND $2::date) ${whereBridge}`,
         pBridge
       ).then((r) => r.rows[0]);
 
@@ -4075,7 +4080,9 @@ async function pheoDoanhThu(q) {
           )::int AS don_tc_xuat_truoc
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
-        WHERE 1=1 ${whereSplit}`,
+        WHERE (o.ngay BETWEEN $1::date AND $2::date
+            OR o.ngay_xuat BETWEEN $1::date AND $2::date
+            OR o.ngay_thanh_cong BETWEEN $1::date AND $2::date) ${whereSplit}`,
         pSplit
       ).then((r) => r.rows[0]);
     }

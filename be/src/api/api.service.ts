@@ -77,12 +77,27 @@ export class ApiService {
     return { body, maxAge };
   }
 
-  warmCache() {
-    const warmQ = { from: '2026-10-01', to: '2026-11-26', kho: 'All', do_theo: 'phat_sinh' };
-    return Promise.all([
-      this.cache.cachedJson('/api/filters', {}, () => queries.filterOptions()),
-      this.cache.cachedJson('/api/overview', warmQ, () => queries.overview(warmQ)),
-      this.cache.cachedJson('/api/pheu-doanh-thu', warmQ, () => queries.pheoDoanhThu(warmQ)),
-    ]);
+  /** Tính sẵn màn hình mặc định (toàn bộ khoảng dữ liệu) cho từng dự án. */
+  async warmCache() {
+    for (const project of ALLOWED_SCHEMAS) {
+      const load = (pathname: string, query: Record<string, string>) => {
+        const q = { ...query, __project: project };
+        return this.cache.cachedJson(pathname, q, () =>
+          runWithSchema(project, () => this.dispatch(pathname, q)),
+        );
+      };
+      try {
+        const filters = (await load('/api/filters', {})) as {
+          date_bounds?: { min?: string; max?: string };
+        };
+        const { min, max } = filters.date_bounds || {};
+        if (!min || !max) continue;
+        // Lần lượt từng trang để lúc khởi động không chiếm hết kết nối DB.
+        await load('/api/overview', { from: min, to: max });
+        await load('/api/pheu-doanh-thu', { from: min, to: max, do_theo: 'phat_sinh' });
+      } catch (e) {
+        console.warn('warm cache:', project, e.message);
+      }
+    }
   }
 }

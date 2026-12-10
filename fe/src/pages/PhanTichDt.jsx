@@ -176,7 +176,7 @@ function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, soDonLabel,
 }
 
 function PhanTichDt({ filters }) {
-  const { data, error, loading } = useApi('/api/phan-tich-dt', filters, { skipCache: true });
+  const { data, error, loading } = useApi('/api/phan-tich-dt', filters);
   const [nvPop, setNvPop] = useState(null);
 
   if (error && !data) return <div className="error">{error}</div>;

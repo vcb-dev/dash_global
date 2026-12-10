@@ -15,6 +15,7 @@
     "migrate": "node scripts/migrate.js"
   },
   "dependencies": {
+    "@fastify/compress": "^8.3.1",
     "@nestjs/common": "^11.1.6",
     "@nestjs/core": "^11.1.6",
     "@nestjs/platform-fastify": "^11.1.6",

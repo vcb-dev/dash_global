@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
+
+// Chỉ vẽ từng đợt dòng; tìm kiếm / sắp xếp vẫn chạy trên toàn bộ dữ liệu.
+const PAGE_SIZE = 100;
 
 export default function DataTable({
   columns,
@@ -11,11 +14,14 @@ export default function DataTable({
 }) {
   const [sort, setSort] = useState({ key: null, dir: 'desc' });
   const [q, setQ] = useState('');
-  const searchCols = columns.filter((c) => c.search);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  // Ô nhập phản hồi ngay, việc lọc bảng chạy sau.
+  const deferredQ = useDeferredValue(q);
 
   const visible = useMemo(() => {
     let list = rows || [];
-    const query = q.trim().toUpperCase();
+    const query = deferredQ.trim().toUpperCase();
+    const searchCols = columns.filter((c) => c.search);
     if (query && searchCols.length) {
       list = list.filter((row) =>
         searchCols.some((c) => String(c.searchValue ? c.searchValue(row) : row[c.key] || '').toUpperCase().includes(query))
@@ -34,10 +40,11 @@ export default function DataTable({
       });
     }
     return list;
-  }, [rows, q, sort, columns, searchCols]);
+  }, [rows, deferredQ, sort, columns]);
 
   function toggleSort(col) {
     if (!col.sort) return;
+    setLimit(PAGE_SIZE);
     setSort((s) =>
       s.key === col.key ? { key: col.key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key: col.key, dir: 'desc' }
     );
@@ -72,7 +79,10 @@ export default function DataTable({
                         placeholder={searchPlaceholder}
                         value={q}
                         onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => setQ(e.target.value)}
+                        onChange={(e) => {
+                          setQ(e.target.value);
+                          setLimit(PAGE_SIZE);
+                        }}
                       />
                     </div>
                   ) : (
@@ -97,7 +107,7 @@ export default function DataTable({
               </td>
             </tr>
           ) : (
-            visible.map((row, i) => (
+            visible.slice(0, limit).map((row, i) => (
               <tr
                 key={row._key || i}
                 className={[onRowClick ? 'row-click' : '', rowClassName ? rowClassName(row) : '']
@@ -117,6 +127,15 @@ export default function DataTable({
               </tr>
             ))
           )}
+          {visible.length > limit ? (
+            <tr className="row-more">
+              <td colSpan={columns.length}>
+                <button type="button" onClick={() => setLimit((n) => n + PAGE_SIZE)}>
+                  Xem thêm ({limit}/{visible.length} dòng)
+                </button>
+              </td>
+            </tr>
+          ) : null}
         </tbody>
         {footer ? (
           <tfoot>

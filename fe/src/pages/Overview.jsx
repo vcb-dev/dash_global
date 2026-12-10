@@ -78,7 +78,7 @@ const Ico = {
 
 function Overview({ filters }) {
   const applyChartFilter = useChartFilter();
-  const { data, error, loading } = useApi('/api/overview', filters, { skipCache: true });
+  const { data, error, loading } = useApi('/api/overview', filters);
   const [lookup, setLookup] = useState('');
   const [lookupHtml, setLookupHtml] = useState(null);
   const [pkFocus, setPkFocus] = useState(null);
