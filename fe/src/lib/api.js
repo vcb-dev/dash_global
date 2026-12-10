@@ -3,8 +3,37 @@ const memory = new Map();
 const inflight = new Map();
 const MEMORY_TTL_MS = 120_000;
 
+const PROJECT_LS_KEY = 'dash.project';
+const ALLOWED_PROJECTS = ['global', 'vietnam'];
+let _currentProject = null;
+
+export function getCurrentProject() {
+  if (_currentProject) return _currentProject;
+  try {
+    const v = typeof window !== 'undefined' ? window.localStorage.getItem(PROJECT_LS_KEY) : null;
+    if (v && ALLOWED_PROJECTS.includes(v)) _currentProject = v;
+  } catch { /* ignore */ }
+  return _currentProject || 'global';
+}
+export function setCurrentProject(p) {
+  const next = ALLOWED_PROJECTS.includes(p) ? p : 'global';
+  if (next === _currentProject) return;
+  _currentProject = next;
+  try { window.localStorage.setItem(PROJECT_LS_KEY, next); } catch { /* ignore */ }
+  clearApiCache();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('project:changed', { detail: next }));
+  }
+}
+
 export function apiOrigin() {
   return API_BASE || window.location.origin;
+}
+
+function applyProject(u) {
+  const p = getCurrentProject();
+  if (p && !u.searchParams.has('project')) u.searchParams.set('project', p);
+  return u;
 }
 
 export function filtersKey(filters = {}) {
@@ -78,6 +107,7 @@ export async function api(path, filters = {}, opts = {}) {
     new URLSearchParams(qs).forEach((v, k) => u.searchParams.set(k, v));
   }
 
+  applyProject(u);
   const key = u.toString();
   if (!opts.skipCache && memory.has(key)) {
     const hit = memory.get(key);
@@ -168,6 +198,7 @@ export function peekApi(path, filters = {}) {
     u.pathname = new URL(base, apiOrigin() + '/').pathname;
     new URLSearchParams(qs).forEach((v, k) => u.searchParams.set(k, v));
   }
+  applyProject(u);
   const hit = memory.get(u.toString());
   if (hit && Date.now() - hit.at < MEMORY_TTL_MS) return hit.value;
   return null;

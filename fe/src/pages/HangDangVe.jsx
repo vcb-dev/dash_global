@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -32,10 +32,22 @@ const Ico = {
   ),
 };
 
+const NHU_CAU_META = {
+  khan: { label: 'Khẩn · thiếu, ETA xa', tone: 'danger', short: 'Khẩn' },
+  khong_dat: { label: 'Không đặt thêm', tone: 'ok', short: 'Đủ tồn' },
+  rui_ro: { label: 'Rủi ro tồn', tone: 'warn', short: 'Rủi ro' },
+  ton_xau_nhap: { label: 'Tồn xấu vẫn nhập', tone: 'amber', short: 'Tồn xấu' },
+};
+
 function etaClass(flag) {
   if (flag === 'Quá hạn') return 'eta-qh';
   if (flag === 'Sắp đến hạn') return 'eta-sh';
   return 'eta-ch';
+}
+
+function nhuCauClass(flag) {
+  const m = NHU_CAU_META[flag];
+  return m ? `hdv-nhu-${m.tone}` : '';
 }
 
 function heatStyle(rows, key, rgb) {
@@ -51,13 +63,27 @@ function heatStyle(rows, key, rgb) {
   };
 }
 
+function NhuCauBadge({ flag }) {
+  if (!flag) return <span className="muted">—</span>;
+  const m = NHU_CAU_META[flag];
+  if (!m) return <span className="badge">{flag}</span>;
+  return <span className={`badge ${nhuCauClass(flag)}`}>{m.short}</span>;
+}
+
 function HangDangVe({ filters }) {
   const applyChartFilter = useChartFilter();
   const { data, error, loading } = useApi('/api/hang-dang-ve', filters);
+  const [nhuCauFilter, setNhuCauFilter] = useState('');
 
   const rows = data?.rows || [];
   const slHeat = useMemo(() => heatStyle(rows, 'dang_ve', [15, 118, 110]), [rows]);
   const selectedEta = filters.flag_eta && filters.flag_eta !== 'All' ? filters.flag_eta : '';
+
+  const nhuCau = data?.nhuCau || {};
+  const poRows = useMemo(() => {
+    if (!nhuCauFilter) return rows;
+    return rows.filter((r) => r.flag_nhu_cau === nhuCauFilter);
+  }, [rows, nhuCauFilter]);
 
   const drawEta = useCallback(
     (canvas) => {
@@ -70,7 +96,10 @@ function HangDangVe({ filters }) {
         ['#dc2626', '#ea580c', '#16a34a'],
         {
           format: 'num',
-          legendNamesOnly: true,
+          legendNamesOnly: false,
+          cutout: '54%',
+          labelSize: 10,
+          minLabelPct: 4,
           onClick: (label) => applyChartFilter({ flag_eta: label }),
         }
       );
@@ -109,6 +138,7 @@ function HangDangVe({ filters }) {
   if (!data) return <div className="loading">Đang tải…</div>;
 
   const k = data.kpi || {};
+  const nk = nhuCau.kpi || {};
   const etaCards = [
     { key: 'Quá hạn', label: 'Quá hạn', value: k.qua_han, tone: 'danger' },
     { key: 'Sắp đến hạn', label: 'Sắp hạn ≤7n', value: k.sap_han, tone: 'warn' },
@@ -117,7 +147,7 @@ function HangDangVe({ filters }) {
 
   return (
     <div className={`hdv-page page-stack${loading ? ' is-loading' : ''}`}>
-      <div className="kpi-row kpi-row-4">
+      <div className="hdv-topline">
         <Kpi label="Số PO" icon={Ico.po} value={fmt.num(k.so_po)} tip="PO còn thiếu hàng (đang về > 0)." />
         <Kpi
           label="Lead time TB"
@@ -131,16 +161,7 @@ function HangDangVe({ filters }) {
           value={fmt.pct(k.ty_le_nhan)}
           tip="Tổng đã nhận / tổng đặt trên toàn PO."
         />
-        <Kpi
-          label="Hàng đang về"
-          icon={Ico.box}
-          tone="ok"
-          value={fmt.num(k.dang_ve)}
-          sub={`QH ${fmt.num(k.qua_han)} · SH ${fmt.num(k.sap_han)} · CH ${fmt.num(k.con_han)}`}
-        />
-      </div>
-
-      <div className="hdv-eta-row">
+        <Kpi label="Hàng đang về" icon={Ico.box} tone="ok" value={fmt.num(k.dang_ve)} />
         {etaCards.map((c) => {
           const on = selectedEta === c.key;
           return (
@@ -157,33 +178,88 @@ function HangDangVe({ filters }) {
         })}
       </div>
 
-      <div className="grid-2 hdv-charts">
-        <div className="card">
+      <div className="hdv-charts-row">
+        <div className="card hdv-chart-eta">
           <h2>Theo hạn ETA</h2>
-          <ChartCanvas draw={drawEta} className="hdv-chart" />
+          <p className="muted hdv-chart-hint">Bấm lát hoặc chú thích → lọc bảng PO</p>
+          <ChartCanvas draw={drawEta} className="hdv-chart hdv-chart-donut" />
         </div>
-        <div className="card">
+        <div className="card hdv-chart-spu">
           <h2>Top SPU đang về</h2>
-          <ChartCanvas draw={drawSpu} className="hdv-chart" />
+          <ChartCanvas draw={drawSpu} className="hdv-chart hdv-chart-bar" />
+        </div>
+        <div className="card hdv-nhu-bar">
+          <div className="hdv-nhu-head">
+            <h2
+              title={
+                nhuCau.ky_label
+                  ? `${nhuCau.note || ''} Chốt ${nhuCau.ky_label}, tồn ${nhuCau.asOf || data.ton_as_of || ''}`
+                  : nhuCau.note || ''
+              }
+            >
+              ETA × nhu cầu
+            </h2>
+            {nhuCau.ky_label ? (
+              <p className="muted hdv-nhu-meta">
+                Chốt {nhuCau.ky_label} · tồn {nhuCau.asOf || data.ton_as_of || '—'}
+              </p>
+            ) : null}
+          </div>
+          <div className="hdv-nhu-cards">
+            {Object.entries(NHU_CAU_META).map(([key, meta]) => {
+              const on = nhuCauFilter === key;
+              const val = nk[key] ?? 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`hdv-nhu-card tone-${meta.tone}${on ? ' on' : ''}${val === 0 ? ' is-empty' : ''}`}
+                  onClick={() => setNhuCauFilter(on ? '' : key)}
+                  title={`${meta.label} — ${fmt.num(val)} SPU. Bấm lần nữa để bỏ lọc.`}
+                  aria-pressed={on}
+                >
+                  <span className="hdv-nhu-lab">{meta.label}</span>
+                  <span className="hdv-nhu-val-row">
+                    <span className="hdv-nhu-val">{fmt.num(val)}</span>
+                    <span className="hdv-nhu-unit">SPU</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       <div className="card table-card hdv-detail">
         <div className="table-card-head">
-          <h2>Chi tiết PO</h2>
-          <span className="muted hdv-table-count">{fmt.num(rows.length)} dòng</span>
+          <h2>
+            Chi tiết PO
+            {selectedEta ? <span className="muted hdv-po-filter"> · ETA: {selectedEta}</span> : null}
+            {nhuCauFilter ? (
+              <span className="muted hdv-po-filter">
+                {' '}
+                · {NHU_CAU_META[nhuCauFilter]?.short || nhuCauFilter}
+              </span>
+            ) : null}
+          </h2>
+          <span className="muted hdv-table-count">{fmt.num(poRows.length)} dòng</span>
         </div>
         <DataTable
           searchPlaceholder="Tìm PO / SPU / SKU…"
           wrapClassName="hdv-table"
-          rows={rows}
+          rows={poRows}
           columns={[
             {
               key: 'flag_eta',
               label: 'ETA',
               render: (r) => <span className={`badge ${etaClass(r.flag_eta)}`}>{r.flag_eta}</span>,
             },
-            { key: 'han_giao', label: 'Hạn giao' },
+            {
+              key: 'flag_nhu_cau',
+              label: 'Nhu cầu',
+              render: (r) => <NhuCauBadge flag={r.flag_nhu_cau} />,
+            },
+            { key: 'han_giao', label: 'Hạn giao', className: 'nowrap' },
             {
               key: 'ma_po',
               label: 'Mã PO',
@@ -206,6 +282,7 @@ function HangDangVe({ filters }) {
               cellStyle: slHeat,
               render: (r) => fmt.num(r.dang_ve),
             },
+            { key: 'goi_y_nhu_cau', label: 'Gợi ý nhu cầu' },
             { key: 'nha_cung_cap', label: 'NCC' },
           ]}
         />

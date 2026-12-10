@@ -1,0 +1,33 @@
+table dim_thi_truong
+	lineageTag: d1111111-1111-4111-8111-111111111101
+
+	column thi_truong_key
+		dataType: int64
+		isKey
+		formatString: 0
+		lineageTag: d1111111-1111-4111-8111-111111111102
+		summarizeBy: none
+		sourceColumn: thi_truong_key
+
+	column thi_truong
+		dataType: string
+		lineageTag: d1111111-1111-4111-8111-111111111103
+		summarizeBy: none
+		sourceColumn: thi_truong
+
+	column nguon
+		dataType: string
+		lineageTag: d1111111-1111-4111-8111-111111111104
+		summarizeBy: none
+		sourceColumn: nguon
+
+	partition dim_thi_truong = m
+		mode: import
+		source =
+				let
+				    Source = #table(
+				        type table [thi_truong_key = Int64.Type, thi_truong = text, nguon = text],
+				        {{1, "Global (POS)", "global"}, {2, "Việt Nam (Sapo)", "vietnam"}}
+				    )
+				in
+				    Source

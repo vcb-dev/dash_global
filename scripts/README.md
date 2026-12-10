@@ -63,6 +63,9 @@ Agent: trước khi `Write` file `.js`/`.csv` mới ở root → dừng, đặt 
 | File | Việc |
 |------|------|
 | `sync_dt_ton.js` | POS analytics/sale + inventory → `fact_doanh_thu` / `fact_ton_kho` |
+| `refresh_vietnam_dt.js` | REFRESH `vietnam.fact_doanh_thu_tat_ca` + `_moi_nhat` từ `fact_order_line` (sau sync orders Sapo) |
+| `refresh_vietnam_dim_spu.js` | REFRESH `vietnam.dim_spu` (sau đổi SQL — hoặc chạy `apply_vietnam_views.js` để recreate) |
+| `_check_ma_moi.js` | Đối chiếu DT Overview theo `ma_cu_moi` vs `public.pancake_dashboard.new_spu` (Global) |
 | `sync_orders_funnel.js` | POS orders → `fact_don_hang` / `fact_don_hang_ct` (xuất/TC/hủy/hoàn) |
 
 ---
@@ -141,7 +144,7 @@ Tiền tố `_probe_*`. Một số `.ps1` đọc thêm `D:\Cursor\Global\pancake
 | `load_supabase.js` | Nạp CSV `output/` → Postgres; refresh dim/spunew/prune |
 | `refresh_ton_xau.js` | Refresh phân khúc + snapshot tồn xấu (`--force`) |
 | `prune_now.js` | Prune dim_spu inactive |
-| `import_po.js` | Excel Danh sách PO → CSV → `load_supabase.js` |
+| `import_po.js` | Excel PO → CSV → DB. Cột **Team đặt hàng** có chữ `global` → schema `global`; còn lại → `vietnam`. Mặc định `--team=all` (nạp cả hai). `--team=global` / `--team=vietnam` chỉ một bên. |
 | `export_sheet.js` | Xuất ra `output/google_sheet` |
 | `clone_schema_draft.js` | Clone → `global_draft` |
 | `drop_draft_schema.js` | Xóa schema draft |
@@ -152,6 +155,12 @@ Tiền tố `_probe_*`. Một số `.ps1` đọc thêm `D:\Cursor\Global\pancake
 | `_audit_global_schema.js` | Audit object schema vs code |
 | `_audit_global_deps.js` | View def / phụ thuộc / đếm `lan_tai` |
 | `_vacuum_full_facts.js` | Chỉ `VACUUM FULL` fact (khi đã prune tay) |
+| `vietnam_setup_views.sql` | DDL schema `vietnam`: matviews `fact_doanh_thu/don_hang/don_hang_ct/ton_kho_moi_nhat` + `dim_spu` (+ indexes), view `dim_ky_snapshot/vw_day_ton_xau/vw_day_ton_xau_tong/fact_po_moi_nhat` để dash chạy với project=vietnam. Refresh matview tay: `REFRESH MATERIALIZED VIEW vietnam.fact_doanh_thu_moi_nhat;` … |
+| `apply_vietnam_views.js` | Chạy `vietnam_setup_views.sql` qua session pooler (:5432). Tự nâng `statement_timeout=600s`. Chạy sau mỗi lần sửa file SQL hoặc khi muốn rebuild toàn bộ matview |
+| `sync_sapo_stock_moves.js` | Kéo (chỉ GET) phiếu nhập kho, chuyển kho, trả NCC, khách trả từ Sapo → `vietnam.fact_stock_move` (nạp lại toàn bộ). Chạy xong chạy `apply_vietnam_views.js` để tính lại `fact_kho_ngay` (xuất nhập tồn) và tồn lịch sử. Không có phiếu kiểm kê (API 403) |
+| `sync_sapo_orders_funnel.js` | GET `orders.json` (cửa sổ `created_on_min/max` — Sapo không trả list nếu thiếu) → cập nhật `vietnam.fact_order.ngay_xuat` / `ngay_thanh_cong` từ `fulfillments`: chỉ `status=success`; xuất = `created_on`, TC = `delivered_on` (hoặc `modified_on` khi `shipment_status=delivered`). Không gán TC = ngày chốt. Cần đã có đơn trong DB (`python -m etl.sync --resource orders`). Mặc định refresh `fact_don_hang_moi_nhat` sau UPDATE; tắt bằng `--no-refresh-views`. Hoặc `apply_vietnam_views.js` |
+| `sync_sapo_inventory_levels.js` | GET `inventory_levels.json` theo location → snapshot `vietnam.fact_inventory` ngày hôm nay (`on_hand`, `available`, GT). Kèm `sync_sapo_inventory_cost.js` nếu thiếu giá vốn |
+| `sync_sapo_inventory_cost.js` | Kéo `cost_price` từ Sapo `/admin/inventory_items.json` (fallback `public.inventory_in_out`) cập nhật `vietnam.dim_variant` & `vietnam.fact_inventory.inventory_value` |
 
 ---
 

@@ -476,6 +476,11 @@ button, input, select { font: inherit; }
   gap: 8px;
   margin-bottom: 0;
 }
+.kpi-row-9 {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 0;
+}
 .kpi-row-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -487,6 +492,162 @@ button, input, select { font: inherit; }
 .overview-page .card h2 { margin: 0 0 4px; font-size: 0.8rem; }
 .overview-page .spu-panel-title { margin: 0 0 6px; font-size: 0.72rem; }
 .overview-page .kpi-row-8 { gap: 6px; }
+.overview-page .kpi-row-9 { gap: 6px; }
+.overview-page > .overview-top-charts {
+  --overview-top-chart-h: 220px;
+}
+.overview-page > .overview-top-charts .chart-box {
+  height: var(--overview-top-chart-h) !important;
+  min-height: var(--overview-top-chart-h) !important;
+  max-height: var(--overview-top-chart-h) !important;
+  flex: 0 0 var(--overview-top-chart-h) !important;
+}
+.overview-page .overview-ton-spu-row {
+  align-items: stretch;
+  grid-template-columns: minmax(220px, 0.95fr) minmax(0, 2.15fr);
+  --overview-ton-spu-chart-h: 156px;
+}
+.overview-page .overview-cocau-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  --overview-cocau-chart-h: 228px;
+}
+.overview-page .overview-cocau-card .overview-cocau-chart {
+  width: 100%;
+  max-width: 100%;
+  height: var(--overview-cocau-chart-h) !important;
+  min-height: var(--overview-cocau-chart-h) !important;
+  max-height: var(--overview-cocau-chart-h) !important;
+  flex: 0 0 var(--overview-cocau-chart-h) !important;
+}
+.overview-page .overview-cocau-card .overview-cocau-chart canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+.overview-page .overview-ton-spu-row .chart-box:not(.overview-cocau-chart) {
+  height: var(--overview-ton-spu-chart-h) !important;
+  min-height: var(--overview-ton-spu-chart-h) !important;
+  max-height: var(--overview-ton-spu-chart-h) !important;
+  flex: 0 0 var(--overview-ton-spu-chart-h) !important;
+}
+.overview-page .overview-ton-spu-row .overview-spu-card {
+  padding: 6px 8px;
+  width: auto;
+  max-width: none;
+}
+.overview-page .overview-ton-spu-row .overview-spu-card > h2 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+}
+.overview-page .overview-ton-spu-row .overview-spu-card > .overview-spu-split {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.overview-page .overview-ton-spu-row .overview-spu-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--overview-ton-spu-chart-h);
+  gap: 6px 8px;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+}
+.overview-page .overview-ton-spu-row .overview-spu-table {
+  min-width: 0;
+}
+.overview-page .overview-ton-spu-row .overview-spu-donut {
+  width: var(--overview-ton-spu-chart-h);
+  max-width: var(--overview-ton-spu-chart-h);
+  flex: 0 0 var(--overview-ton-spu-chart-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.overview-page .overview-ton-spu-row .overview-spu-donut .chart-box {
+  width: var(--overview-ton-spu-chart-h) !important;
+  height: var(--overview-ton-spu-chart-h) !important;
+  min-height: var(--overview-ton-spu-chart-h) !important;
+  max-height: var(--overview-ton-spu-chart-h) !important;
+  flex: 0 0 var(--overview-ton-spu-chart-h) !important;
+  margin: 0 auto;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table {
+  max-height: none;
+  overflow: visible;
+  border-radius: 8px;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data {
+  font-size: 0.68rem;
+  table-layout: fixed;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data th {
+  padding: 4px 5px;
+  font-size: 0.64rem;
+  line-height: 1.2;
+  z-index: 2;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data td {
+  padding: 3px 5px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data th:nth-child(1),
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data td:nth-child(1) {
+  width: 18%;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data th.num,
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data td.num {
+  font-size: 0.62rem;
+  padding-left: 3px;
+  padding-right: 3px;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data th.num {
+  font-size: 0.58rem;
+  white-space: normal;
+  line-height: 1.15;
+  vertical-align: bottom;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data tfoot td {
+  padding: 4px 3px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: #e8eef8;
+}
+.overview-page .overview-ton-spu-row .table-wrap.overview-spu-pk-table table.data tfoot td.num {
+  font-size: 0.62rem;
+}
+.overview-page .overview-kho-row {
+  align-items: stretch;
+  --overview-kho-chart-h: 232px;
+}
+.overview-page .overview-kho-row > .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.overview-page .overview-kho-row .chart-box {
+  height: var(--overview-kho-chart-h) !important;
+  min-height: var(--overview-kho-chart-h) !important;
+  max-height: var(--overview-kho-chart-h) !important;
+  flex: 0 0 var(--overview-kho-chart-h) !important;
+}
+.overview-page .overview-kho-row .table-wrap.overview-kho-detail-table {
+  max-height: none;
+  overflow: visible;
+}
+.overview-page .overview-kho-row .table-wrap.overview-kho-detail-table table.data {
+  font-size: 0.72rem;
+}
+.overview-page .overview-kho-row .table-wrap.overview-kho-detail-table table.data th {
+  padding: 5px 7px;
+  font-size: 0.68rem;
+}
+.overview-page .overview-kho-row .table-wrap.overview-kho-detail-table table.data td {
+  padding: 4px 7px;
+}
 .overview-page .kpi {
   padding: 6px 8px;
   border-radius: 10px;
@@ -2750,6 +2911,32 @@ table.data th.th-sort:hover {
   max-height: 120px !important;
   width: 120px !important;
 }
+.overview-page.page-stack .overview-ton-spu-row .overview-spu-donut .chart-box {
+  flex: 0 0 var(--overview-ton-spu-chart-h) !important;
+  height: var(--overview-ton-spu-chart-h) !important;
+  min-height: var(--overview-ton-spu-chart-h) !important;
+  max-height: var(--overview-ton-spu-chart-h) !important;
+  width: var(--overview-ton-spu-chart-h) !important;
+}
+.overview-page.page-stack .overview-ton-spu-row .overview-cocau-card .overview-cocau-chart {
+  flex: 0 0 var(--overview-cocau-chart-h) !important;
+  height: var(--overview-cocau-chart-h) !important;
+  min-height: var(--overview-cocau-chart-h) !important;
+  max-height: var(--overview-cocau-chart-h) !important;
+  width: 100% !important;
+}
+.overview-page.page-stack .overview-kho-row .chart-box {
+  flex: 0 0 var(--overview-kho-chart-h) !important;
+  height: var(--overview-kho-chart-h) !important;
+  min-height: var(--overview-kho-chart-h) !important;
+  max-height: var(--overview-kho-chart-h) !important;
+}
+table.data tr.row-on td {
+  background: #eff6ff;
+}
+table.data tr.row-on:hover td {
+  background: #dbeafe;
+}
 .kpi-row { margin-bottom: 0; }
 .table-card { min-height: auto; margin-bottom: 0; }
 .table-wrap {
@@ -3071,12 +3258,22 @@ table.data tfoot tr:hover td { background: #e8eef8; }
     width: 128px !important;
     flex: 0 0 128px !important;
   }
+  .overview-page .overview-cocau-card {
+    --overview-cocau-chart-h: 200px;
+  }
+  .overview-page .overview-cocau-card .overview-cocau-chart {
+    height: var(--overview-cocau-chart-h) !important;
+    min-height: var(--overview-cocau-chart-h) !important;
+    max-height: var(--overview-cocau-chart-h) !important;
+    flex: 0 0 var(--overview-cocau-chart-h) !important;
+  }
   .overview-page .overview-highlight {
     min-height: 120px;
     padding: 14px;
   }
   .overview-page .overview-hi-value { font-size: 1.55rem; }
   .kpi-row-8 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-row-9 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi-row-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi-row-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi {

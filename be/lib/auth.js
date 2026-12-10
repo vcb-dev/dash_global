@@ -7,17 +7,45 @@ const ALLOWED = (ENV.ALLOWED_EMAILS || '')
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean);
 
+const ALL_PROJECTS = ['global', 'vietnam'];
+
+/** Lookup project list cho user từ USER_PROJECTS env.
+ *  USER_PROJECTS=admin:global,vietnam|user_vn:vietnam|user_gl:global
+ *  user không khai báo → mặc định cả 2 (tương thích ngược).
+ */
+function parseUserProjects() {
+  const out = {};
+  String(ENV.USER_PROJECTS || '')
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .forEach((pair) => {
+      const i = pair.indexOf(':');
+      if (i <= 0) return;
+      const u = pair.slice(0, i).trim();
+      const projs = pair.slice(i + 1).split(',').map((s) => s.trim()).filter((s) => ALL_PROJECTS.includes(s));
+      if (u && projs.length) out[u] = projs;
+    });
+  return out;
+}
+
+function projectsFor(username) {
+  const map = parseUserProjects();
+  return map[username] || ALL_PROJECTS.slice();
+}
+
 /** AUTH_USERS=admin:pass|viewer:pass2 */
 function parseAuthUsers() {
   return String(ENV.AUTH_USERS || '')
-    .split(/[|,]/)
+    .split(/[|]/)
     .map((s) => s.trim())
     .filter(Boolean)
     .map((pair) => {
       const i = pair.indexOf(':');
       if (i <= 0) return null;
+      const username = pair.slice(0, i).trim();
       return {
-        username: pair.slice(0, i).trim(),
+        username,
         password: pair.slice(i + 1),
       };
     })
@@ -45,6 +73,7 @@ function verifyPasswordLogin(username, password) {
     name: u.username,
     picture: '',
     username: u.username,
+    projects: projectsFor(u.username),
   };
 }
 
@@ -111,11 +140,13 @@ function sessionCookie(value, maxAge) {
 }
 
 function setSession(res, user) {
+  const uname = user.username || user.email;
   const token = sign({
     email: user.email || user.username,
     name: user.name || user.username || user.email,
     picture: user.picture || '',
-    username: user.username || user.email,
+    username: uname,
+    projects: user.projects && user.projects.length ? user.projects : projectsFor(uname),
     exp: Date.now() + 7 * 24 * 3600 * 1000,
   });
   res.setHeader('Set-Cookie', sessionCookie(token, 7 * 24 * 3600));
@@ -195,4 +226,6 @@ module.exports = {
   passwordAuthEnabled,
   verifyPasswordLogin,
   authRequired,
+  projectsFor,
+  ALL_PROJECTS,
 };

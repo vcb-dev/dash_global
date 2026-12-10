@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiOrigin, clearApiCache, getJson } from './lib/api';
+import { api, apiOrigin, clearApiCache, getJson, getCurrentProject, setCurrentProject } from './lib/api';
 import { ChartFilterContext, toFullKho } from './lib/chartFilter';
 import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
@@ -14,6 +14,7 @@ const PhanTichDt = lazy(() => import('./pages/PhanTichDt'));
 const PheuDoanhThu = lazy(() => import('./pages/PheuDoanhThu'));
 const SanPham = lazy(() => import('./pages/SanPham'));
 const TonKho = lazy(() => import('./pages/TonKho'));
+const XuatNhapTon = lazy(() => import('./pages/XuatNhapTon'));
 
 const PAGES = [
   {
@@ -62,6 +63,14 @@ const PAGES = [
     title: 'Tồn kho cuối kỳ',
   },
   {
+    id: 'xuat-nhap-ton',
+    label: 'Xuất nhập tồn',
+    short: 'XNT',
+    group: 'Tồn kho & cung ứng',
+    title: 'Xuất nhập tồn',
+    project: 'vietnam',
+  },
+  {
     id: 'day-ton-xau',
     label: 'Hiệu quả đẩy tồn xấu',
     short: 'Đẩy tồn',
@@ -74,13 +83,14 @@ const PAGES = [
     short: 'ETA',
     group: 'Tồn kho & cung ứng',
     title: 'Hàng đang về & ETA',
-    note: 'Đỏ = Quá hạn · Cam = Sắp đến hạn (≤7 ngày) · Xanh = Còn hạn',
+    note: 'ETA: đỏ quá hạn · cam ≤7n · xanh còn hạn — Cảnh báo nhu cầu: SL chốt × tồn × hàng đang về (Global & VN)',
   },
 ];
 
 const KHOS = [
   { id: 'All', label: 'Tất cả' },
   { id: 'KHO NHẬT BẢN', label: 'Nhật' },
+  { id: 'KHO NHẬT BẢN KHÔNG VAT', label: 'Nhật K.VAT' },
   { id: 'KHO THÁI LAN', label: 'Thái' },
 ];
 
@@ -110,9 +120,9 @@ function saveRange(from, to) {
   }
 }
 
-function groupPages() {
+function groupPages(project) {
   const groups = [];
-  for (const p of PAGES) {
+  for (const p of PAGES.filter((x) => !x.project || x.project === project)) {
     let g = groups.find((x) => x.title === p.group);
     if (!g) {
       g = { title: p.group, items: [] };
@@ -193,6 +203,7 @@ export default function App() {
   });
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [project, setProject] = useState(getCurrentProject());
   const [filterOpts, setFilterOpts] = useState({ phan_khuc: [], phan_nhom: [] });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
@@ -207,8 +218,12 @@ export default function App() {
   const stateRef = useRef({});
   const filters = useMemo(() => applied, [applied]);
   const meta = PAGES.find((p) => p.id === page) || {};
-  const navGroups = useMemo(() => groupPages(), []);
+  const navGroups = useMemo(() => groupPages(project), [project]);
   const allNavTitles = useMemo(() => navGroups.map((g) => g.title), [navGroups]);
+
+  useEffect(() => {
+    if (meta.project && meta.project !== project) setPage('overview');
+  }, [meta.project, project]);
 
   useEffect(() => {
     const g = pageGroup(page);
@@ -240,13 +255,30 @@ export default function App() {
   useEffect(() => {
     getJson('/api/me')
       .then((me) => {
-        setUser(me.authenticated ? me.user : null);
+        let u = me.authenticated ? me.user : null;
+        // JWT cũ chưa có `projects` → bù từ top-level `me.projects` do BE trả về
+        if (u && (!u.projects || !u.projects.length) && Array.isArray(me.projects) && me.projects.length) {
+          u = { ...u, projects: me.projects };
+        }
+        setUser(u);
         setAuthReady(true);
+        if (u && u.projects && u.projects.length) {
+          const cur = getCurrentProject();
+          const next = u.projects.includes(cur) ? cur : u.projects[0];
+          if (next !== cur) setCurrentProject(next);
+          setProject(next);
+        }
       })
       .catch(() => {
         setUser(null);
         setAuthReady(true);
       });
+  }, []);
+
+  useEffect(() => {
+    const onProj = (e) => setProject(e.detail || getCurrentProject());
+    window.addEventListener('project:changed', onProj);
+    return () => window.removeEventListener('project:changed', onProj);
   }, []);
 
   useEffect(() => {
@@ -263,7 +295,15 @@ export default function App() {
     api('/api/filters', applied)
       .then(setFilterOpts)
       .catch(() => setFilterOpts({ phan_khuc: [], phan_nhom: [], data_days: [], date_bounds: null }));
-  }, [user]);
+  }, [user, project, applied.ma_cu_moi, applied.kho, applied.phan_khuc]);
+
+  // Đổi project → reset kho về "Tất cả" (kho global và vietnam khác nhau hoàn toàn).
+  useEffect(() => {
+    setKhoNow('All');
+    setPkNow('All');
+    setNhomNow('All');
+    setMaNow('All');
+  }, [project]);
 
   const validDays = filterOpts.data_days || [];
   const dateBounds = filterOpts.date_bounds;
@@ -736,7 +776,31 @@ export default function App() {
         onClick={() => setNavOpen(false)}
       />
       <aside className={`sidebar${navOpen ? ' is-open' : ''}`} id="appSidebar">
-        <div className="brand">Pancake BI</div>
+        <div className="brand">
+          <span className="brand-text">Pancake BI</span>
+          {user && user.projects && user.projects.length > 1 ? (
+            <div className="project-switch" role="tablist" aria-label="Chọn dự án">
+              {user.projects.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  role="tab"
+                  aria-selected={project === p}
+                  className={`project-btn${project === p ? ' is-active' : ''}`}
+                  onClick={() => setCurrentProject(p)}
+                >
+                  {p === 'global' ? 'Global' : p === 'vietnam' ? 'VN' : p}
+                </button>
+              ))}
+            </div>
+          ) : user && user.projects && user.projects.length === 1 ? (
+            <div className="project-switch">
+              <span className="project-btn is-active" aria-current="true">
+                {user.projects[0] === 'global' ? 'Global' : user.projects[0] === 'vietnam' ? 'VN' : user.projects[0]}
+              </span>
+            </div>
+          ) : null}
+        </div>
         <nav className="nav">
           {navGroups.map((g) => {
             const open = openNavGroups.includes(g.title);
@@ -807,7 +871,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main className="main">
+      <main className="main" key={project}>
         <div className={`topbar${!meta.title && !meta.note ? ' topbar-filters-only' : ''}`}>
           <button
             type="button"
@@ -878,21 +942,55 @@ export default function App() {
               bounds={dateBounds}
               onChange={commitTo}
             />
-            <div className="field field-kho">
-              <span>Kho</span>
-              <div className="seg">
-                {KHOS.map((k) => (
-                  <button
-                    key={k.id}
-                    type="button"
-                    className={`seg-btn ${kho === k.id ? 'on' : ''}`}
-                    onClick={() => setKhoNow(k.id)}
-                  >
-                    {k.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <label className="field">
+              Mã cũ / mới
+              <select value={maCuMoi} onChange={(e) => setMaNow(e.target.value)}>
+                <option value="All">Tất cả</option>
+                <option value="Mã cũ">Mã cũ</option>
+                <option value="Mã mới">Mã mới</option>
+              </select>
+            </label>
+            {(() => {
+              const khoList = (filterOpts.kho && filterOpts.kho.length)
+                ? filterOpts.kho
+                : KHOS.slice(1).map((k) => k.id);
+              const labelFor = (id) =>
+                id === 'KHO NHẬT BẢN' ? 'Nhật'
+                : id === 'KHO NHẬT BẢN KHÔNG VAT' ? 'Nhật K.VAT'
+                : id === 'KHO THÁI LAN' ? 'Thái'
+                : id;
+              if (khoList.length <= 2) {
+                const opts = [{ id: 'All', label: 'Tất cả' }, ...khoList.map((id) => ({ id, label: labelFor(id) }))];
+                return (
+                  <div className="field field-kho">
+                    <span>Kho</span>
+                    <div className="seg">
+                      {opts.map((k) => (
+                        <button
+                          key={k.id}
+                          type="button"
+                          className={`seg-btn ${kho === k.id ? 'on' : ''}`}
+                          onClick={() => setKhoNow(k.id)}
+                        >
+                          {k.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <label className="field">
+                  Kho
+                  <select value={kho} onChange={(e) => setKhoNow(e.target.value)}>
+                    <option value="All">Tất cả</option>
+                    {khoList.map((id) => (
+                      <option key={id} value={id}>{labelFor(id)}</option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })()}
             <label className="field">
               Phân khúc
               <select value={phanKhuc} onChange={(e) => setPkNow(e.target.value)}>
@@ -913,14 +1011,6 @@ export default function App() {
                     {v}
                   </option>
                 ))}
-              </select>
-            </label>
-            <label className="field">
-              Mã cũ / mới
-              <select value={maCuMoi} onChange={(e) => setMaNow(e.target.value)}>
-                <option value="All">Tất cả</option>
-                <option value="Mã cũ">Mã cũ</option>
-                <option value="Mã mới">Mã mới</option>
               </select>
             </label>
             <label className="field field-spu-search">
@@ -974,6 +1064,7 @@ export default function App() {
                 />
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
+              {page === 'xuat-nhap-ton' ? <XuatNhapTon filters={filters} /> : null}
             </Suspense>
           )}
         </div>

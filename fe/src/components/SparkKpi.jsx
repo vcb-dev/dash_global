@@ -47,6 +47,7 @@ export default function SparkKpi({
   spark = [],
   compareHint = 'vs kỳ trước',
   onClick,
+  onDoubleClick,
   className = '',
 }) {
   const useDelta = delta != null;
@@ -54,11 +55,12 @@ export default function SparkKpi({
   const up = metric != null && metric > 0;
   const down = metric != null && metric < 0;
   const flat = metric != null && metric === 0;
-  const clickable = typeof onClick === 'function';
+  const clickable = typeof onClick === 'function' || typeof onDoubleClick === 'function';
   return (
     <div
       className={`kpi kpi-spark-card ${tone || ''} ${clickable ? 'kpi-clickable' : ''} ${className}`.trim()}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={

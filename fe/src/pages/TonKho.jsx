@@ -122,6 +122,34 @@ function TonKho({ filters }) {
 
   return (
     <div className={`tk-page page-stack${loading ? ' is-loading' : ''}`}>
+      {k.ton_dau_ky != null ? (
+        <div className="kpi-row kpi-row-3">
+          <SparkKpi
+            label="Tồn đầu kỳ"
+            tip="Ngày đầu kỳ filter · lọc dim Sản phẩm (bỏ TG/DV/Hàng mới/hộp)."
+            icon={Ico.box}
+            value={fmt.num(k.ton_dau_ky)}
+            color="#64748b"
+            spark={[]}
+          />
+          <SparkKpi
+            label="Nhập trong kỳ"
+            tip="Sum import_qty trong kỳ · cùng lọc dim."
+            icon={Ico.box}
+            value={fmt.num(k.nhap_trong_ky)}
+            color="#0f766e"
+            spark={[]}
+          />
+          <SparkKpi
+            label="Xuất trong kỳ"
+            tip="Sum xuất POS trong kỳ · cùng lọc dim."
+            icon={Ico.box}
+            value={fmt.num(Math.abs(k.xuat_trong_ky || 0))}
+            color="#c2410c"
+            spark={[]}
+          />
+        </div>
+      ) : null}
       <div className="kpi-row kpi-row-4">
         <SparkKpi
           label="GT tồn cuối kỳ"

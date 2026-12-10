@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
-const { Pool } = require('pg');
+const { AsyncLocalStorage } = require('async_hooks');
+const { getPrisma } = require('./prisma-client');
 
 function loadEnv() {
   const candidates = [
@@ -19,49 +20,68 @@ function loadEnv() {
 }
 
 const ENV = loadEnv();
-const SCHEMA = ENV.DB_SCHEMA || 'global';
-const fq = (t) => `"${SCHEMA}"."${t}"`;
+const DEFAULT_SCHEMA = ENV.DB_SCHEMA || 'global';
+const ALLOWED_SCHEMAS = new Set(
+  String(ENV.ALLOWED_SCHEMAS || 'global,vietnam').split(',').map((s) => s.trim()).filter(Boolean)
+);
+const reqCtx = new AsyncLocalStorage();
 
-// BE chạy nhiều query song song → dùng transaction pooler (cổng 6543): trần client
-// cao, không đụng giới hạn 15 của session pooler (5432). Scripts ETL vẫn giữ 5432
-// qua SUPABASE_DB_URL vì cần session liên tục (transaction, Client đơn).
+function currentSchema() {
+  const s = reqCtx.getStore() && reqCtx.getStore().schema;
+  return s && ALLOWED_SCHEMAS.has(s) ? s : DEFAULT_SCHEMA;
+}
+function runWithSchema(schema, fn) {
+  const s = ALLOWED_SCHEMAS.has(schema) ? schema : DEFAULT_SCHEMA;
+  return reqCtx.run({ schema: s }, fn);
+}
+const SCHEMA = DEFAULT_SCHEMA;
+const fq = (t) => `"${currentSchema()}"."${t}"`;
+
+function derivePoolUrl(direct) {
+  if (!direct) return '';
+  let url = /:6543\//.test(direct) ? direct : direct.replace(':5432/', ':6543/');
+  if (!url.includes('pgbouncer=true')) {
+    url += url.includes('?') ? '&' : '?';
+    url += 'pgbouncer=true';
+  }
+  return url;
+}
+
+const poolFromEnv = String(ENV.SUPABASE_POOL_URL || '');
 const POOL_URL =
-  ENV.SUPABASE_POOL_URL ||
-  (ENV.SUPABASE_DB_URL || '').replace(':5432/', ':6543/');
+  poolFromEnv && /:6543\//.test(poolFromEnv) ? poolFromEnv : derivePoolUrl(ENV.SUPABASE_DB_URL);
 
-const pool = new Pool({
-  connectionString: POOL_URL,
-  ssl: { rejectUnauthorized: false },
-  max: Number(ENV.DB_POOL_MAX || 12),
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 8_000,
-  options: '-c statement_timeout=60000',
-});
+if (POOL_URL) process.env.SUPABASE_POOL_URL = POOL_URL;
+if (!process.env.SUPABASE_DB_URL && ENV.SUPABASE_DB_URL) {
+  process.env.SUPABASE_DB_URL = ENV.SUPABASE_DB_URL;
+}
 
-pool.on('error', (err) => {
-  console.error('Postgres pool idle client error:', err.message);
-});
+const prisma = getPrisma();
 
-function dbQuery(sql, params) {
-  return pool.query(sql, params);
+async function dbQuery(sql, params) {
+  const rows = await prisma.$queryRawUnsafe(sql, ...(params || []));
+  return { rows };
 }
 
 async function withDb(fn) {
-  const c = await pool.connect();
-  try {
-    return await fn(c);
-  } finally {
-    c.release();
-  }
+  const client = {
+    query: (sql, params) => dbQuery(sql, params),
+  };
+  return fn(client);
 }
 
-/** Mốc đồng bộ DT / tồn / POS trên dashboard (≥ ngày này). */
-const SYNC_RANGE_MIN = '2026-09-01';
+const SYNC_RANGE_MIN_BY_SCHEMA = { global: '2026-09-01', vietnam: '2026-05-01' };
+const SYNC_RANGE_MIN = SYNC_RANGE_MIN_BY_SCHEMA.global;
+function syncRangeMin() {
+  const s = currentSchema();
+  return SYNC_RANGE_MIN_BY_SCHEMA[s] || SYNC_RANGE_MIN;
+}
 
 function parseRange(q) {
-  let from = q.from || SYNC_RANGE_MIN;
-  if (from < SYNC_RANGE_MIN) from = SYNC_RANGE_MIN;
-  const to = q.to || '2026-11-26';
+  const MIN = syncRangeMin();
+  let from = q.from || MIN;
+  if (from < MIN) from = MIN;
+  const to = q.to || new Date().toISOString().slice(0, 10);
   return { from, to };
 }
 
@@ -70,4 +90,20 @@ function khoFilter(q, alias = 'f') {
   return { sql: ` AND ${alias}.kho = $K`, params: [q.kho], key: 'kho' };
 }
 
-module.exports = { ENV, SCHEMA, fq, pool, dbQuery, withDb, parseRange, khoFilter, SYNC_RANGE_MIN };
+module.exports = {
+  ENV,
+  SCHEMA,
+  DEFAULT_SCHEMA,
+  ALLOWED_SCHEMAS,
+  fq,
+  currentSchema,
+  runWithSchema,
+  prisma,
+  dbQuery,
+  withDb,
+  parseRange,
+  khoFilter,
+  SYNC_RANGE_MIN,
+  SYNC_RANGE_MIN_BY_SCHEMA,
+  syncRangeMin,
+};

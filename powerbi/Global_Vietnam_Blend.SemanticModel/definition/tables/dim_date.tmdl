@@ -1,0 +1,42 @@
+table dim_date
+	lineageTag: d2222222-2222-4222-8222-222222222201
+	dataCategory: Time
+
+	column ngay
+		dataType: dateTime
+		isKey
+		formatString: dd/MM/yyyy
+		lineageTag: d2222222-2222-4222-8222-222222222202
+		summarizeBy: none
+		sourceColumn: ngay
+		annotation UnderlyingDateTimeDataType = Date
+
+	column nam
+		dataType: int64
+		formatString: 0
+		lineageTag: d2222222-2222-4222-8222-222222222203
+		summarizeBy: none
+		sourceColumn: nam
+
+	column thang
+		dataType: int64
+		formatString: 0
+		lineageTag: d2222222-2222-4222-8222-222222222204
+		summarizeBy: none
+		sourceColumn: thang
+
+	column ten_thang
+		dataType: string
+		lineageTag: d2222222-2222-4222-8222-222222222205
+		summarizeBy: none
+		sourceColumn: ten_thang
+
+	partition dim_date = m
+		mode: import
+		source =
+				let
+    Source = PostgreSQL.Database("aws-0-ap-southeast-1.pooler.supabase.com:5432", "postgres"),
+				    Nguon = Source{[Schema="global", Item="dim_date"]}[Data],
+				    Kieu = Table.TransformColumnTypes(Nguon, {{"ngay", type date}, {"nam", Int64.Type}, {"thang", Int64.Type}, {"ten_thang", type text}})
+				in
+				    Kieu

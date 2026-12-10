@@ -75,7 +75,7 @@ async function main() {
                  coalesce(sum(f.don_chot), 0)::numeric AS don_30
           FROM ${fq('fact_doanh_thu_moi_nhat')} f, ref
           WHERE f.ngay BETWEEN (ref.snap - INTERVAL '1 month')::date AND ref.snap
-            AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN')
+            ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
           GROUP BY f.spu_key, f.kho
         ),
         first_import AS (
@@ -94,7 +94,7 @@ async function main() {
           LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = t.kho
           CROSS JOIN ref
           WHERE t.ngay = ref.snap
-            AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN')
+            ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
             AND coalesce(t.inventory_qty, 0) <> 0
             AND coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
             AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới')

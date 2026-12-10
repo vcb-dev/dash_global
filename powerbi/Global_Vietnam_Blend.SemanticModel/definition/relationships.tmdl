@@ -1,0 +1,31 @@
+relationship rel_date_ton_g
+	fromColumn: fact_ton_global.ngay
+	toColumn: dim_date.ngay
+
+relationship rel_date_ton_v
+	fromColumn: fact_ton_vietnam.ngay
+	toColumn: dim_date.ngay
+
+relationship rel_date_dt_g
+	fromColumn: fact_dt_global.ngay
+	toColumn: dim_date.ngay
+
+relationship rel_date_dt_v
+	fromColumn: fact_dt_vietnam.ngay
+	toColumn: dim_date.ngay
+
+relationship rel_mk_ton_g
+	fromColumn: fact_ton_global.thi_truong_key
+	toColumn: dim_thi_truong.thi_truong_key
+
+relationship rel_mk_ton_v
+	fromColumn: fact_ton_vietnam.thi_truong_key
+	toColumn: dim_thi_truong.thi_truong_key
+
+relationship rel_mk_dt_g
+	fromColumn: fact_dt_global.thi_truong_key
+	toColumn: dim_thi_truong.thi_truong_key
+
+relationship rel_mk_dt_v
+	fromColumn: fact_dt_vietnam.thi_truong_key
+	toColumn: dim_thi_truong.thi_truong_key

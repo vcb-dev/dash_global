@@ -151,6 +151,8 @@ Agent **không nhớ suông** từ chat cũ. Mỗi lần bắt đầu việc:
 **Toàn bộ** script + map CSV/JSON phụ trợ nằm trong **`scripts/`**. Catalog: `scripts/README.md`.
 
 - Sync: `node scripts/sync_dt_ton.js …`, `node scripts/sync_orders_funnel.js …` (env `be/.env`).
+- **Đơn chốt** = Product-level (cách POS); KPI web loại DV + bộ đo ni (`C500391`) → thấp hơn footer POS.
+- **TC phát sinh (mọi kho)** = `ngay` tạo + `delivered` (POS “DT thành công theo SKU”). Xuất/TC cũng lọc DV.
 - Check/seed/ops: `node scripts/<file>.js`. Seed thử: `node run_draft.js <seed_….js>` → `global_draft`.
 - Map SPU: `scripts/spu_mapping.csv`, `scripts/spu_new_map.csv` (+ raw/json).
 - Root chỉ còn launcher: `run_draft.js`, `pancake_export.ps1` — **không** tạo `.js`/`.csv` lẻ ở root.

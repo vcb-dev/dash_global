@@ -4,7 +4,8 @@
  *
  * Usage:
  *   node scripts/sync_dt_ton.js
- *   node scripts/sync_dt_ton.js 2026-10-01 2026-11-26
+ *   node scripts/sync_dt_ton.js 2026-10-01 2026-12-08
+ *   node scripts/sync_dt_ton.js 2026-11-01 2026-12-08 --force-ton   # kéo lại tồn, không copy batch cũ
  */
 const fs = require('fs');
 const path = require('path');
@@ -32,10 +33,11 @@ const SHOP_ID = ENV.PANCAKE_SHOP_ID;
 const BASE = `https://pos.pages.fm/api/v1/shops/${SHOP_ID}`;
 const fq = (t) => `"${SCHEMA}"."${t}"`;
 
-/** Nhật chỉ lấy CÓ VAT — không kéo KHÔNG VAT / tên cũ. */
+/** Thái + Nhật CÓ VAT + Nhật KHÔNG VAT. Nhật VAT giữ tên gọn để không vỡ data cũ. */
 const KHO_MAP = {
   'KHO THÁI LAN': 'KHO THÁI LAN',
   'KHO NHẬT BẢN CÓ VAT': 'KHO NHẬT BẢN',
+  'KHO NHẬT BẢN KHÔNG VAT': 'KHO NHẬT BẢN KHÔNG VAT',
 };
 const WANTED = new Set(Object.keys(KHO_MAP));
 
@@ -133,7 +135,7 @@ async function main() {
   if (!ENV.SUPABASE_DB_URL) throw new Error('Thiếu SUPABASE_DB_URL');
 
   const from = process.argv[2] || '2026-10-01';
-  const to = process.argv[3] || '2026-11-26';
+  const to = process.argv[3] || todayVn();
   if (to > todayVn()) throw new Error(`to=${to} vượt hôm nay VN ${todayVn()}`);
   console.log(`Sync DT+tồn ${from} → ${to} (schema=${SCHEMA})`);
 
@@ -146,71 +148,86 @@ async function main() {
   }
   console.log('warehouses', Object.values(whById).join(', '));
 
-  // --- DT (analytics/sale) ---
-  console.log('Fetching analytics/sale...');
-  const since = `${from}T00:00:00`;
-  const until = `${to}T23:59:59`;
-  const saleBase = {
-    since,
-    until,
-    success_record: 'inserted_at',
-    success_status: 0,
-    returned_record: 'success_record',
-    user_type: 'update',
-    'select_fields[]': ['success_order_count', 'revenue', 'product_count'],
-  };
-  const saleKho = await apiGet('analytics/sale', {
-    ...saleBase,
-    'split_by[]': ['Time.day', 'Order.warehouse_id'],
-  });
-  const donTheoKho = new Map();
-  for (const r of saleKho.data || []) {
-    const whId = r['Order.warehouse_id'];
-    const day = r['Time.day'];
-    if (!day || !whById[whId]) continue;
-    donTheoKho.set(`${day}|${whById[whId]}`, Number(r.result?.success_order_count) || 0);
-  }
-
-  const sale = await apiGet('analytics/sale', {
-    ...saleBase,
-    'split_by[]': ['Time.day', 'Order.warehouse_id', 'Variation.id'],
-  });
-  const revenue = [];
-  const seenDon = new Set();
-  for (const r of sale.data || []) {
-    const whId = r['Order.warehouse_id'];
-    const day = r['Time.day'];
-    if (!day || !whById[whId]) continue;
-    if (day < from || day > to) continue;
-    const v = r.variation || {};
-    let key = spuKey(v.product?.custom_id, v.custom_id);
-    if (!key) {
-      if (!(Number(r.result?.revenue) || Number(r.result?.product_count))) continue;
-      key = 'KHONG_XAC_DINH';
-    }
-    const kho = whById[whId];
-    const dk = `${day}|${kho}`;
-    let don = 0;
-    if (!seenDon.has(dk)) {
-      don = donTheoKho.get(dk) || 0;
-      seenDon.add(dk);
-    }
-    revenue.push({
-      ngay: day,
-      kho,
-      sku: v.custom_id ? String(v.custom_id).trim().replace(/,+$/, '') : key,
-      spu_key: key,
-      size: getSize(v),
-      don_chot: don,
-      so_luong: Number(r.result?.product_count) || 0,
-      order_revenue_vnd: Number(r.result?.revenue) || 0,
-      revenue_truoc_hoan: Number(r.success?.revenue) || 0,
-      doanh_thu_hoan: r.returned ? Number(r.returned.revenue) || 0 : 0,
+  let revenue = [];
+  if (SCHEMA === 'global') {
+    console.log(
+      'Global: bỏ analytics/sale — fact_doanh_thu_moi_nhat từ Đơn hàng (node scripts/apply_global_order_dt_view.js sau sync_orders_funnel)'
+    );
+  } else {
+    // --- DT (analytics/sale) ---
+    console.log('Fetching analytics/sale...');
+    const since = `${from}T00:00:00`;
+    const until = `${to}T23:59:59`;
+    const saleBase = {
+      since,
+      until,
+      success_record: 'inserted_at',
+      success_status: 0,
+      returned_record: 'success_record',
+      user_type: 'update',
+      'select_fields[]': ['success_order_count', 'revenue', 'product_count'],
+    };
+    const sale = await apiGet('analytics/sale', {
+      ...saleBase,
+      'split_by[]': ['Time.day', 'Order.warehouse_id', 'Variation.id'],
     });
+    const saleProd = await apiGet('analytics/sale', {
+      ...saleBase,
+      'split_by[]': ['Time.day', 'Order.warehouse_id', 'Variation.product_id'],
+    });
+    const donByProd = new Map();
+    for (const r of saleProd.data || []) {
+      const whId = r['Order.warehouse_id'];
+      const day = r['Time.day'];
+      const productId =
+        r.product?.display_id != null && r.product.display_id !== ''
+          ? String(r.product.display_id)
+          : '__NONE__';
+      if (!day || !whById[whId]) continue;
+      if (day < from || day > to) continue;
+      donByProd.set(`${day}|${whId}|${productId}`, Number(r.result?.success_order_count) || 0);
+    }
+    const seenProdDon = new Set();
+    for (const r of sale.data || []) {
+      const whId = r['Order.warehouse_id'];
+      const day = r['Time.day'];
+      if (!day || !whById[whId]) continue;
+      if (day < from || day > to) continue;
+      const v = r.variation || {};
+      let key = spuKey(v.product?.custom_id, v.custom_id);
+      if (!key) {
+        if (!(Number(r.result?.revenue) || Number(r.result?.product_count) || Number(r.result?.success_order_count)))
+          continue;
+        key = 'KHONG_XAC_DINH';
+      }
+      const productId =
+        v.product?.display_id != null && v.product.display_id !== ''
+          ? String(v.product.display_id)
+          : '__NONE__';
+      const prodKey = `${day}|${whId}|${productId}`;
+      let donChot = 0;
+      if (!seenProdDon.has(prodKey)) {
+        donChot = donByProd.get(prodKey) || 0;
+        seenProdDon.add(prodKey);
+      }
+      const kho = whById[whId];
+      revenue.push({
+        ngay: day,
+        kho,
+        sku: v.custom_id ? String(v.custom_id).trim().replace(/,+$/, '') : key,
+        spu_key: key,
+        size: getSize(v),
+        don_chot: donChot,
+        so_luong: Number(r.result?.product_count) || 0,
+        order_revenue_vnd: Number(r.result?.revenue) || 0,
+        revenue_truoc_hoan: Number(r.success?.revenue) || 0,
+        doanh_thu_hoan: r.returned ? Number(r.returned.revenue) || 0 : 0,
+      });
+    }
+    console.log(
+      `fact_doanh_thu rows=${revenue.length} don=${revenue.reduce((s, r) => s + r.don_chot, 0)} dt=${revenue.reduce((s, r) => s + r.order_revenue_vnd, 0)}`
+    );
   }
-  console.log(
-    `fact_doanh_thu rows=${revenue.length} don=${revenue.reduce((s, r) => s + r.don_chot, 0)} dt=${revenue.reduce((s, r) => s + r.order_revenue_vnd, 0)}`
-  );
 
   // --- Tồn: copy batch cũ < to, kéo từng ngày còn thiếu đến `to` ---
   const client = new Client({
@@ -236,23 +253,28 @@ async function main() {
         ).rows[0]?.m
       : null;
 
-    const tonRows = [];
-    if (prevTon) {
-      const copied = await client.query(
-        `
-        SELECT ngay::text AS ngay, kho, sku, spu_key, size,
-               begin_qty, import_qty, sell_export_qty, inventory_qty, inventory_value
-        FROM ${fq('fact_ton_kho')}
-        WHERE lan_tai = $1 AND ngay >= $2::date AND ngay < $3::date`,
-        [prevTon, from, to]
-      );
-      for (const r of copied.rows) tonRows.push(r);
-      console.log(`Copied ton rows from prev batch (<${to}): ${copied.rows.length} (prev max ${tonMaxPrev})`);
-    }
-
     // Kéo các ngày còn thiếu: từ max(prev+1, from) → to
     let pullFrom = from;
     if (tonMaxPrev && tonMaxPrev >= from) pullFrom = shiftYmd(tonMaxPrev, 1);
+
+    const tonRows = [];
+    if (prevTon) {
+      // Copy mọi ngày trong [from,to] mà không kéo lại (kể cả `to` khi đã đủ).
+      const copyUntil = pullFrom > to ? to : shiftYmd(pullFrom, -1);
+      if (copyUntil >= from) {
+        const copied = await client.query(
+          `
+          SELECT ngay::text AS ngay, kho, sku, spu_key, size,
+                 begin_qty, import_qty, sell_export_qty, inventory_qty, inventory_value
+          FROM ${fq('fact_ton_kho')}
+          WHERE lan_tai = $1 AND ngay >= $2::date AND ngay <= $3::date`,
+          [prevTon, from, copyUntil]
+        );
+        for (const r of copied.rows) tonRows.push(r);
+        console.log(`Copied ton rows from prev batch (<=${copyUntil}): ${copied.rows.length} (prev max ${tonMaxPrev})`);
+      }
+    }
+
     if (pullFrom > to) {
       console.log('Tồn đã đủ đến', to);
     } else {
@@ -303,39 +325,40 @@ async function main() {
       console.log('');
     }
 
-    // Insert DT
-    const dtCols = [
-      'lan_tai',
-      'ngay',
-      'kho',
-      'sku',
-      'spu_key',
-      'size',
-      'don_chot',
-      'so_luong',
-      'order_revenue_vnd',
-      'revenue_truoc_hoan',
-      'doanh_thu_hoan',
-    ];
-    const dtInsert = revenue.map((r) => [
-      lanTai,
-      r.ngay,
-      r.kho,
-      r.sku,
-      r.spu_key,
-      r.size,
-      r.don_chot,
-      r.so_luong,
-      r.order_revenue_vnd,
-      r.revenue_truoc_hoan,
-      r.doanh_thu_hoan,
-    ]);
-    const nDt = await insertBatch(client, 'fact_doanh_thu', dtCols, dtInsert);
-    await client.query(
-      `INSERT INTO ${fq('lich_su_nap')} (lan_tai, bang, tu_ngay, den_ngay, file, so_dong)
-       VALUES ($1,'fact_doanh_thu',$2::date,$3::date,'sync_dt_ton.js',$4)`,
-      [lanTai, from, to, nDt]
-    );
+    if (SCHEMA !== 'global') {
+      const dtCols = [
+        'lan_tai',
+        'ngay',
+        'kho',
+        'sku',
+        'spu_key',
+        'size',
+        'don_chot',
+        'so_luong',
+        'order_revenue_vnd',
+        'revenue_truoc_hoan',
+        'doanh_thu_hoan',
+      ];
+      const dtInsert = revenue.map((r) => [
+        lanTai,
+        r.ngay,
+        r.kho,
+        r.sku,
+        r.spu_key,
+        r.size,
+        r.don_chot,
+        r.so_luong,
+        r.order_revenue_vnd,
+        r.revenue_truoc_hoan,
+        r.doanh_thu_hoan,
+      ]);
+      const nDt = await insertBatch(client, 'fact_doanh_thu', dtCols, dtInsert);
+      await client.query(
+        `INSERT INTO ${fq('lich_su_nap')} (lan_tai, bang, tu_ngay, den_ngay, file, so_dong)
+         VALUES ($1,'fact_doanh_thu',$2::date,$3::date,'sync_dt_ton.js',$4)`,
+        [lanTai, from, to, nDt]
+      );
+    }
 
     const tonCols = [
       'lan_tai',
@@ -368,6 +391,13 @@ async function main() {
       `INSERT INTO ${fq('lich_su_nap')} (lan_tai, bang, tu_ngay, den_ngay, file, so_dong)
        VALUES ($1,'fact_ton_kho',$2::date,$3::date,'sync_dt_ton.js',$4)`,
       [lanTai, from, to, nTon]
+    );
+
+    const { pruneOldLanTai } = require('./lib/prune_global_facts');
+    const pruned = await pruneOldLanTai(client, SCHEMA);
+    console.log(
+      'Prune old lan_tai',
+      pruned.filter((p) => !p.skipped).map((p) => `${p.table}:-${p.deleted}`).join(', ')
     );
 
     const check = await client.query(`

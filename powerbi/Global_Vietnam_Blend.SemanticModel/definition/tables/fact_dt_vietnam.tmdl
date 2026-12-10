@@ -1,0 +1,61 @@
+table fact_dt_vietnam
+	lineageTag: f6666666-6666-4666-8666-666666666601
+
+	column ngay
+		dataType: dateTime
+		formatString: dd/MM/yyyy
+		lineageTag: f6666666-6666-4666-8666-666666666601
+		summarizeBy: none
+		sourceColumn: ngay
+		annotation UnderlyingDateTimeDataType = Date
+
+	column kho
+		dataType: string
+		lineageTag: f6666666-6666-4666-8666-666666666602
+		summarizeBy: none
+		sourceColumn: kho
+
+	column spu_key
+		dataType: string
+		lineageTag: f6666666-6666-4666-8666-666666666603
+		summarizeBy: none
+		sourceColumn: spu_key
+
+	column so_luong
+		dataType: double
+		formatString: #,0
+		lineageTag: f6666666-6666-4666-8666-666666666604
+		summarizeBy: none
+		sourceColumn: so_luong
+
+	column order_revenue_vnd
+		dataType: double
+		formatString: #,0
+		lineageTag: f6666666-6666-4666-8666-666666666605
+		summarizeBy: none
+		sourceColumn: order_revenue_vnd
+
+	column don_chot
+		dataType: int64
+		formatString: 0
+		lineageTag: f6666666-6666-4666-8666-666666666606
+		summarizeBy: none
+		sourceColumn: don_chot
+
+	column thi_truong_key
+		dataType: int64
+		formatString: 0
+		lineageTag: f6666666-6666-4666-8666-666666666607
+		summarizeBy: none
+		sourceColumn: thi_truong_key
+
+	partition fact_dt_vietnam = m
+		mode: import
+		source =
+				let
+    Source = PostgreSQL.Database("aws-0-ap-southeast-1.pooler.supabase.com:5432", "postgres"),
+				    Raw = Source{[Schema="vietnam", Item="fact_doanh_thu_moi_nhat"]}[Data],
+				    Drop = Table.RemoveColumns(Raw, {"lan_tai"}, MissingField.Ignore),
+				    AddKey = Table.AddColumn(Drop, "thi_truong_key", each 2, Int64.Type),
+				    Kieu = Table.TransformColumnTypes(AddKey, {{"ngay", type date}, {"kho", type text}, {"sku", type text}, {"spu_key", type text}, {"size", type text}, {"don_chot", Int64.Type}, {"so_luong", type number}, {"order_revenue_vnd", type number}, {"revenue_truoc_hoan", type number}, {"doanh_thu_hoan", type number}, {"thi_truong_key", Int64.Type}})
+				in Kieu

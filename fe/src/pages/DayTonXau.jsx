@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
@@ -62,15 +62,42 @@ function heatStyle(rows, key, rgb) {
 
 function DayTonXau({ filters, onSnapChange, onStatusChange }) {
   const { data, error, loading } = useApi('/api/day-ton-xau', filters);
+  const [hoverKho, setHoverKho] = useState(null);
+  const [lockedKho, setLockedKho] = useState(null);
 
   const rows = data?.rows || [];
   const byKho = data?.byKho || [];
-  const gtHeat = useMemo(() => heatStyle(rows, 'gt_luc_chot', [245, 158, 11]), [rows]);
-  const dtHeat = useMemo(() => heatStyle(rows, 'dt_sau_chot', [34, 197, 94]), [rows]);
+  const activeKho =
+    filters.kho && filters.kho !== 'All' ? filters.kho : lockedKho || hoverKho;
+  const visibleRows = useMemo(
+    () => (activeKho ? rows.filter((r) => r.kho === activeKho) : rows),
+    [rows, activeKho]
+  );
+  const selSummary = useMemo(() => {
+    const so_ma = visibleRows.length;
+    const so_ma_da_day = visibleRows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
+    return {
+      so_ma,
+      so_ma_da_day,
+      ton_luc_chot: visibleRows.reduce((s, r) => s + (Number(r.ton_luc_chot) || 0), 0),
+      gt_luc_chot: visibleRows.reduce((s, r) => s + (Number(r.gt_luc_chot) || 0), 0),
+      don_chot: visibleRows.reduce((s, r) => s + (Number(r.don_chot) || 0), 0),
+      dt_sau_chot: visibleRows.reduce((s, r) => s + (Number(r.dt_sau_chot) || 0), 0),
+      ton_hien_tai: visibleRows.reduce((s, r) => s + (Number(r.ton_hien_tai) || 0), 0),
+      sl_giam_ton: visibleRows.reduce((s, r) => s + (Number(r.sl_giam_ton) || 0), 0),
+    };
+  }, [visibleRows]);
+  const gtHeat = useMemo(() => heatStyle(visibleRows, 'gt_luc_chot', [245, 158, 11]), [visibleRows]);
+  const dtHeat = useMemo(() => heatStyle(visibleRows, 'dt_sau_chot', [34, 197, 94]), [visibleRows]);
 
   useEffect(() => {
     if (data?.snap && !filters.ngay_snapshot && onSnapChange) onSnapChange(data.snap);
   }, [data?.snap, filters.ngay_snapshot, onSnapChange]);
+
+  useEffect(() => {
+    setHoverKho(null);
+    setLockedKho(null);
+  }, [data?.snap, filters.kho]);
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) return <div className="loading">Đang tải…</div>;
@@ -191,8 +218,28 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
         <div className="dtx-kho-grid">
           {byKho.map((r) => {
             const rate = r.so_ma ? (Number(r.so_ma_da_day) || 0) / Number(r.so_ma) : 0;
+            const isSel = activeKho === r.kho;
+            const isLocked = lockedKho === r.kho;
             return (
-              <div key={r.kho} className="dtx-kho-card">
+              <button
+                key={r.kho}
+                type="button"
+                className={`dtx-kho-card is-interactive${isSel ? ' is-active' : ''}${isLocked ? ' is-locked' : ''}`}
+                onMouseEnter={() => {
+                  if (!lockedKho && (!filters.kho || filters.kho === 'All')) setHoverKho(r.kho);
+                }}
+                onFocus={() => {
+                  if (!lockedKho && (!filters.kho || filters.kho === 'All')) setHoverKho(r.kho);
+                }}
+                onClick={() => {
+                  if (filters.kho && filters.kho !== 'All') return;
+                  setLockedKho((cur) => {
+                    const next = cur === r.kho ? null : r.kho;
+                    if (!next) setHoverKho(null);
+                    return next;
+                  });
+                }}
+              >
                 <div className="dtx-kho-head">
                   <strong>{khoShort(r.kho)}</strong>
                   <span className="muted">{fmt.pct(rate)} đẩy</span>
@@ -203,40 +250,74 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
                     <span>mã</span>
                   </div>
                   <div>
+                    <b>{fmt.num(r.ton_luc_chot)}</b>
+                    <span>tồn chốt</span>
+                  </div>
+                  <div>
                     <b className="ok">{fmt.num(r.so_ma_da_day)}</b>
                     <span>đã đẩy</span>
                   </div>
                   <div>
-                    <b className="warn">{fmt.num(r.so_ma_chua_day)}</b>
-                    <span>chưa</span>
-                  </div>
-                  <div>
-                    <b>{fmt.money(r.gt_luc_chot)}</b>
-                    <span>GT chốt</span>
+                    <b>{fmt.num(r.ton_hien_tai)}</b>
+                    <span>tồn HT</span>
                   </div>
                   <div>
                     <b>{fmt.money(r.dt_sau_chot)}</b>
-                    <span>DT sau</span>
+                    <span>doanh thu</span>
                   </div>
                 </div>
                 <div className="dtx-kho-bar">
                   <i style={{ width: `${Math.round(rate * 100)}%` }} />
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
       ) : null}
 
       <div className="card table-card dtx-detail">
-        <div className="table-card-head">
-          <h2>Chi tiết cohort</h2>
-          <span className="muted dtx-table-count">{fmt.num(rows.length)} dòng</span>
+        <div className="table-card-head dtx-detail-head">
+          <div className="dtx-detail-title">
+            <h2>
+              Chi tiết cohort{activeKho ? ` · ${khoShort(activeKho)}` : ''}
+            </h2>
+            <span className="muted dtx-table-count">{fmt.num(visibleRows.length)} mã</span>
+            {activeKho && (!filters.kho || filters.kho === 'All') ? (
+              <button
+                type="button"
+                className="dtx-clear-kho"
+                onClick={() => {
+                  setLockedKho(null);
+                  setHoverKho(null);
+                }}
+              >
+                Tất cả kho ×
+              </button>
+            ) : null}
+          </div>
+          <div className="dtx-detail-stats">
+            <span>
+              Tồn kỳ chốt: <b>{fmt.num(selSummary.ton_luc_chot)}</b> ({fmt.money(selSummary.gt_luc_chot)})
+            </span>
+            <span>
+              Tồn HT: <b>{fmt.num(selSummary.ton_hien_tai)}</b>
+            </span>
+            <span>
+              Đang đẩy:{' '}
+              <b className="ok">
+                {fmt.num(selSummary.so_ma_da_day)}/{fmt.num(selSummary.so_ma)}
+              </b>{' '}
+              mã · giảm <b>{fmt.num(selSummary.sl_giam_ton)}</b> · <b>{fmt.num(selSummary.don_chot)}</b> đơn
+            </span>
+            <span>
+              Doanh thu: <b>{fmt.moneyFull(selSummary.dt_sau_chot)}</b>
+            </span>
+          </div>
         </div>
         <DataTable
           searchPlaceholder="Tìm SPU / tên…"
           wrapClassName="dtx-table"
-          rows={rows}
+          rows={visibleRows}
           columns={[
             {
               key: 'spu_key',
@@ -301,6 +382,15 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
               sortValue: (r) => r.sl_giam_ton,
               render: (r) => fmt.num(r.sl_giam_ton),
             },
+          ]}
+          footer={[
+            { colSpan: 4, content: `Tổng (${fmt.num(selSummary.so_ma)} mã · đẩy ${fmt.num(selSummary.so_ma_da_day)})` },
+            { className: 'num', content: fmt.num(selSummary.ton_luc_chot) },
+            { className: 'num', content: fmt.moneyFull(selSummary.gt_luc_chot) },
+            { className: 'num', content: fmt.num(selSummary.don_chot) },
+            { className: 'num', content: fmt.moneyFull(selSummary.dt_sau_chot) },
+            { className: 'num', content: fmt.num(selSummary.ton_hien_tai) },
+            { className: 'num', content: fmt.num(selSummary.sl_giam_ton) },
           ]}
         />
       </div>

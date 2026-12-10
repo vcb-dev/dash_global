@@ -1,9 +1,9 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
-import { bar, doughnut, line } from '../lib/charts';
+import { bar, barLineShare, doughnut, line } from '../lib/charts';
 import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
@@ -18,6 +18,23 @@ const PK_COLORS = {
   'Bán thường': '#3b82f6',
   'Hàng mới': '#38bdf8',
 };
+
+function sharePcts(values) {
+  const vals = values.map((v) => Number(v) || 0);
+  const tot = vals.reduce((a, b) => a + b, 0) || 1;
+  return vals.map((v) => Math.round((v / tot) * 1000) / 10);
+}
+
+function pkTableRows(spuMeta) {
+  return (spuMeta?.byPk || [])
+    .filter((r) => r.tinh_vao_tong !== false)
+    .filter((r) => {
+      if (r.phan_khuc !== '(trống)') return true;
+      return (Number(r.so_ma) || 0) > 0;
+    })
+    .slice()
+    .sort((a, b) => (Number(b.so_ma) || 0) - (Number(a.so_ma) || 0));
+}
 
 const Ico = {
   box: (
@@ -68,6 +85,51 @@ function Overview({ filters }) {
   const [pkDetail, setPkDetail] = useState(null);
   const [pkLoading, setPkLoading] = useState(false);
   const [pkError, setPkError] = useState('');
+
+  const pkIn = useMemo(() => pkTableRows(data?.spuMeta), [data]);
+  const pkGtTonRows = useMemo(
+    () => pkIn.filter((r) => (Number(r.gt_ton) || 0) > 0),
+    [pkIn]
+  );
+  const tonSl = useMemo(() => {
+    if (data?.kpi?.sl_ton != null && data.kpi.sl_ton >= 0) return Number(data.kpi.sl_ton);
+    return pkIn.reduce((s, r) => s + (Number(r.sl_ton) || 0), 0);
+  }, [pkIn, data?.kpi?.sl_ton]);
+  const gtTon = useMemo(() => {
+    if (data?.kpi?.gt_ton != null && data.kpi.gt_ton >= 0) return Number(data.kpi.gt_ton);
+    return pkIn.reduce((s, r) => s + (Number(r.gt_ton) || 0), 0);
+  }, [pkIn, data?.kpi?.gt_ton]);
+  const pkTot = useMemo(
+    () =>
+      pkIn.reduce(
+        (acc, r) => {
+          const trong = r.phan_khuc === '(trống)';
+          acc.so_ma += Number(r.so_ma) || 0;
+          if (!trong) {
+            acc.dt += Number(r.dt) || 0;
+            acc.sl_ban += Number(r.sl_ban) || 0;
+          }
+          acc.sl_ton += Number(r.sl_ton) || 0;
+          acc.sl_dat += Number(r.sl_dat) || 0;
+          acc.gt_ton += Number(r.gt_ton) || 0;
+          return acc;
+        },
+        { so_ma: 0, dt: 0, sl_ban: 0, sl_ton: 0, sl_dat: 0, gt_ton: 0 }
+      ),
+    [pkIn]
+  );
+  const pkFooter = useMemo(
+    () => [
+      { content: 'Tổng' },
+      { content: fmt.num(pkTot.so_ma), className: 'num' },
+      { content: fmt.money(pkTot.dt), className: 'num' },
+      { content: fmt.num(pkTot.sl_ban), className: 'num' },
+      { content: fmt.num(pkTot.sl_ton), className: 'num' },
+      { content: fmt.num(pkTot.sl_dat), className: 'num' },
+      { content: fmt.money(pkTot.gt_ton), className: 'num' },
+    ],
+    [pkTot]
+  );
 
   useEffect(() => {
     const q = lookup.trim();
@@ -147,9 +209,12 @@ function Overview({ filters }) {
           horizontal: true,
           color: '#252e80',
           thick: true,
-          maxBarThickness: 48,
+          maxBarThickness: 28,
           categoryPercentage: 0.88,
-          barPercentage: 0.92,
+          barPercentage: 0.9,
+          padTop: 4,
+          padBottom: 4,
+          padRight: 52,
           onClick: (label) => applyChartFilter({ kho: label }),
         }
       );
@@ -190,6 +255,53 @@ function Overview({ filters }) {
     [data, applyChartFilter]
   );
 
+  const drawPkLuongBanDt = useCallback(
+    (canvas) => {
+      const rows = (data?.pkLuongBan || [])
+        .filter((r) => r.phan_khuc !== 'Tồn xấu' && (Number(r.dt) || 0) > 0)
+        .slice()
+        .sort((a, b) => (Number(b.dt) || 0) - (Number(a.dt) || 0));
+      if (!rows.length) return;
+      const dts = rows.map((r) => r.dt);
+      barLineShare(
+        canvas,
+        rows.map((r) => r.phan_khuc),
+        dts,
+        sharePcts(dts),
+        {
+          lineMode: 'share',
+          colors: rows.map((r) => PK_COLORS[r.phan_khuc] || '#94a3b8'),
+        }
+      );
+    },
+    [data]
+  );
+
+  const drawCoCauGtTon = useCallback(
+    (canvas) => {
+      const rows = pkGtTonRows.slice().sort((a, b) => (Number(b.gt_ton) || 0) - (Number(a.gt_ton) || 0));
+      if (!rows.length) return;
+      doughnut(
+        canvas,
+        rows.map((r) => (r.phan_khuc === '(trống)' ? 'Trống' : r.phan_khuc)),
+        rows.map((r) => r.gt_ton),
+        rows.map((r) => PK_COLORS[r.phan_khuc] || '#94a3b8'),
+        {
+          labelOutside: true,
+          legendNamesOnly: true,
+          center: fmt.money(gtTon),
+          centerSub: '',
+          minLabelPct: 4,
+          onClick: (label) => {
+            const pk = label === 'Trống' ? '(trống)' : label;
+            setPkFocus((cur) => (cur === pk ? null : pk));
+          },
+        }
+      );
+    },
+    [pkGtTonRows, gtTon]
+  );
+
   const drawSpuPk = useCallback(
     (canvas) => {
       const rows = (data?.spuMeta?.byPk || []).filter((r) => r.tinh_vao_tong !== false);
@@ -205,9 +317,9 @@ function Overview({ filters }) {
           hideLegend: true,
           center: `${fmt.num(total)} SPU`,
           centerSub: '',
-          minLabelPct: 2,
-          labelSize: 10,
-          cutout: '48%',
+          minLabelPct: 4,
+          labelSize: 8,
+          cutout: '54%',
           onClick: (label) => setPkFocus((cur) => (cur === label ? null : label)),
         }
       );
@@ -222,13 +334,9 @@ function Overview({ filters }) {
   const m = data.spuMeta || {};
   const trend = data.trend || {};
   const compareHint = trend.label || 'vs kỳ trước';
-  const pkIn = (m.byPk || [])
-    .filter((r) => r.tinh_vao_tong !== false)
-    .slice()
-    .sort((a, b) => (Number(b.so_ma) || 0) - (Number(a.so_ma) || 0));
   return (
     <div className={`page-stack overview-page${loading ? ' is-loading' : ''}`}>
-      <div className="kpi-row kpi-row-8">
+      <div className="kpi-row kpi-row-9">
         <SparkKpi
           label="Tổng SPU"
           icon={Ico.box}
@@ -239,6 +347,8 @@ function Overview({ filters }) {
           spark={trend.so_spu?.spark || []}
           compareHint={compareHint}
         />
+        <Kpi label="Tổng tồn kho" icon={Ico.box} value={fmt.num(tonSl)} />
+        <Kpi label="Giá trị tồn" icon={Ico.money} value={fmt.money(gtTon)} />
         <SparkKpi
           label="Doanh thu"
           icon={Ico.money}
@@ -267,16 +377,6 @@ function Overview({ filters }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Giá trị TB/đơn"
-          tip={TIP_TB_DON}
-          icon={Ico.money}
-          value={fmt.money(k.tb_don)}
-          color="#5b4cdb"
-          pct={trend.tb_don?.pct}
-          spark={trend.tb_don?.spark || []}
-          compareHint={compareHint}
-        />
-        <SparkKpi
           label="DT mã trung gian"
           icon={Ico.warn}
           tone="warn"
@@ -289,10 +389,10 @@ function Overview({ filters }) {
         <Kpi label="SL quá hạn" value={fmt.num(k.sl_qua_han)} tone="danger" icon={Ico.warn} />
         <Kpi label="Hàng đang về" value={fmt.num(k.hang_dang_ve)} tone="ok" icon={Ico.truck} />
       </div>
-      <div className="grid-3">
+      <div className="grid-3 overview-top-charts">
         <div className="card">
-          <h2>Doanh thu theo kho</h2>
-          <ChartCanvas draw={drawKho} />
+          <h2>Giá trị hàng bán theo phân nhóm lượng bán</h2>
+          <ChartCanvas draw={drawPkLuongBanDt} />
         </div>
         <div className="card overview-ma-card">
           <h2>Tỷ trọng mã cũ và mã mới</h2>
@@ -303,10 +403,114 @@ function Overview({ filters }) {
           <ChartCanvas draw={drawDay} />
         </div>
       </div>
-      <div className="grid-2 overview-tables">
+      <div className="grid-2 overview-ton-spu-row">
+        <div className="card overview-cocau-card">
+          <h2>Cơ cấu giá trị tồn kho</h2>
+          <ChartCanvas draw={drawCoCauGtTon} className="overview-cocau-chart" />
+        </div>
+        <div className="card overview-spu-card">
+          <h2>Phân khúc SPU</h2>
+          <div className="overview-spu-split">
+            <div className="overview-spu-table">
+              <DataTable
+                wrapClassName="overview-spu-pk-table"
+                rows={pkIn}
+                footer={pkFooter}
+                onRowClick={(r) =>
+                  setPkFocus((cur) => (cur === r.phan_khuc ? null : r.phan_khuc))
+                }
+                rowClassName={(r) => (pkFocus === r.phan_khuc ? 'row-on' : '')}
+                columns={[
+                  {
+                    key: 'phan_khuc',
+                    label: 'Phân khúc',
+                    render: (r) =>
+                      r.phan_khuc === '(trống)' ? (
+                        <span title="Chưa gán phân khúc trên dim — bấm để xem mã cần gán, không phải nhóm doanh thu">
+                          Trống
+                        </span>
+                      ) : (
+                        r.phan_khuc
+                      ),
+                  },
+                  {
+                    key: 'so_ma',
+                    label: 'SPU',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.so_ma,
+                    render: (r) => fmt.num(r.so_ma),
+                  },
+                  {
+                    key: 'dt',
+                    label: 'DT kỳ',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.dt,
+                    render: (r) =>
+                      r.phan_khuc === '(trống)' ? (
+                        <span className="muted" title="Phân khúc trống không gắn DT kỳ">
+                          —
+                        </span>
+                      ) : (
+                        fmt.money(r.dt)
+                      ),
+                  },
+                  {
+                    key: 'sl_ban',
+                    label: 'Lượng bán',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.sl_ban,
+                    render: (r) =>
+                      r.phan_khuc === '(trống)' ? (
+                        <span className="muted">—</span>
+                      ) : (
+                        fmt.num(r.sl_ban)
+                      ),
+                  },
+                  {
+                    key: 'sl_ton',
+                    label: 'Lượng tồn',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.sl_ton,
+                    render: (r) => fmt.num(r.sl_ton),
+                  },
+                  {
+                    key: 'sl_dat',
+                    label: 'Đang đặt',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.sl_dat,
+                    render: (r) => fmt.num(r.sl_dat),
+                  },
+                  {
+                    key: 'gt_ton',
+                    label: 'GT tồn',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => r.gt_ton,
+                    render: (r) => fmt.money(r.gt_ton),
+                  },
+                ]}
+              />
+            </div>
+            <div className="overview-spu-donut">
+              <ChartCanvas draw={drawSpuPk} />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="grid-2 overview-kho-row overview-tables">
+        <div className="card">
+          <h2>Doanh thu theo kho</h2>
+          <ChartCanvas draw={drawKho} />
+        </div>
         <div className="card">
           <h2>Chi tiết theo kho</h2>
           <DataTable
+            wrapClassName="overview-kho-detail-table"
             rows={data.byKho}
             columns={[
               { key: 'kho', label: 'Kho' },
@@ -346,36 +550,6 @@ function Overview({ filters }) {
             ]}
           />
         </div>
-        <div className="card overview-spu-card">
-          <h2>Phân khúc SPU</h2>
-          <div className="overview-spu-split">
-            <div className="overview-spu-donut">
-              <ChartCanvas draw={drawSpuPk} />
-            </div>
-            <ul className="overview-spu-legend">
-              {pkIn.map((r) => {
-                const on = pkFocus === r.phan_khuc;
-                const color = PK_COLORS[r.phan_khuc] || '#94a3b8';
-                return (
-                  <li key={r.phan_khuc}>
-                    <button
-                      type="button"
-                      className={`overview-spu-leg${on ? ' on' : ''}`}
-                      onClick={() => setPkFocus((cur) => (cur === r.phan_khuc ? null : r.phan_khuc))}
-                    >
-                      <span className="overview-spu-left">
-                        <i className="overview-spu-dot" style={{ background: color }} aria-hidden />
-                        <span className="overview-spu-name">{r.phan_khuc}</span>
-                      </span>
-                      <span className="overview-spu-count num">{fmt.num(r.so_ma)}</span>
-                    </button>
-                  </li>
-                );
-              })}
-              {!pkIn.length ? <li className="muted">Không có dữ liệu</li> : null}
-            </ul>
-          </div>
-        </div>
       </div>
 
       {pkFocus ? (
@@ -392,47 +566,96 @@ function Overview({ filters }) {
             <DataTable
               searchPlaceholder="Tìm SPU…"
               rows={pkDetail.rows || []}
-              columns={[
-                {
-                  key: 'spu_key',
-                  label: 'SPU',
-                  search: true,
-                  sort: true,
-                  sortValue: (r) => r.spu_key,
-                },
-                { key: 'ten_san_pham', label: 'Tên SP' },
-                {
-                  key: 'sl_30_ngay',
-                  label: 'SL bán (30 ngày)',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.sl_30_ngay,
-                  render: (r) => fmt.num(r.sl_30_ngay),
-                },
-                {
-                  key: 'ngay_nhap_dau',
-                  label: 'Ngày nhập',
-                  sort: true,
-                  sortValue: (r) => r.ngay_nhap_dau || '',
-                  render: (r) => r.ngay_nhap_dau || '—',
-                },
-                {
-                  key: 'ngay_tao_ma',
-                  label: 'Ngày tạo',
-                  sort: true,
-                  sortValue: (r) => r.ngay_tao_ma || '',
-                  render: (r) => r.ngay_tao_ma || '—',
-                },
-                {
-                  key: 'ton',
-                  label: 'Tồn',
-                  className: 'num',
-                  sort: true,
-                  sortValue: (r) => r.ton,
-                  render: (r) => fmt.num(r.ton),
-                },
-                { key: 'ly_do', label: 'Tiêu chí xếp' },
-              ]}
+              columns={
+                pkFocus === '(trống)'
+                  ? [
+                      {
+                        key: 'spu_key',
+                        label: 'SPU',
+                        search: true,
+                        sort: true,
+                        sortValue: (r) => r.spu_key,
+                      },
+                      {
+                        key: 'ten_san_pham',
+                        label: 'Tên SP',
+                        search: true,
+                        sort: true,
+                        sortValue: (r) => r.ten_san_pham || '',
+                        render: (r) =>
+                          (r.ten_san_pham && String(r.ten_san_pham).trim()) || '(chưa có tên)',
+                      },
+                      {
+                        key: 'ton',
+                        label: 'Tồn',
+                        className: 'num',
+                        sort: true,
+                        sortValue: (r) => r.ton,
+                        render: (r) => fmt.num(r.ton),
+                      },
+                      {
+                        key: 'ngay_tao_ma',
+                        label: 'Ngày tạo',
+                        sort: true,
+                        sortValue: (r) => r.ngay_tao_ma || '',
+                        render: (r) => r.ngay_tao_ma || '—',
+                      },
+                      {
+                        key: 'ngay_nhap_dau',
+                        label: 'Ngày nhập',
+                        sort: true,
+                        sortValue: (r) => r.ngay_nhap_dau || '',
+                        render: (r) => r.ngay_nhap_dau || '—',
+                      },
+                      { key: 'ly_do', label: 'Ghi chú' },
+                    ]
+                  : [
+                      {
+                        key: 'spu_key',
+                        label: 'SPU',
+                        search: true,
+                        sort: true,
+                        sortValue: (r) => r.spu_key,
+                      },
+                      {
+                        key: 'ten_san_pham',
+                        label: 'Tên SP',
+                        render: (r) =>
+                          (r.ten_san_pham && String(r.ten_san_pham).trim()) || '(chưa có tên)',
+                      },
+                      {
+                        key: 'sl_30_ngay',
+                        label: 'SL bán (30 ngày)',
+                        className: 'num',
+                        sort: true,
+                        sortValue: (r) => r.sl_30_ngay,
+                        render: (r) => fmt.num(r.sl_30_ngay),
+                      },
+                      {
+                        key: 'ngay_nhap_dau',
+                        label: 'Ngày nhập',
+                        sort: true,
+                        sortValue: (r) => r.ngay_nhap_dau || '',
+                        render: (r) => r.ngay_nhap_dau || '—',
+                      },
+                      {
+                        key: 'ngay_tao_ma',
+                        label: 'Ngày tạo',
+                        sort: true,
+                        sortValue: (r) => r.ngay_tao_ma || '',
+                        render: (r) => r.ngay_tao_ma || '—',
+                      },
+                      {
+                        key: 'ton',
+                        label: 'Tồn',
+                        className: 'num',
+                        sort: true,
+                        sortValue: (r) => r.ton,
+                        render: (r) => fmt.num(r.ton),
+                      },
+                      { key: 'ly_do', label: 'Tiêu chí xếp' },
+                    ]
+              }
             />
           ) : null}
         </div>

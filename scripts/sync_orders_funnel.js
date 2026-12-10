@@ -29,16 +29,19 @@ const SCHEMA = ENV.DB_SCHEMA || 'global';
 const API_KEY = ENV.PANCAKE_API_KEY;
 const SHOP_ID = ENV.PANCAKE_SHOP_ID;
 const BASE = `https://pos.pages.fm/api/v1/shops/${SHOP_ID}`;
-/** Tên kho trên POS → tên chuẩn trong schema global (khớp fact_doanh_thu).
- *  Nhật chỉ lấy CÓ VAT — không kéo KHÔNG VAT. */
+/** Tên kho trên POS → tên chuẩn trong schema global (Thái + Nhật VAT + Nhật KHÔNG VAT). */
 const KHO_MAP = {
   'KHO THÁI LAN': 'KHO THÁI LAN',
   'KHO NHẬT BẢN CÓ VAT': 'KHO NHẬT BẢN',
+  'KHO NHẬT BẢN KHÔNG VAT': 'KHO NHẬT BẢN KHÔNG VAT',
 };
 const WANTED = new Set(Object.keys(KHO_MAP));
 
 const STATUS_XUAT = 2; // shipped
 const STATUS_TC = new Set([3]); // delivered (+ received_money nếu có trong history)
+const STATUS_HOAN = 5; // returned — POS «Thời gian cập nhật trạng thái: Đã hoàn»
+const STATUS_HUY = 6; // canceled — «Đã hủy»
+const STATUS_HOAN_1P = 15; // part_returned
 
 /**
  * Fallback tỷ giá POS→VND (tỷ giá cấu hình trên shop Pancake, không phải market).
@@ -80,6 +83,21 @@ function firstStatusAt(history, want) {
     const t = h.updated_at || null;
     if (!t) continue;
     if (!best || String(t) < String(best)) best = t;
+  }
+  return toVnDate(best);
+}
+
+/** Lần chuyển sang trạng thái gần nhất — khớp POS «Thời gian cập nhật trạng thái». */
+function lastStatusAt(history, want) {
+  const arr = Array.isArray(history) ? history : history ? [history] : [];
+  let best = null;
+  for (const h of arr) {
+    const st = Number(h.status);
+    const ok = typeof want === 'number' ? st === want : want.has(st);
+    if (!ok) continue;
+    const t = h.updated_at || null;
+    if (!t) continue;
+    if (!best || String(t) > String(best)) best = t;
   }
   return toVnDate(best);
 }
@@ -170,6 +188,9 @@ async function main() {
           firstStatusAt(o.status_history, STATUS_XUAT) ||
           (o.time_send_partner ? toVnDate(o.time_send_partner) : null);
         const ngayTc = firstStatusAt(o.status_history, STATUS_TC);
+        const ngayHoan = lastStatusAt(o.status_history, STATUS_HOAN);
+        const ngayHuy = lastStatusAt(o.status_history, STATUS_HUY);
+        const ngayHoan1p = lastStatusAt(o.status_history, STATUS_HOAN_1P);
         const currency = String(o.order_currency || 'VND').toUpperCase();
         orders.set(oid, {
           ngay,
@@ -197,6 +218,9 @@ async function main() {
           inserted_at: o.inserted_at || '',
           ngay_xuat: ngayXuat,
           ngay_thanh_cong: ngayTc,
+          ngay_hoan: ngayHoan,
+          ngay_huy: ngayHuy,
+          ngay_hoan_1p: ngayHoan1p,
         });
         let line = 0;
         for (const it of o.items || []) {
@@ -402,6 +426,9 @@ async function main() {
       )`);
     await client.query(`ALTER TABLE ${fq('fact_don_hang')} ADD COLUMN IF NOT EXISTS ngay_xuat date`);
     await client.query(`ALTER TABLE ${fq('fact_don_hang')} ADD COLUMN IF NOT EXISTS ngay_thanh_cong date`);
+    await client.query(`ALTER TABLE ${fq('fact_don_hang')} ADD COLUMN IF NOT EXISTS ngay_hoan date`);
+    await client.query(`ALTER TABLE ${fq('fact_don_hang')} ADD COLUMN IF NOT EXISTS ngay_huy date`);
+    await client.query(`ALTER TABLE ${fq('fact_don_hang')} ADD COLUMN IF NOT EXISTS ngay_hoan_1p date`);
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS ${fq('fact_don_hang_ct')} (
@@ -459,6 +486,9 @@ async function main() {
       'inserted_at',
       'ngay_xuat',
       'ngay_thanh_cong',
+      'ngay_hoan',
+      'ngay_huy',
+      'ngay_hoan_1p',
     ];
     await insertBatch(
       'fact_don_hang',
@@ -511,6 +541,18 @@ async function main() {
       CREATE OR REPLACE VIEW ${fq('fact_don_hang_ct_moi_nhat')} AS
       SELECT f.* FROM ${fq('fact_don_hang_ct')} f
       WHERE f.lan_tai = (SELECT max(l.lan_tai) FROM ${fq('lich_su_nap')} l WHERE l.bang = 'fact_don_hang_ct')`);
+
+    if (SCHEMA === 'global') {
+      const { execSync } = require('child_process');
+      execSync(`node "${path.join(__dirname, 'apply_global_order_dt_view.js')}"`, { stdio: 'inherit' });
+    }
+
+    const { pruneOldLanTai } = require('./lib/prune_global_facts');
+    const pruned = await pruneOldLanTai(client, SCHEMA);
+    console.log(
+      'Prune old lan_tai',
+      pruned.filter((p) => !p.skipped).map((p) => `${p.table}:-${p.deleted}`).join(', ')
+    );
 
     const check = await client.query(`
       SELECT

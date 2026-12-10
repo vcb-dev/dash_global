@@ -27,7 +27,7 @@ description: >-
 | Env BE | `be/.env` | `SUPABASE_DB_URL`, `DB_SCHEMA=global`, `FE_ORIGIN`, `AUTH_USERS` |
 | Login | FE + `/api/login` | `admin:Vienchibao@6688`, `member:Member2026` (đổi trong `AUTH_USERS`, format `user:pass\|user2:pass2`) |
 
-Chạy BE: `cd be && node server.js`. FE: `cd fe && npm run dev`.
+Chạy BE: `cd be && npm run build && npm start` (NestJS + Prisma; dev: `npm run start:dev`). FE: `cd fe && npm run dev`.
 
 **Migrate DB (Railway/CI):** workflow deploy BE chạy migrate; local có script migrate trong `be/`.
 
@@ -55,6 +55,11 @@ Giữ login + bảo vệ API sau deploy; không commit `.env`.
 4. **Chart filter:** `chartFilter` context — click cột/trục/doughnut legend → set filter chip trên topbar.
 
 Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các trang dash gốc.
+- **Tồn kho cuối kỳ:** khóa 1 viewport (`main` 100dvh overflow hidden); chỉ bảng top tồn xấu (và chi tiết ô) cuộn trong card + thead sticky — không scroll cả trang.
+- **Hiệu quả đẩy tồn xấu:** khóa 1 viewport — **Chi tiết cohort** cuộn trong bảng (thead sticky), không scroll cả trang.
+- **Hàng đang về:** KPI 4 ô + 3 card ETA; chart ~150px; khóa 1 viewport — **Chi tiết PO** cuộn trong bảng (thead sticky), không scroll cả trang.
+
+**Phân tích DT layout (gọn):** gap 6px; bridge `grid-3`; kênh = **một bảng** (DT kỳ / trước / Chênh lệch / Đơn) cạnh **KH theo đơn/DT** full list (không LIMIT; `sqlOrderHasHangBan` + DT sạch — bỏ đơn chỉ bộ đo ni / hộp / DV) trong khung `pt-fill` max-height = kênh (`min(280px,36vh)` + scroll, kể cả `.pt-match-row`); rồi **Chi tiết đơn hủy | hoàn** (`pt-huy-hoan` 50/50, trống OK); dưới cùng **Nhân viên ngôi sao**. KPI trên: DT / **Số đơn** / **Số sản phẩm** / **Đơn hủy** / **Đơn hoàn** / Retention — **bỏ** hàng KPI giảm giá / niêm yết / giá vàng (trùng DT hoặc chưa nạp). **NV ngôi sao:** Đơn = cùng rule KPI Số đơn (trừ `canceled`/`returned`), gán `nv_ban`; DT = `sqlOrderDtClean`. Hủy·hoàn so kỳ trước: mũi tên + N, vd. `↑ 3 so với cùng kỳ tháng trước (4)`. Click KPI hủy|hoàn → popover NV chăm sóc. **Số PO / Lead time…** → Hàng đang về.
 
 **Hành động:** layout mock — bar Kỳ chốt + realtime; 3 card tóm tắt (mã/tồn/GT + badge thiếu·sắp hết·còn, bấm `scrollIntoView` — **không** dùng `href="#…"` để tránh lệch hash trang); bảng **Ưu tiên** full width; dưới `grid-2` Theo dõi | Xả tồn (compact scroll). Note topbar: theo dõi danh mục ưu tiên tại chốt.
 
@@ -69,9 +74,9 @@ Trang đã sync (tham khảo): Overview, PhanTichDt, DayTonXau, HanhDong + các 
 ## FE — Layout Phễu doanh thu
 
 - Toggle **Theo ngày phát sinh** | **Theo nhóm đơn** (`do_theo`) nằm trái topbar cùng bộ lọc; không chữ giải thích mode. KPI **DT % · đơn %**.
-- **Phát sinh:** cùng dáng phễu hình thang như nhóm đơn; mỗi tầng tách màu (trong kỳ) / xám sọc (mang từ trước); callout leak/inflow bên phải (`funnel_split`). **Nhóm đơn:** phễu cohort đặc.
-- Cross-filter Phễu (chip, bấm lại = tắt): tuổi chờ, lead_bucket, cau_noi, pheo_buoc, day/kho/spu.
-- Layout gọn: topbar tên trái + filters phải; gap trang/cột 8px đều; không note/Áp dụng; KPI thấp + spark nhỏ; phễu stageH~46; chart ~150px.
+- **Phát sinh & nhóm đơn:** cùng layout dark — title **Phễu doanh thu** (không lặp subtitle mode; đã có toggle bộ lọc); palette `#1a4db3` / `#0095f6` / `#00a86b`.
+- Cross-filter Phễu (chip, bấm lại = tắt): tuổi chờ, lead_bucket, cau_noi, pheo_buoc, day/kho/spu. **Tuổi chờ + bảng SPU** cùng lọc DV/hộp (giữ TG).
+- Layout gọn 1 trang: gap 6px; chart mid **Tuổi chờ** flex lấp cao theo phễu (grid + baseline, bo góc trên cột); bảng cầu nối/kho max ~140px; lead chart hiện nhãn số đơn trên cột. **Cầu nối | Theo kho** `grid-2`; bấm cầu nối → SPU full width.
 
 File: `fe/src/pages/PheuDoanhThu.jsx`, `FunnelVisual.jsx`, `PheuBridgeWaterfall.jsx`, `fe/src/index.css`.
 
@@ -87,15 +92,29 @@ File: `fe/src/pages/PheuDoanhThu.jsx`, `FunnelVisual.jsx`, `PheuBridgeWaterfall.
 **Chuẩn hiện tại:**
 
 - Wrapper trang: `className="page-stack overview-page"` — gap 8px; chart hàng trên ~188px; bảng đang bỏ max ~320px; không note topbar; không “cái”.
-- KPI Overview: `SparkKpi` + `%/spark vs kỳ trước` (`trend` từ `/api/overview`); **Tổng SPU** hiện delta tuyệt đối (`+/− n SPU`); PO (quá hạn/đang về) giữ `Kpi` thường.
-- Hàng dưới `grid-3`: kho | SPU gọn (donut↔legend gap ~3cm, `max-content`) | highlight.
+- KPI **Số đơn** / **Số sản phẩm**: `fact_don_hang`+ct, chỉ loại `canceled`+`returned` (khớp POS). 1–26/11: Thái **531/1288**, Nhật **317/494**. Không trừ DV/hộp/bộ đo ni trên 2 KPI này. Cùng rule: Overview KPI + bảng kho, PT DT, bước đầu Phễu (đổi tên hết «Đơn chốt»). DT lọc DV/hộp/bộ đo ni nhưng **giữ XIVANGVANG** (`phan_khuc=Xi` + allowlist `SPU_GIU_DT` / `sqlGiuDtPred`, không xếp bán chạy/chậm). NV chăm sóc hủy·hoàn trên PT DT.
+- **Phễu «DT chốt» (phát sinh):** cùng Overview — `sum(order_revenue_vnd)` `fact_doanh_thu` + `notDichVuDt` (giữ XIVANG). Số đơn trên đỉnh phễu vẫn từ `fact_don_hang` trừ hủy/hoàn. Xuất/TC DT vẫn `sqlOrderDtClean` theo `ngay_xuat` / `ngay_thanh_cong`. Chart daily DT chốt = fact.
 - Donut: center clip + font scale; slice chỉ `%`; `cutout` ~64%.
 - **Phân khúc SPU:** donut (ẩn legend Chart) + list chấm màu/số mã; bấm mục/slice → danh sách SPU.
 - **Sidebar accordion:** bấm nhóm để xổ/thu từng nhóm (mở nhiều nhóm cùng lúc được); **đúp chuột** một nhóm = mở cả 3 / đúp lại = thu cả 3. Trang active tô xanh nhạt.
-- Bảng dưới chart: `grid-2` — **Chi tiết theo kho** | **Tổng SPU theo phân khúc** (+ donut tỷ trọng số mã từ `byPk` đã lọc `tinh_vao_tong`).
+- Bảng dưới chart: `grid-2` 50/50 — **Chi tiết theo kho** | **Phân khúc SPU** (donut); không ô highlight Doanh thu kỳ này.
 - **Tổng SPU UI:** bảng phân khúc chỉ hàng tính vào tổng. Mã không tính (DV/TG/thủ công…) chỉ ở **Danh sách đang bỏ** + Tra mã — không lặp dưới bảng phân khúc.
-- **TB/đơn** = DT tổng (kể cả mã TG, đã loại DV) / đơn chốt — khớp ô Doanh thu.
-- **fmt.money:** &lt; 1 tỷ → `M` (1 chữ số); ≥ 1 tỷ → `2.561 tỷ` (3 chữ số, thập phân dấu `.`). Phễu nhóm đơn cũng hiện %/spark so kỳ trước (cohort).
+- **Đơn/SP KPI Overview** = đơn unique + `sum(ct.so_luong)` trên đơn hàng, trừ hủy/hoàn. (Cũ: `don_chot` Product analytics — lệch SL vì hộp/DV.)
+- **DT** loại **Dịch vụ/Đặt hàng** + **bộ đo ni** (C500391).
+- **TC Overview / POS SKU:** `ngay` tạo trong kỳ + `trang_thai_ten='delivered'` (`sqlTcPred`) — JP ~221M / Thái ~332M kỳ 1–26/11.
+- **TC Phễu phát sinh / cầu nối:** `ngay_thanh_cong` ∈ kỳ (`sqlTcEventPred`). Identity: xuất_kỳ − chưa_TC + (xuất trước & TC kỳ) = TC. (1–26/11 All: 686−119+48=615 đơn). Không dùng `sqlTcPred` trên Phễu — sẽ về 0 “xuất trước TC” và lệch ô TC.
+- Xuất/TC DT loại tỷ lệ dòng **DV + Hộp/Phụ kiện**/bộ đo ni (TG giữ). Chốt Phễu = Product-level + cùng rule. **Tuổi chờ chưa xuất:** chỉ đơn có ≥1 dòng hàng bán (không đếm đơn chỉ hộp/DV); bảng SPU cùng rule.
+- **TB/đơn** = DT / lượt mã chốt (Product-level). Tooltip `TIP_TB_DON`.
+- **DT mã trung gian:** chỉ KPI Tổng quan; không khung cảnh báo trên trang Sản phẩm.
+- **Nav Kinh doanh:** **Sản phẩm & phân khúc** trước **Chi tiết doanh thu** (đổi tên từ Phân tích DT; route `phan-tich-dt` giữ).
+**Sản phẩm & phân khúc:** KPI 5 ô — DT kỳ · SPU có bán · **DT mã trung gian** · **DT XIVANGVANG** · Nhóm 80% DT (bỏ `% DT top 20%`). DT kỳ vẫn gồm Xi, loại TG. Donut phân khúc: `cutout` 64%, nhãn `%`, **không hiện Xi**/TG/DV; legend có số + %. Bấm nhóm → `/api/spu-by-pk`. Top DT / tồn xấu giữ.
+- **Tồn kho cuối kỳ:** KPI Spark (GT/SL/% GT xấu/SPU×kho xấu + spark/Δ kỳ trước). Matrix kho×PK có **Tổng GT**, bấm ô → `/api/ton-kho-chitiet` (SPU + đang về + tồn dự kiến). Bảng top tồn xấu (heat GT), bỏ KPI strip theo kho.
+- **Phễu phát sinh UI:** KPI 3 ô chỉ DT (+% kỳ trước); **không** sub số đơn (đã có trên phễu). `funnel_split` đếm **đơn** (tạo kỳ − chưa xuất = xuất từ chốt). Legend ngày `DD/MM`. Chart daily `tension:0`, `y.min:0`. Callout chưa TC không gắn nhãn trong/trước kỳ (nhãn đó ở tầng xuất).
+- **Phân khúc “(trống)”** = SPU có bán nhưng chưa có `dim_spu`. Bổ sung: `node scripts/seed_dim_spu_missing.js` (đã nạp B0084/N9309/D9097/N9311).
+- **Cửa sổ SL xếp `phan_khuc`:** `ngay_chot_ton − 29` → chốt (đủ ~30 ngày). **Không** cắt đầu tháng — cắt đầu tháng khi chốt đầu tháng mới sẽ đẩy gần như hết sang Tồn xấu.
+- **Kênh trống** (`kenh` null/blank trên đơn) = **Web** (khách tự vào mua) — PT DT / hủy-hoàn.
+- **Lệch web↔POS thường gặp:** (1) FX JPY/THB→VND; (2) web đã lọc DV còn POS footer chưa; (3) SL bán = `product_count`/`so_luong` — JP trước lọc DV = **374**, Thái = **685**; sau lọc DV web JP **367** / Thái **603** (DV Thái ~82).
+- **fmt:** nghìn dấu `.`, thập phân dấu `,` (`vi-VN`). `money`: &lt;1 tỷ → `M`; ≥1 tỷ → `2,561 tỷ`. Sidebar Điều hành: **Tổng quan** đầu nhóm (trang mặc định).
 - KPI Overview: icon + card bo góc, padding thấp trên Overview.
 - **Danh sách SPU** chỉ hiện khi bấm phân khúc (bấm lại = tắt); cột **Tiêu chí xếp**. API `/api/spu-by-pk`.
 
@@ -116,6 +135,8 @@ File chính: `fe/src/App.jsx`, `fe/src/pages/Overview.jsx`, `fe/src/components/K
 Restart BE (PowerShell): kill process port 3847 nếu cần, `node server.js` trong `be/`. Shell nền Cursor đôi khi báo exit `4294967295` dù BE vẫn sống — kiểm tra bằng `EADDRINUSE` hoặc gọi API.
 
 **Schema:** `DB_SCHEMA` / `global` — helper `fq('table')` trong `be/lib/db.js`.
+
+**Schema cleanup (1/12/2026):** đã DROP `dim_sku_attrs`, `ton_xau_chot`, view `fact_don_hang_bi` / `fact_don_hang_ct_bi` / `vw_doanh_thu_tong` (không còn code/PBI dùng). Prune mọi batch `lan_tai` cũ trên fact (chỉ giữ max theo `lich_su_nap`) + index `(lan_tai, ngay, kho)` / status / spu + `VACUUM FULL` → `fact_ton_kho` ~68MB→3.4MB, `fact_don_hang*` ~50MB→5MB. Chạy lại: `node scripts/cleanup_global_schema.js`. **Không** xóa `dim_muc_tieu` (Power BI / `export_sheet`).
 
 **Perf (load nhanh hơn):**
 - `/api/filters`: bỏ `array_agg(DISTINCT ngay)`; sinh `data_days` trên Node; query song song; cache BE 10 phút.
@@ -174,7 +195,7 @@ Agent **không nhớ suông** từ chat cũ. Mỗi lần bắt đầu việc:
 
 **Toàn bộ** script + map CSV/JSON phụ trợ nằm trong **`scripts/`**. Catalog: `scripts/README.md`.
 
-- Sync: `node scripts/sync_dt_ton.js …`, `node scripts/sync_orders_funnel.js …` (env `be/.env`).
+- Sync: `node scripts/sync_dt_ton.js …`, `node scripts/sync_orders_funnel.js …` (env `be/.env`). Lần kéo chuẩn gần nhất: **2026-10-01→2026-12-02** (DT+tồn) và **2026-09-01→2026-12-02** (đơn); `max(ngay)` moi_nhat = **02/12**.
 - Check/seed/ops: `node scripts/<file>.js`. Seed thử: `node run_draft.js <seed_….js>` → `global_draft`.
 - Map SPU: `scripts/spu_mapping.csv`, `scripts/spu_new_map.csv` (+ raw/json).
 - Root chỉ còn launcher: `run_draft.js`, `pancake_export.ps1` — **không** tạo `.js`/`.csv` lẻ ở root.

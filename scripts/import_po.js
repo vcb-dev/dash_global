@@ -6,7 +6,23 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const XLSX = require('xlsx');
 
-const excelPath = process.argv[2] || 'd:/GLOBAL/Danh_Sach_PO_85_PO_2026-11-18.xlsx';
+// Usage: node scripts/import_po.js <excel> [--team=all|global|vietnam]
+// Team đặt hàng có chữ "global" (không phân biệt hoa thường) → global; còn lại → vietnam.
+// Mặc định --team=all: nạp một file Excel vào cả hai schema.
+const args = process.argv.slice(2);
+const excelPath = args.find((a) => !a.startsWith('--')) ||
+  'd:/GLOBAL/Danh_Sach_PO_85_PO_2026-11-18.xlsx';
+const teamArg = (args.find((a) => a.startsWith('--team=')) || '--team=all')
+  .split('=')[1].toLowerCase();
+if (!['global', 'vietnam', 'all'].includes(teamArg)) {
+  console.error('--team phải là all, global hoặc vietnam');
+  process.exit(2);
+}
+
+function poTeamFromCell(v) {
+  const team = String(v || '').replace(/^—$/, '').trim();
+  return { team, isGlobal: /global/i.test(team) };
+}
 const OUT_DIR = path.join(__dirname, '..', 'output');
 
 function getSpuKey(spu, sku) {
@@ -60,19 +76,17 @@ const cols = [
   'so_luong_dat', 'so_luong_da_nhan', 'so_luong_con_thieu', 'thong_so_ky_thuat',
 ];
 
-const rows = [];
+const rowsGlobal = [];
+const rowsVietnam = [];
 const dimExtra = new Map(); // spu_key → { ten, goc }
-let boTeam = 0;
 for (const r of raw) {
-  // BI Global: chỉ lấy Team đặt hàng có chữ Global (vd. Viễn Chí Bảo Global)
-  const team = String(r['Team đặt hàng'] || '').replace(/^—$/, '').trim();
-  if (!/global/i.test(team)) { boTeam++; continue; }
+  const { team, isGlobal } = poTeamFromCell(r['Team đặt hàng']);
   const sku = String(r['Mã SKU'] || '').trim();
   const goc = String(r['Mã SP gốc'] || '').trim();
   const spuKey = getSpuKey(goc, sku);
   if (!spuKey || !sku) continue;
   const ten = String(r['Tên sản phẩm'] || '').trim();
-  rows.push({
+  const row = {
     ngay: ngaySnapshot,
     ma_po: String(r['Mã PO'] || '').trim(),
     loai_don: String(r['Loại đơn (NK/SX)'] || '').trim(),
@@ -95,7 +109,9 @@ for (const r of raw) {
     so_luong_da_nhan: num(r['Số lượng đã nhận']),
     so_luong_con_thieu: num(r['Số lượng còn thiếu']),
     thong_so_ky_thuat: String(r['Thông số kỹ thuật'] || '').trim(),
-  });
+  };
+  if (isGlobal) rowsGlobal.push(row);
+  else rowsVietnam.push(row);
   if (!dimExtra.has(spuKey)) dimExtra.set(spuKey, { ten, goc });
   else {
     const e = dimExtra.get(spuKey);
@@ -104,16 +120,38 @@ for (const r of raw) {
   }
 }
 
+const rowsForMode =
+  teamArg === 'global' ? rowsGlobal : teamArg === 'vietnam' ? rowsVietnam : rowsGlobal;
+const boTeam =
+  teamArg === 'global'
+    ? rowsVietnam.length
+    : teamArg === 'vietnam'
+      ? rowsGlobal.length
+      : 0;
+
+function writePoCsv(fileRows, outFile) {
+  const lines = [cols.join(',')];
+  for (const row of fileRows) lines.push(cols.map((c) => csvEscape(row[c])).join(','));
+  fs.writeFileSync(outFile, '\uFEFF' + lines.join('\n'), 'utf8');
+}
+
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const tag = ngaySnapshot.replace(/-/g, '');
 const outFile = path.join(OUT_DIR, `fact_po_${tag}.csv`);
-const lines = [cols.join(',')];
-for (const row of rows) lines.push(cols.map((c) => csvEscape(row[c])).join(','));
-fs.writeFileSync(outFile, '\uFEFF' + lines.join('\n'), 'utf8');
+writePoCsv(rowsForMode, outFile);
 
-const thieu = rows.reduce((s, r) => s + r.so_luong_con_thieu, 0);
-console.log(`fact_po: ${rows.length} dòng Global → ${outFile} (đã bỏ ${boTeam} dòng team khác)`);
-console.log(`  Snapshot ${ngaySnapshot} | SL còn thiếu (hàng đang về): ${thieu}`);
+const thieu = rowsForMode.reduce((s, r) => s + r.so_luong_con_thieu, 0);
+if (teamArg === 'all') {
+  const thieuG = rowsGlobal.reduce((s, r) => s + r.so_luong_con_thieu, 0);
+  const thieuV = rowsVietnam.reduce((s, r) => s + r.so_luong_con_thieu, 0);
+  console.log(
+    `fact_po: global ${rowsGlobal.length} | vietnam ${rowsVietnam.length} (Team đặt hàng: *global* → global, còn lại → VN)`
+  );
+  console.log(`  CSV global → ${outFile} | SL còn thiếu G=${thieuG} V=${thieuV}`);
+} else {
+  console.log(`fact_po: ${rowsForMode.length} dòng ${teamArg} → ${outFile} (bỏ qua ${boTeam} dòng team khác)`);
+  console.log(`  Snapshot ${ngaySnapshot} | SL còn thiếu (hàng đang về): ${thieu}`);
+}
 console.log(`  SPU unique: ${dimExtra.size}`);
 
 // Bổ sung SPU chưa có trong dim_spu.csv (giữ chung_loai theo chữ cái đầu)
@@ -160,5 +198,77 @@ if (fs.existsSync(dimFile)) {
 
 // Không kéo dim_date theo ETA PO (tháng 12…). Lịch chỉ theo kỳ doanh thu/tồn (9/2026 → hiện tại).
 
-const load = spawnSync(process.execPath, [path.join(__dirname, 'load_supabase.js'), OUT_DIR], { stdio: 'inherit' });
-process.exit(load.status || 0);
+async function loadVietnamPo(vnRows) {
+  if (!vnRows.length) {
+    console.log('[vietnam] fact_po: 0 dòng, bỏ qua nạp DB');
+    return;
+  }
+  const be = path.join(__dirname, '..', 'be');
+  const env = Object.fromEntries(
+    fs.readFileSync(path.join(be, '.env'), 'utf8').split(/\r?\n/)
+      .filter((l) => /^\s*[^#=]+=/.test(l))
+      .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
+  );
+  const URL = process.env.SUPABASE_DB_URL || env.SUPABASE_DB_URL ||
+    (env.SUPABASE_POOL_URL || '').replace(':6543/', ':5432/');
+  const { Client } = require(path.join(be, 'node_modules', 'pg'));
+  const c = new Client({ connectionString: URL, ssl: { rejectUnauthorized: false } });
+  await c.connect();
+  try {
+    await c.query(`CREATE TABLE IF NOT EXISTS vietnam.fact_po (
+      lan_tai timestamptz NOT NULL,
+      ngay date, ma_po text, loai_don text, trang_thai text,
+      ngay_tao date, ngay_dat date, han_giao date,
+      nha_cung_cap text, ma_ncc text, nguoi_tao text, nguoi_phu_trach text,
+      team_dat_hang text, ghi_chu_po text,
+      sku text, spu_key text, ten_san_pham text, ma_sp_goc text, phan_loai_bien_the text,
+      so_luong_dat numeric, so_luong_da_nhan numeric, so_luong_con_thieu numeric,
+      thong_so_ky_thuat text,
+      PRIMARY KEY (lan_tai, ngay, ma_po, sku)
+    )`);
+    const lanTai = new Date().toISOString();
+    await c.query('BEGIN');
+    await c.query("SET LOCAL statement_timeout = '120000'");
+    const colsIns = ['lan_tai', ...cols];
+    for (const row of vnRows) {
+      const vals = [lanTai, ...cols.map((k) => (row[k] === '' ? null : row[k]))];
+      const ph = vals.map((_, i) => `$${i + 1}`).join(',');
+      await c.query(`INSERT INTO vietnam.fact_po (${colsIns.join(',')}) VALUES (${ph})`, vals);
+    }
+    // View "mới nhất" = chỉ snapshot (lan_tai) vừa chèn
+    await c.query(`CREATE OR REPLACE VIEW vietnam.fact_po_moi_nhat AS
+      SELECT * FROM vietnam.fact_po WHERE lan_tai = (SELECT max(lan_tai) FROM vietnam.fact_po)`);
+    await c.query('COMMIT');
+    console.log(`[vietnam] fact_po: nạp ${vnRows.length} dòng @ lan_tai=${lanTai}`);
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    console.error('[vietnam] FAIL:', e.message);
+    throw e;
+  } finally {
+    await c.end();
+  }
+}
+
+function loadGlobalPo() {
+  const load = spawnSync(process.execPath, [path.join(__dirname, 'load_supabase.js'), OUT_DIR], {
+    stdio: 'inherit',
+  });
+  return load.status || 0;
+}
+
+(async () => {
+  try {
+    if (teamArg === 'global') {
+      process.exit(loadGlobalPo());
+    }
+    if (teamArg === 'vietnam') {
+      await loadVietnamPo(rowsVietnam);
+      return;
+    }
+    const code = loadGlobalPo();
+    if (code !== 0) process.exit(code);
+    await loadVietnamPo(rowsVietnam);
+  } catch {
+    process.exit(1);
+  }
+})();

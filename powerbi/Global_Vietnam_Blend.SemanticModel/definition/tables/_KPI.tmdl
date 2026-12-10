@@ -1,0 +1,35 @@
+table _KPI
+	lineageTag: k7777777-7777-4777-8777-777777777701
+
+	measure 'Tồn SL (cuối ngày chọn)' =
+			VAR d = MAX(dim_date[ngay])
+			RETURN
+			CALCULATE(SUM(fact_ton_global[inventory_qty]), dim_date[ngay] = d)
+			+ CALCULATE(SUM(fact_ton_vietnam[inventory_qty]), dim_date[ngay] = d)
+		formatString: #,0
+		lineageTag: k7777777-7777-4777-8777-777777777702
+
+	measure 'Giá trị tồn' =
+			VAR d = MAX(dim_date[ngay])
+			RETURN
+			CALCULATE(SUM(fact_ton_global[inventory_value]), dim_date[ngay] = d)
+			+ CALCULATE(SUM(fact_ton_vietnam[inventory_value]), dim_date[ngay] = d)
+		formatString: #,0
+		lineageTag: k7777777-7777-4777-8777-777777777703
+
+	measure 'Doanh thu' = SUM(fact_dt_global[order_revenue_vnd]) + SUM(fact_dt_vietnam[order_revenue_vnd])
+		formatString: #,0
+		lineageTag: k7777777-7777-4777-8777-777777777704
+
+	measure 'SL bán' = SUM(fact_dt_global[so_luong]) + SUM(fact_dt_vietnam[so_luong])
+		formatString: #,0
+		lineageTag: k7777777-7777-4777-8777-777777777705
+
+	measure 'Đơn chốt' = SUM(fact_dt_global[don_chot]) + SUM(fact_dt_vietnam[don_chot])
+		formatString: #,0
+		lineageTag: k7777777-7777-4777-8777-777777777706
+
+	partition _KPI = m
+		mode: import
+		source =
+				let Source = #table(type table [X = text], {{"_"}}) in Source

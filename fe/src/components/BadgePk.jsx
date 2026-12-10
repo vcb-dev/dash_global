@@ -6,5 +6,6 @@ const MAP = {
 };
 
 export default function BadgePk({ pk }) {
-  return <span className={`badge ${MAP[pk] || ''}`}>{pk || ''}</span>;
+  const label = pk === '(trống)' ? 'Trống' : pk || '';
+  return <span className={`badge ${MAP[pk] || ''}`}>{label}</span>;
 }

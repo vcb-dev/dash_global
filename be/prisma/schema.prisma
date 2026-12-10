@@ -1,0 +1,721 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("SUPABASE_POOL_URL")
+  directUrl = env("SUPABASE_DB_URL")
+  schemas   = ["global", "vietnam"]
+}
+
+model Migrations {
+  id        String   @id
+  appliedAt DateTime @default(now()) @map("applied_at") @db.Timestamptz(6)
+
+  @@map("_migrations")
+  @@schema("global")
+}
+
+model global_dim_date {
+  ngay             DateTime  @id @db.Date
+  nam              Int?
+  quy              String?
+  thang            Int?
+  ky_bao_cao       String?
+  ten_thang        String?
+  ngay_trong_thang Int?
+  so_ngay_thang    Int?
+  cuoi_thang       DateTime? @db.Date
+  la_cuoi_thang    Int?
+  thu              String?
+  thu_so           Int?
+  tuan_iso         Int?
+  ngay_chot_tuan   DateTime? @db.Date
+
+  @@map("dim_date")
+  @@schema("global")
+}
+
+model dim_kho {
+  kho         String  @id
+  kho_id      String?
+  ma_quoc_gia String?
+
+  @@schema("global")
+}
+
+model dim_ky_snapshot {
+  ngay_snapshot  DateTime @id @db.Date
+  thang          DateTime @db.Date
+  ky_trong_thang String
+  ky_label       String
+  tu_ngay_30     DateTime @db.Date
+  den_ngay_30    DateTime @db.Date
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("global")
+}
+
+model global_dim_muc_tieu {
+  thang       DateTime @id @db.Date
+  muc_tieu_dt Decimal? @db.Decimal
+  ghi_chu     String?
+
+  @@map("dim_muc_tieu")
+  @@schema("global")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_spu {
+  spu_key             String    @id
+  ten_san_pham        String?
+  chung_loai          String?
+  loai_ma             String?
+  ngay_tao_ma         DateTime? @db.Date
+  ma_cu_moi           String?
+  trong_danh_muc      String?
+  spu_goc             String?
+  chung_loai_pos      String?
+  phan_khuc           String?
+  sl_30_ngay          Decimal?  @db.Decimal
+  ngay_chot_phan_khuc DateTime? @db.Date
+  spunew              String?
+  active              Boolean?
+  don_30_ngay         Decimal?  @db.Decimal
+  don_huy_30_ngay     Decimal?  @db.Decimal
+  don_tra_30_ngay     Decimal?  @db.Decimal
+  loai_tru_doanh_thu  Boolean   @default(false)
+
+  @@schema("global")
+}
+
+model fact_doanh_thu {
+  lan_tai            DateTime @db.Timestamptz(6)
+  ngay               DateTime @db.Date
+  kho                String
+  sku                String
+  spu_key            String?
+  size               String?
+  don_chot           Int?
+  so_luong           Decimal? @db.Decimal
+  order_revenue_vnd  Decimal? @db.Decimal
+  revenue_truoc_hoan Decimal? @db.Decimal
+  doanh_thu_hoan     Decimal? @db.Decimal
+
+  @@id([lan_tai, ngay, kho, sku])
+  @@index([lan_tai, ngay, kho], map: "fact_doanh_thu_ngay_kho_idx")
+  @@index([lan_tai, spu_key, ngay], map: "fact_doanh_thu_spu_idx")
+  @@schema("global")
+}
+
+model fact_don_hang {
+  lan_tai         DateTime  @db.Timestamptz(6)
+  ngay            DateTime? @db.Date
+  order_id        String
+  system_id       String?
+  kho             String?
+  trang_thai      Int?
+  trang_thai_ten  String?
+  customer_id     String?
+  customer_code   String?
+  bill_phone      String?
+  bill_name       String?
+  kenh            String?
+  ads_source      String?
+  nv_ban          String?
+  nv_tao          String?
+  tong_tien       Decimal?  @db.Decimal
+  tong_giam       Decimal?  @db.Decimal
+  tong_sau_giam   Decimal?  @db.Decimal
+  so_luong        Decimal?  @db.Decimal
+  is_livestream   Int?
+  ly_do_tra       String?
+  inserted_at     String?
+  ngay_xuat       DateTime? @db.Date
+  ngay_thanh_cong DateTime? @db.Date
+
+  @@id([lan_tai, order_id])
+  @@index([lan_tai, ngay, kho], map: "fact_don_hang_ngay_kho_idx")
+  @@index([lan_tai, trang_thai_ten, ngay], map: "fact_don_hang_status_idx")
+  @@index([lan_tai, ngay_xuat], map: "fact_don_hang_xuat_idx")
+  @@schema("global")
+}
+
+model fact_don_hang_ct {
+  lan_tai             DateTime  @db.Timestamptz(6)
+  ngay                DateTime? @db.Date
+  order_id            String
+  line_no             Int
+  kho                 String?
+  sku                 String?
+  spu_key             String?
+  ten_san_pham        String?
+  size                String?
+  so_luong            Decimal?  @db.Decimal
+  gia_niem_yet        Decimal?  @db.Decimal
+  gia_niem_yet_goc    Decimal?  @db.Decimal
+  gia_von_tb          Decimal?  @db.Decimal
+  giam_moi_sp         Decimal?  @db.Decimal
+  giam_theo_phan_tram Int?
+  tong_giam_dong      Decimal?  @db.Decimal
+  so_luong_tra        Decimal?  @db.Decimal
+  is_bonus            Int?
+
+  @@id([lan_tai, order_id, line_no])
+  @@index([lan_tai, ngay, kho], map: "fact_don_hang_ct_ngay_kho_idx")
+  @@index([lan_tai, order_id], map: "fact_don_hang_ct_order_idx")
+  @@index([lan_tai, spu_key, ngay], map: "fact_don_hang_ct_spu_idx")
+  @@schema("global")
+}
+
+model fact_don_kho {
+  lan_tai            DateTime @db.Timestamptz(6)
+  ngay               DateTime @db.Date
+  kho                String
+  don_chot           Int?
+  so_luong           Decimal? @db.Decimal
+  order_revenue_vnd  Decimal? @db.Decimal
+  revenue_truoc_hoan Decimal? @db.Decimal
+  doanh_thu_hoan     Decimal? @db.Decimal
+
+  @@id([lan_tai, ngay, kho])
+  @@schema("global")
+}
+
+model global_fact_po {
+  lan_tai            DateTime  @db.Timestamptz(6)
+  ngay               DateTime  @db.Date
+  ma_po              String
+  loai_don           String?
+  trang_thai         String?
+  ngay_tao           DateTime? @db.Date
+  ngay_dat           DateTime? @db.Date
+  han_giao           DateTime? @db.Date
+  nha_cung_cap       String?
+  ma_ncc             String?
+  nguoi_tao          String?
+  nguoi_phu_trach    String?
+  team_dat_hang      String?
+  ghi_chu_po         String?
+  sku                String
+  spu_key            String?
+  ten_san_pham       String?
+  ma_sp_goc          String?
+  phan_loai_bien_the String?
+  so_luong_dat       Decimal?  @db.Decimal
+  so_luong_da_nhan   Decimal?  @db.Decimal
+  so_luong_con_thieu Decimal?  @db.Decimal
+  thong_so_ky_thuat  String?
+
+  @@id([lan_tai, ngay, ma_po, sku])
+  @@map("fact_po")
+  @@schema("global")
+}
+
+model fact_ton_kho {
+  lan_tai         DateTime @db.Timestamptz(6)
+  ngay            DateTime @db.Date
+  kho             String
+  sku             String
+  spu_key         String?
+  size            String?
+  begin_qty       Decimal? @db.Decimal
+  import_qty      Decimal? @db.Decimal
+  sell_export_qty Decimal? @db.Decimal
+  inventory_qty   Decimal? @db.Decimal
+  inventory_value Decimal? @db.Decimal
+
+  @@id([lan_tai, ngay, kho, sku])
+  @@index([lan_tai, ngay, kho], map: "fact_ton_kho_ngay_kho_idx")
+  @@index([lan_tai, spu_key, ngay], map: "fact_ton_kho_spu_idx")
+  @@schema("global")
+}
+
+model global_lich_su_nap {
+  lan_tai  DateTime @db.Timestamptz(6)
+  bang     String
+  tu_ngay  DateTime @db.Date
+  den_ngay DateTime @db.Date
+  file     String
+  so_dong  Int?
+
+  @@id([lan_tai, bang, file])
+  @@map("lich_su_nap")
+  @@schema("global")
+}
+
+model global_snapshot_ton_xau {
+  ngay_snapshot   DateTime  @db.Date
+  spu_key         String
+  ten_san_pham    String?
+  ton_qty         Decimal?  @db.Decimal
+  ton_value       Decimal?  @db.Decimal
+  sl_30_tai_chot  Decimal?  @db.Decimal
+  ngay_nhap_dau   DateTime? @db.Date
+  ky_trong_thang  String?
+  don_30_tai_chot Decimal?  @db.Decimal
+  thang           DateTime? @db.Date
+  kho             String
+
+  @@id([ngay_snapshot, spu_key, kho])
+  @@map("snapshot_ton_xau")
+  @@schema("global")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model global_spu_loai_tru_doanh_thu {
+  spu_key    String   @id
+  ly_do      String   @default("Dịch vụ/Đặt hàng")
+  ghi_chu    String?
+  active     Boolean  @default(true)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("spu_loai_tru_doanh_thu")
+  @@schema("global")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_channel {
+  channel_key   String  @id
+  channel_name  String
+  channel_group String?
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_customer {
+  customer_key      BigInt    @id
+  phone             String?
+  email             String?
+  full_name         String?
+  accepts_marketing Boolean?
+  orders_count      Int?
+  total_spent       Decimal?  @db.Decimal(18, 2)
+  tags              String?
+  created_at        DateTime? @db.Timestamptz(6)
+  updated_at        DateTime? @db.Timestamptz(6)
+  synced_at         DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model vietnam_dim_date {
+  date_key       DateTime @id @db.Date
+  nam            Int
+  quy            Int
+  thang          Int
+  tuan_iso       Int
+  ngay           Int
+  thu_trong_tuan Int
+  ten_thu        String
+  ten_thang      String
+  la_cuoi_tuan   Boolean
+  ky_trong_thang String
+
+  @@map("dim_date")
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_location {
+  location_key BigInt   @id
+  name         String?
+  address1     String?
+  address2     String?
+  city         String?
+  province     String?
+  country      String?
+  phone        String?
+  active       Boolean?
+  synced_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+model vietnam_dim_muc_tieu {
+  ngay    DateTime @db.Date
+  loai    String
+  gia_tri Decimal? @db.Decimal
+  ghi_chu String?
+
+  @@id([ngay, loai])
+  @@map("dim_muc_tieu")
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_product {
+  product_key  BigInt        @id
+  spu          String?
+  name         String?
+  product_type String?
+  vendor       String?
+  tags         String?
+  status       String?
+  published_at DateTime?     @db.Timestamptz(6)
+  created_at   DateTime?     @db.Timestamptz(6)
+  updated_at   DateTime?     @db.Timestamptz(6)
+  chat_lieu    String?
+  tuoi_vang    String?
+  trong_luong  Decimal?      @db.Decimal(18, 4)
+  bo_suu_tap   String?
+  synced_at    DateTime      @default(now()) @db.Timestamptz(6)
+  dim_variant  dim_variant[]
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_promotion {
+  promotion_key BigInt    @id
+  title         String?
+  value_type    String?
+  value         Decimal?  @db.Decimal(18, 4)
+  starts_on     DateTime? @db.Timestamptz(6)
+  ends_on       DateTime? @db.Timestamptz(6)
+  usage_limit   Int?
+  synced_at     DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_staff {
+  staff_key BigInt   @id
+  name      String?
+  email     String?
+  phone     String?
+  active    Boolean?
+  synced_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_supplier {
+  supplier_key BigInt   @id
+  name         String?
+  phone        String?
+  email        String?
+  status       String?
+  synced_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model dim_variant {
+  variant_key       BigInt       @id
+  product_key       BigInt?
+  sku               String?
+  spu               String?
+  barcode           String?
+  title             String?
+  option1           String?
+  option2           String?
+  option3           String?
+  price             Decimal?     @db.Decimal(18, 2)
+  compare_at_price  Decimal?     @db.Decimal(18, 2)
+  cost_price        Decimal?     @db.Decimal(18, 2)
+  weight            Decimal?     @db.Decimal(18, 4)
+  weight_unit       String?
+  inventory_item_id BigInt?
+  created_at        DateTime?    @db.Timestamptz(6)
+  updated_at        DateTime?    @db.Timestamptz(6)
+  synced_at         DateTime     @default(now()) @db.Timestamptz(6)
+  dim_product       dim_product? @relation(fields: [product_key], references: [product_key], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([sku], map: "idx_dim_variant_sku")
+  @@schema("vietnam")
+}
+
+model etl_run {
+  run_id        BigInt    @id @default(autoincrement())
+  started_at    DateTime  @default(now()) @db.Timestamptz(6)
+  finished_at   DateTime? @db.Timestamptz(6)
+  status        String    @default("running")
+  resource      String?
+  rows_upserted Int?      @default(0)
+  message       String?
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_gold_price {
+  date_key      DateTime @id @db.Date
+  gia_vang_sjc  Decimal? @db.Decimal(18, 2)
+  gia_vang_9999 Decimal? @db.Decimal(18, 2)
+  gia_bac       Decimal? @db.Decimal(18, 2)
+  nguon         String?
+  synced_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_inventory {
+  inventory_key     String   @id
+  snapshot_date     DateTime @db.Date
+  location_key      BigInt?
+  inventory_item_id BigInt?
+  variant_key       BigInt?
+  sku               String?
+  spu               String?
+  on_hand           Decimal? @db.Decimal(18, 3)
+  available         Decimal? @db.Decimal(18, 3)
+  committed         Decimal? @db.Decimal(18, 3)
+  incoming          Decimal? @db.Decimal(18, 3)
+  cost_price        Decimal? @db.Decimal(18, 2)
+  inventory_value   Decimal? @db.Decimal(18, 2)
+  synced_at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([snapshot_date], map: "idx_fi_date")
+  @@index([sku], map: "idx_fi_sku")
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_order {
+  order_key          BigInt    @id
+  order_name         String?
+  date_key           DateTime? @db.Date
+  ordered_at         DateTime? @db.Timestamptz(6)
+  customer_key       BigInt?
+  location_key       BigInt?
+  channel_key        String?
+  staff_key          BigInt?
+  financial_status   String?
+  fulfillment_status String?
+  cancelled_at       DateTime? @db.Timestamptz(6)
+  currency           String?
+  subtotal_price     Decimal?  @db.Decimal(18, 2)
+  total_discounts    Decimal?  @db.Decimal(18, 2)
+  total_tax          Decimal?  @db.Decimal(18, 2)
+  total_price        Decimal?  @db.Decimal(18, 2)
+  total_weight       Decimal?  @db.Decimal(18, 4)
+  note               String?
+  tags               String?
+  synced_at          DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([channel_key], map: "idx_fact_order_channel")
+  @@index([customer_key], map: "idx_fact_order_customer")
+  @@index([date_key], map: "idx_fact_order_date")
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_order_line {
+  order_line_key    String    @id
+  order_key         BigInt
+  line_id           BigInt?
+  date_key          DateTime? @db.Date
+  ordered_at        DateTime? @db.Timestamptz(6)
+  customer_key      BigInt?
+  product_key       BigInt?
+  variant_key       BigInt?
+  location_key      BigInt?
+  channel_key       String?
+  staff_key         BigInt?
+  sku               String?
+  spu               String?
+  title             String?
+  quantity          Decimal?  @db.Decimal(18, 3)
+  price             Decimal?  @db.Decimal(18, 2)
+  total_discount    Decimal?  @db.Decimal(18, 2)
+  line_amount       Decimal?  @db.Decimal(18, 2)
+  net_amount        Decimal?  @db.Decimal(18, 2)
+  cost_price        Decimal?  @db.Decimal(18, 2)
+  cogs              Decimal?  @db.Decimal(18, 2)
+  fulfillable_qty   Decimal?  @db.Decimal(18, 3)
+  requires_shipping Boolean?
+  gift_card         Boolean?
+  synced_at         DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([channel_key], map: "idx_fol_channel")
+  @@index([customer_key], map: "idx_fol_customer")
+  @@index([date_key], map: "idx_fol_date")
+  @@index([sku], map: "idx_fol_sku")
+  @@index([spu], map: "idx_fol_spu")
+  @@schema("vietnam")
+}
+
+model vietnam_fact_po {
+  lan_tai            DateTime  @db.Timestamptz(6)
+  ngay               DateTime  @db.Date
+  ma_po              String
+  loai_don           String?
+  trang_thai         String?
+  ngay_tao           DateTime? @db.Date
+  ngay_dat           DateTime? @db.Date
+  han_giao           DateTime? @db.Date
+  nha_cung_cap       String?
+  ma_ncc             String?
+  nguoi_tao          String?
+  nguoi_phu_trach    String?
+  team_dat_hang      String?
+  ghi_chu_po         String?
+  sku                String
+  spu_key            String?
+  ten_san_pham       String?
+  ma_sp_goc          String?
+  phan_loai_bien_the String?
+  so_luong_dat       Decimal?  @db.Decimal
+  so_luong_da_nhan   Decimal?  @db.Decimal
+  so_luong_con_thieu Decimal?  @db.Decimal
+  thong_so_ky_thuat  String?
+
+  @@id([lan_tai, ngay, ma_po, sku])
+  @@map("fact_po")
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_po_line {
+  po_line_key        String    @id
+  po_key             String
+  variant_key        BigInt?
+  sku                String?
+  spu                String?
+  quantity_ordered   Decimal?  @db.Decimal(18, 3)
+  quantity_received  Decimal?  @db.Decimal(18, 3)
+  quantity_remaining Decimal?  @db.Decimal(18, 3)
+  cost_price         Decimal?  @db.Decimal(18, 2)
+  synced_at          DateTime  @default(now()) @db.Timestamptz(6)
+  product_name       String?
+  ma_sp_goc          String?
+  received_on        DateTime? @db.Date
+  team_dat_hang      String?
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_purchase_order {
+  po_key          String    @id
+  po_number       String?
+  supplier_key    BigInt?
+  location_key    BigInt?
+  status          String?
+  created_at      DateTime? @db.Timestamptz(6)
+  expected_on     DateTime? @db.Date
+  received_on     DateTime? @db.Date
+  lead_time_days  Int?
+  synced_at       DateTime  @default(now()) @db.Timestamptz(6)
+  supplier_name   String?
+  supplier_code   String?
+  team_dat_hang   String?
+  loai_don        String?
+  nguoi_tao       String?
+  nguoi_phu_trach String?
+  ordered_on      DateTime? @db.Date
+  note            String?
+  source_file     String?
+
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_refund {
+  refund_key  BigInt    @id
+  order_key   BigInt?
+  date_key    DateTime? @db.Date
+  refunded_at DateTime? @db.Timestamptz(6)
+  note        String?
+  restock     Boolean?
+  synced_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+model fact_stock_move {
+  loai         String
+  doc_id       BigInt
+  line_id      BigInt
+  ma_phieu     String?
+  ngay         DateTime @db.Date
+  location_key BigInt
+  variant_key  BigInt?
+  sku          String?
+  qty          Decimal  @db.Decimal
+  status       String?
+  synced_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([loai, doc_id, line_id])
+  @@index([ngay], map: "idx_vn_fsm_ngay")
+  @@schema("vietnam")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model fact_transaction {
+  transaction_key BigInt    @id
+  order_key       BigInt?
+  date_key        DateTime? @db.Date
+  processed_at    DateTime? @db.Timestamptz(6)
+  kind            String?
+  status          String?
+  gateway         String?
+  amount          Decimal?  @db.Decimal(18, 2)
+  currency        String?
+  synced_at       DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@schema("vietnam")
+}
+
+model kho_loai_tru {
+  kho   String  @id
+  ly_do String?
+
+  @@schema("vietnam")
+}
+
+model vietnam_lich_su_nap {
+  id         BigInt    @id @default(autoincrement())
+  nguon      String?
+  loai       String?
+  so_ban_ghi Int?
+  tu_ngay    DateTime? @db.Date
+  den_ngay   DateTime? @db.Date
+  ket_qua    String?
+  thoi_gian  DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@map("lich_su_nap")
+  @@schema("vietnam")
+}
+
+model vietnam_snapshot_ton_xau {
+  ngay_snapshot   DateTime  @db.Date
+  spu_key         String
+  kho             String    @default("")
+  ten_san_pham    String?
+  chung_loai      String?
+  phan_khuc       String?
+  sl_ban          Decimal?  @db.Decimal
+  sl_ton          Decimal?  @db.Decimal
+  gia_tri_ton     Decimal?  @db.Decimal
+  ten_ky          String?
+  ton_qty         Decimal?  @db.Decimal
+  ton_value       Decimal?  @db.Decimal
+  sl_30_tai_chot  Decimal?  @db.Decimal
+  don_30_tai_chot Decimal?  @db.Decimal
+  ngay_nhap_dau   DateTime? @db.Date
+  ky_trong_thang  String?
+  thang           DateTime? @db.Date
+
+  @@id([ngay_snapshot, spu_key, kho])
+  @@map("snapshot_ton_xau")
+  @@schema("vietnam")
+}
+
+model vietnam_spu_loai_tru_doanh_thu {
+  spu_key String    @id
+  ly_do   String?
+  tao_luc DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@map("spu_loai_tru_doanh_thu")
+  @@schema("vietnam")
+}

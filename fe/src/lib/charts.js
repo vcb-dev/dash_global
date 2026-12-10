@@ -238,6 +238,10 @@ export function bar(canvas, labels, values, opts = {}) {
 export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
   destroyChart(canvas);
   if (!canvas) return;
+  const isNum = opts.format === 'num';
+  const valShort = (v) => (isNum ? fmt.num(v) : moneyShort(v));
+  const valTip = (v) => (isNum ? fmt.num(v) : moneyTip(v));
+  const barLabel = opts.barLabel || (isNum ? 'Số lượng' : 'Doanh thu');
   const amounts = (values || []).map((v) => Number(v) || 0);
   const total = amounts.reduce((a, b) => a + b, 0) || 1;
   const shares = (sharePcts || []).map((v, i) => {
@@ -249,40 +253,43 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
     run += v;
     return Math.round((run / total) * 1000) / 10;
   });
-  canvas._chart = new Chart(canvas, {
-    data: {
-      labels,
-      datasets: [
-        {
-          type: 'bar',
-          label: 'Doanh thu',
-          data: values,
-          backgroundColor: COLORS.teal,
-          borderRadius: 10,
-          maxBarThickness: 56,
-          categoryPercentage: 0.7,
-          barPercentage: 0.88,
-          yAxisID: 'y',
-          order: 2,
-          datalabels: {
-            anchor: 'end',
-            align: 'top',
-            offset: 4,
-            color: '#1b3a4b',
-            font: { weight: '700', size: 10 },
-            textAlign: 'center',
-            formatter: (v, ctx) => {
-              const pct = shares[ctx.dataIndex];
-              const money = moneyShort(v);
-              if (pct == null) return money;
-              return `${money}\n${Number(pct).toFixed(1)}%`;
-            },
-          },
-        },
+  const linePcts = opts.lineMode === 'share' ? shares : cumPcts;
+  const lineLegend = opts.lineMode === 'share' ? '% tỷ trọng' : '% lũy kế';
+  const noLine = opts.noLine === true;
+  const barDs = {
+    type: 'bar',
+    label: barLabel,
+    data: values,
+    backgroundColor: opts.colors || opts.color || COLORS.teal,
+    borderRadius: 10,
+    maxBarThickness: 56,
+    categoryPercentage: 0.7,
+    barPercentage: 0.88,
+    yAxisID: 'y',
+    order: 2,
+    datalabels: {
+      anchor: 'end',
+      align: 'top',
+      offset: 4,
+      color: '#1b3a4b',
+      font: { weight: '700', size: 10 },
+      textAlign: 'center',
+      formatter: (v, ctx) => {
+        const pct = shares[ctx.dataIndex];
+        const money = moneyShort(v);
+        if (pct == null) return money;
+        return `${money}\n${Number(pct).toFixed(1)}%`;
+      },
+    },
+  };
+  const datasets = noLine
+    ? [barDs]
+    : [
+        barDs,
         {
           type: 'line',
-          label: '% lũy kế',
-          data: cumPcts,
+          label: lineLegend,
+          data: linePcts,
           borderColor: COLORS.growth,
           backgroundColor: COLORS.growth,
           borderWidth: 2,
@@ -297,7 +304,42 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
           spanGaps: false,
           datalabels: { display: false },
         },
-      ],
+      ];
+  const scales = {
+    x: {
+      grid: { display: false },
+      ticks: { color: '#5b6b7a', font: { size: 11, weight: '600' }, maxRotation: 0 },
+      border: { display: false },
+    },
+    y: {
+      type: 'linear',
+      position: 'left',
+      beginAtZero: true,
+      grace: '8%',
+      grid: { color: '#edf1f5' },
+      ticks: { color: '#5b6b7a', font: { size: 10 }, callback: (v) => moneyShort(v) },
+      border: { display: false },
+    },
+  };
+  if (!noLine) {
+    scales.yPct = {
+      type: 'linear',
+      position: 'right',
+      min: 0,
+      max: 100,
+      grid: { drawOnChartArea: false },
+      ticks: {
+        color: COLORS.growth,
+        font: { size: 10 },
+        callback: (v) => `${Number(v).toFixed(0)}%`,
+      },
+      border: { display: false },
+    };
+  }
+  canvas._chart = new Chart(canvas, {
+    data: {
+      labels,
+      datasets,
     },
     options: bindChartClick(
       {
@@ -315,46 +357,18 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
             callbacks: {
               label: (c) => {
                 if (c.dataset.yAxisID === 'yPct') {
-                  if (c.raw == null) return '% lũy kế: —';
-                  return `% lũy kế: ${Number(c.raw).toFixed(1)}%`;
+                  if (c.raw == null) return `${lineLegend}: —`;
+                  return `${lineLegend}: ${Number(c.raw).toFixed(1)}%`;
                 }
                 const share = shares[c.dataIndex];
-                const tip = `Doanh thu: ${moneyTip(c.raw)}`;
+                const tip = `${barLabel}: ${moneyTip(c.raw)}`;
                 return share == null ? tip : `${tip} (${Number(share).toFixed(1)}%)`;
               },
             },
           },
           datalabels: {},
         },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: { color: '#5b6b7a', font: { size: 11, weight: '600' }, maxRotation: 0 },
-            border: { display: false },
-          },
-          y: {
-            type: 'linear',
-            position: 'left',
-            beginAtZero: true,
-            grace: '8%',
-            grid: { color: '#edf1f5' },
-            ticks: { color: '#5b6b7a', font: { size: 10 }, callback: (v) => moneyShort(v) },
-            border: { display: false },
-          },
-          yPct: {
-            type: 'linear',
-            position: 'right',
-            min: 0,
-            max: 100,
-            grid: { drawOnChartArea: false },
-            ticks: {
-              color: COLORS.growth,
-              font: { size: 10 },
-              callback: (v) => `${Number(v).toFixed(0)}%`,
-            },
-            border: { display: false },
-          },
-        },
+        scales,
       },
       labels,
       opts
@@ -369,7 +383,9 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
   const sumSafe = sum || 1;
   const centerMain = opts.center || (opts.format === 'num' ? fmt.num(sum) : moneyShort(sum));
   const centerSub = opts.centerSub == null ? 'Tổng' : opts.centerSub;
-  const clean = opts.clean !== false;
+  const outside = opts.labelOutside === true;
+  const clean = opts.clean !== false && !outside;
+  const minPct = opts.minLabelPct != null ? opts.minLabelPct : outside ? 4 : 3;
   canvas._chart = new Chart(canvas, {
     type: 'doughnut',
     data: {
@@ -388,8 +404,12 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
         animation: false,
         responsive: true,
         maintainAspectRatio: false,
-        cutout: opts.cutout || '52%',
-        layout: { padding: { top: 2, right: opts.hideLegend ? 2 : 4, bottom: 2, left: 2 } },
+        cutout: opts.cutout || (outside ? '62%' : '52%'),
+        layout: {
+          padding: outside
+            ? { top: 18, right: opts.hideLegend ? 10 : 6, bottom: 18, left: 10 }
+            : { top: 2, right: opts.hideLegend ? 2 : 4, bottom: 2, left: 2 },
+        },
         plugins: basePlugins({
           legend: {
             display: !opts.hideLegend,
@@ -404,8 +424,9 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
               boxHeight: 8,
               usePointStyle: true,
               pointStyle: 'circle',
-              padding: 8,
-              font: { size: 10 },
+              padding: 10,
+              color: '#64748b',
+              font: { size: 11 },
               generateLabels: (chart) => {
                 const ds = chart.data.datasets[0];
                 return chart.data.labels.map((label, i) => {
@@ -425,31 +446,49 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
               },
             },
           },
-          datalabels: clean
+          datalabels: outside
             ? {
-                color: '#fff',
-                font: { weight: '700', size: opts.labelSize || 11 },
-                formatter: (v) => {
-                  const pct = (v / sumSafe) * 100;
-                  const min = opts.minLabelPct != null ? opts.minLabelPct : 3;
-                  if (pct < min) return '';
-                  return `${pct.toFixed(0)}%`;
+                display: (ctx) => {
+                  const v = Number(ctx.dataset.data[ctx.dataIndex]) || 0;
+                  return (v / sumSafe) * 100 >= minPct;
                 },
-                textAlign: 'center',
-                clamp: true,
-                display: 'auto',
-              }
-            : {
-                color: '#fff',
-                font: { weight: '700', size: 10 },
+                color: '#64748b',
+                font: { weight: '600', size: 10, family: "'Be Vietnam Pro', sans-serif" },
+                anchor: 'end',
+                align: 'end',
+                offset: 6,
+                clamp: false,
+                clip: false,
                 formatter: (v) => {
                   const pct = (v / sumSafe) * 100;
-                  if (pct < 8) return '';
                   const main = opts.format === 'num' ? fmt.num(v) : moneyShort(v);
-                  return `${main}\n${pct.toFixed(0)}%`;
+                  return `${main} (${pct.toFixed(2)}%)`;
                 },
-                textAlign: 'center',
-              },
+              }
+            : clean
+              ? {
+                  color: '#fff',
+                  font: { weight: '700', size: opts.labelSize || 11 },
+                  formatter: (v) => {
+                    const pct = (v / sumSafe) * 100;
+                    if (pct < minPct) return '';
+                    return `${pct.toFixed(0)}%`;
+                  },
+                  textAlign: 'center',
+                  clamp: true,
+                  display: 'auto',
+                }
+              : {
+                  color: '#fff',
+                  font: { weight: '700', size: 10 },
+                  formatter: (v) => {
+                    const pct = (v / sumSafe) * 100;
+                    if (pct < 8) return '';
+                    const main = opts.format === 'num' ? fmt.num(v) : moneyShort(v);
+                    return `${main}\n${pct.toFixed(0)}%`;
+                  },
+                  textAlign: 'center',
+                },
           tooltip: {
             callbacks: {
               label: (c) => {
@@ -464,7 +503,40 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
       labels,
       opts
     ),
-    plugins: [donutCenterPlugin(centerMain, centerSub)],
+    plugins: [
+      donutCenterPlugin(centerMain, centerSub),
+      ...(outside
+        ? [
+            {
+              id: 'donutLeaders',
+              afterDatasetDraw(chart) {
+                const meta = chart.getDatasetMeta(0);
+                if (!meta?.data?.length) return;
+                const { ctx } = chart;
+                ctx.save();
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = 1;
+                meta.data.forEach((arc, i) => {
+                  const v = Number(chart.data.datasets[0].data[i]) || 0;
+                  if ((v / sumSafe) * 100 < minPct) return;
+                  const { x, y, startAngle, endAngle, outerRadius } = arc.getProps(
+                    ['x', 'y', 'startAngle', 'endAngle', 'outerRadius'],
+                    true
+                  );
+                  const angle = (startAngle + endAngle) / 2;
+                  const r0 = outerRadius;
+                  const r1 = outerRadius + 12;
+                  ctx.beginPath();
+                  ctx.moveTo(x + Math.cos(angle) * r0, y + Math.sin(angle) * r0);
+                  ctx.lineTo(x + Math.cos(angle) * r1, y + Math.sin(angle) * r1);
+                  ctx.stroke();
+                });
+                ctx.restore();
+              },
+            },
+          ]
+        : []),
+    ],
   });
 }
 

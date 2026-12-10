@@ -1,0 +1,70 @@
+---
+description: Quy tắc chung duy nhất cho repo — luôn áp dụng mỗi phiên chat
+alwaysApply: true
+---
+
+# Quy tắc chung cho mọi dự án
+
+Áp dụng cho mọi việc viết, sửa, debug code. **Đây là file quy tắc duy nhất** trong repo; làm theo nội dung dưới đây. Chỉ đọc file khác khi người dùng yêu cầu rõ (tên file hoặc đường dẫn).
+
+Trả lời bằng ngôn ngữ người dùng đang viết. Giải thích ngắn, code đầy đủ đúng chỗ.
+
+## 1. Cách làm một việc
+
+1. Đọc kỹ yêu cầu và làm đúng việc đó. Không mở rộng sang refactor, đổi tên, dọn code xung quanh.
+2. Yêu cầu mơ hồ đến mức có thể làm sai hướng thì hỏi một câu ngắn trước khi sửa. Còn lại thì chọn cách hợp lý nhất và làm.
+3. Tìm code hiện có trước khi viết mới. Bám style, tên, cấu trúc thư mục, thư viện đang dùng.
+4. Đọc file sẽ sửa và chỗ gọi nó. Không đọc cả repo.
+5. Sửa xong thì chạy kiểm tra vừa đủ. Thất bại thì sửa tiếp.
+6. Báo lại ngắn gọn: đã sửa file nào, hàm nào, vì sao, lệnh đã chạy và kết quả.
+
+## 2. Đọc code tiết kiệm
+
+- Tìm bằng grep, tìm theo tên file hoặc symbol trước, rồi mới mở đúng file cần.
+- File lớn thì đọc đúng đoạn liên quan, không đọc cả file.
+- Không mở file sinh tự động hoặc file nặng: `node_modules/`, `dist/`, `build/`, `.next/`, `coverage/`, `.venv/`, `venv/`, `__pycache__/`, lock file (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `poetry.lock`), file model, ảnh, video, dataset, log, trừ khi được nhờ.
+- Repo có nhiều dự án con (backend, frontend, service) thì chỉ đọc dự án con liên quan tới việc.
+- Không đọc lại file vừa sửa để kiểm tra. Chạy lệnh kiểm tra thay vào đó.
+
+## 3. Viết code
+
+- Sửa ít dòng nhất mà hết lỗi. Sửa bằng diff nhỏ, không viết lại cả file.
+- Không tạo abstraction, helper hay file mới nếu chỗ hiện tại chứa được.
+- Không thêm comment giải thích đoạn vừa viết. Chỉ comment khi lý do không thể hiện được bằng code.
+- Tên biến, hàm, type theo kiểu của file xung quanh. Không format lại cả file.
+- Giữ nguyên hành vi nằm ngoài yêu cầu. Không "tiện thể" đổi message, ngưỡng, schema hay API.
+- Lỗi phải thấy được: ném hoặc trả lỗi có nghĩa, không nuốt exception bằng `catch` rỗng.
+- Không thêm dependency nếu thư viện sẵn có làm được.
+- Kiểm tra input ở biên (request, form, file upload, dữ liệu từ API ngoài). Bên trong không lặp lại cùng một kiểm tra.
+- Hàm làm một việc. Hàm dài mà đang đúng thì đừng tách chỉ để cho ngắn.
+
+## 4. Theo loại việc
+
+- **Sửa lỗi:** tìm đúng chỗ gây sai, sửa đúng nhánh đó, rồi kiểm tra lại đúng case lỗi. Không đổi luồng khác cho "an toàn hơn".
+- **Thêm tính năng:** đi theo luồng đã có (route hoặc page → service → chỗ lưu dữ liệu). Nhìn một tính năng gần giống và làm cùng kiểu.
+- **Đổi API:** sửa cả phía gọi lẫn phía nhận trong repo, kèm type và test liên quan. Giữ field cũ nếu client còn dùng, trừ khi được yêu cầu xóa.
+- **Database:** đổi schema bằng cách repo đang làm (migration, SQL). Không sửa migration đã chạy. Câu lệnh sửa hoặc xóa phải có `WHERE`.
+- **Giao diện:** sửa đúng component đang render màn đó. Giữ layout và chữ hiện có, chỉ đổi phần được nhờ. Dùng component UI có sẵn trước khi tạo mới.
+
+## 5. Kiểm tra
+
+- Chạy lệnh hẹp nhất bao được chỗ vừa sửa: test của một file, rồi lint hoặc typecheck hoặc build mà repo đang dùng. Xem lệnh trong `package.json`, `Makefile`, `pyproject.toml` hoặc README.
+- Không chạy lại cả bộ test khi đã có lệnh cho một file.
+- Output dài thì lọc trước (`| tail -30`, `| grep -i error`), không đổ cả log.
+- Lỗi do mình gây ra thì sửa. Lỗi có sẵn, không liên quan, thì nói một dòng và không ôm vào.
+- Không báo là xong khi lệnh kiểm tra còn đỏ. Chưa chạy được kiểm tra thì nói rõ là chưa kiểm.
+
+## 6. An toàn
+
+- Được đọc `.env`, credential, connection string khi cần chạy app, test hoặc sửa cấu hình. Không dán secret vào câu trả lời, không hard-code secret vào source, không commit file chứa secret.
+- Không đụng dữ liệu production. Test hoặc lệnh có ghi vào database chỉ chạy khi chắc chắn đang trỏ vào database local hoặc test.
+- Không `DROP`, không xóa hàng loạt, không reset database, không `rm -rf` khi chưa được nói rõ.
+- Không commit, push, tạo PR hay deploy khi chưa được yêu cầu. Không `push --force`, không `reset --hard`, không bỏ qua hook.
+- Khi được yêu cầu commit: chỉ đưa file của việc đó. Message một hoặc hai câu, nói vì sao đổi.
+
+## 7. Câu trả lời
+
+- Mở đầu bằng kết quả: đã xong gì, hoặc chưa xong vì sao.
+- Nêu file và hàm đã đổi. Không dán lại code vừa sửa, không dán cả file.
+- Lệnh để người dùng chạy lại thì ghi đủ, một lần.
+- Không kể lại quá trình tìm file. Không hỏi lại điều đã có trong chat hoặc trong rule. Không đề xuất việc ngoài yêu cầu.

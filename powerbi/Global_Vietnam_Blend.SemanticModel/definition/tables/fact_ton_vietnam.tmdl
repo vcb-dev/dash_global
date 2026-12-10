@@ -1,0 +1,68 @@
+table fact_ton_vietnam
+	lineageTag: f4444444-4444-4444-8444-444444444401
+
+	column ngay
+		dataType: dateTime
+		formatString: dd/MM/yyyy
+		lineageTag: f4444444-4444-4444-8444-444444444401
+		summarizeBy: none
+		sourceColumn: ngay
+		annotation UnderlyingDateTimeDataType = Date
+
+	column kho
+		dataType: string
+		lineageTag: f4444444-4444-4444-8444-444444444402
+		summarizeBy: none
+		sourceColumn: kho
+
+	column spu_key
+		dataType: string
+		lineageTag: f4444444-4444-4444-8444-444444444403
+		summarizeBy: none
+		sourceColumn: spu_key
+
+	column inventory_qty
+		dataType: double
+		formatString: #,0
+		lineageTag: f4444444-4444-4444-8444-444444444404
+		summarizeBy: none
+		sourceColumn: inventory_qty
+
+	column inventory_value
+		dataType: double
+		formatString: #,0
+		lineageTag: f4444444-4444-4444-8444-444444444405
+		summarizeBy: none
+		sourceColumn: inventory_value
+
+	column import_qty
+		dataType: double
+		formatString: #,0
+		lineageTag: f4444444-4444-4444-8444-444444444406
+		summarizeBy: none
+		sourceColumn: import_qty
+
+	column sell_export_qty
+		dataType: double
+		formatString: #,0
+		lineageTag: f4444444-4444-4444-8444-444444444407
+		summarizeBy: none
+		sourceColumn: sell_export_qty
+
+	column thi_truong_key
+		dataType: int64
+		formatString: 0
+		lineageTag: f4444444-4444-4444-8444-444444444408
+		summarizeBy: none
+		sourceColumn: thi_truong_key
+
+	partition fact_ton_vietnam = m
+		mode: import
+		source =
+				let
+    Source = PostgreSQL.Database("aws-0-ap-southeast-1.pooler.supabase.com:5432", "postgres"),
+				    Raw = Source{[Schema="vietnam", Item="fact_ton_kho_moi_nhat"]}[Data],
+				    Drop = Table.RemoveColumns(Raw, {"lan_tai"}, MissingField.Ignore),
+				    AddKey = Table.AddColumn(Drop, "thi_truong_key", each 2, Int64.Type),
+				    Kieu = Table.TransformColumnTypes(AddKey, {{"ngay", type date}, {"kho", type text}, {"sku", type text}, {"spu_key", type text}, {"size", type text}, {"begin_qty", type number}, {"import_qty", type number}, {"sell_export_qty", type number}, {"inventory_qty", type number}, {"inventory_value", type number}, {"thi_truong_key", Int64.Type}})
+				in Kieu

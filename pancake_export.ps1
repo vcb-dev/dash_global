@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Lấy dữ liệu Pancake POS và xuất theo mô hình Star Schema cho Power BI:
     fact_doanh_thu  : Thống kê → Doanh thu (Ngày chốt, mọi trạng thái), grain ngày × kho × SKU
@@ -149,9 +149,7 @@ do {
 } while ($page -le $res.total_pages)
 
 # 2. fact_doanh_thu
-# - Doanh thu / SL: tách theo SKU (đúng chi tiết mã)
-# - Đơn chốt: lấy từ API ngày×kho (khớp POS), gán 1 lần / ngày×kho rồi các dòng SKU khác = 0
-#   → SUM(don_chot) theo kho = đúng POS, vẫn giữ đủ số dòng mã
+# - DT/SL theo Variation; Đơn chốt theo Product (khớp footer POS Chi tiết)
 $fields = 'success_order_count', 'revenue', 'product_count' | ForEach-Object { "select_fields[]=$_" }
 $qBase = @(
     'since=' + $startLocal.UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ss')
@@ -159,15 +157,16 @@ $qBase = @(
     'success_record=inserted_at', 'success_status=0', 'returned_record=success_record', 'user_type=update'
 ) + $fields
 
-$saleKho = Invoke-Pos 'analytics/sale' (($qBase + @('split_by[]=Time.day', 'split_by[]=Order.warehouse_id')) -join '&')
-$donTheoKho = @{}
-foreach ($r in $saleKho.data) {
+$saleProd = Invoke-Pos 'analytics/sale' (($qBase + @('split_by[]=Time.day', 'split_by[]=Order.warehouse_id', 'split_by[]=Variation.product_id')) -join '&')
+$donByProd = @{}
+foreach ($r in $saleProd.data) {
     if (-not $whName.ContainsKey($r.'Order.warehouse_id')) { continue }
-    $k = "$($r.'Time.day')|$($whName[$r.'Order.warehouse_id'])"
-    $donTheoKho[$k] = [int]$r.result.success_order_count
+    $pid = if ($null -ne $r.product.display_id -and "$($r.product.display_id)" -ne '') { [string]$r.product.display_id } else { '__NONE__' }
+    $donByProd["$($r.'Time.day')|$($r.'Order.warehouse_id')|$pid"] = [double]$r.result.success_order_count
 }
 
 $sale = Invoke-Pos 'analytics/sale' (($qBase + @('split_by[]=Time.day', 'split_by[]=Order.warehouse_id', 'split_by[]=Variation.id')) -join '&')
+$seenProdDon = @{}
 $revenue = foreach ($r in $sale.data) {
     if (-not $whName.ContainsKey($r.'Order.warehouse_id')) { continue }
     $v = $r.variation
@@ -178,13 +177,20 @@ $revenue = foreach ($r in $sale.data) {
         Add-SpuInfo $key $null 'Không xác định (đơn không có sản phẩm)' $null $null 'DT'
     }
     Add-SpuInfo $key $v.product.custom_id $v.product.name (Get-CatName $v.product.category_ids) $null 'DT'
+    $pid = if ($null -ne $v.product.display_id -and "$($v.product.display_id)" -ne '') { [string]$v.product.display_id } else { '__NONE__' }
+    $pk = "$($r.'Time.day')|$($r.'Order.warehouse_id')|$pid"
+    $don = 0
+    if (-not $seenProdDon.ContainsKey($pk)) {
+        if ($donByProd.ContainsKey($pk)) { $don = $donByProd[$pk] }
+        $seenProdDon[$pk] = $true
+    }
     [pscustomobject]@{
         ngay               = $r.'Time.day'
         kho                = $whName[$r.'Order.warehouse_id']
         sku                = if ($v.custom_id) { "$($v.custom_id)".Trim().TrimEnd(',') } else { $key }
         spu_key            = $key
         size               = Get-Size $v
-        don_chot           = 0
+        don_chot           = $don
         so_luong           = [double]$r.result.product_count
         order_revenue_vnd  = [double]$r.result.revenue
         revenue_truoc_hoan = [double]$r.success.revenue
@@ -192,14 +198,6 @@ $revenue = foreach ($r in $sale.data) {
     }
 }
 $revenue = @($revenue | Sort-Object ngay, kho, sku)
-$seenDon = @{}
-foreach ($row in $revenue) {
-    $k = "$($row.ngay)|$($row.kho)"
-    if (-not $seenDon.ContainsKey($k)) {
-        $row.don_chot = if ($donTheoKho.ContainsKey($k)) { $donTheoKho[$k] } else { 0 }
-        $seenDon[$k] = $true
-    }
-}
 $revenue | Export-Csv (Join-Path $OutDir "fact_doanh_thu_$tag.csv") -NoTypeInformation -Encoding UTF8
 Write-Host ("fact_doanh_thu: {0} dòng mã | đơn chốt {1:N0} | DT {2:N0}" -f `
     $revenue.Count, ($revenue | Measure-Object don_chot -Sum).Sum, ($revenue | Measure-Object order_revenue_vnd -Sum).Sum)
