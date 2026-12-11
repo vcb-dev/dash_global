@@ -1,7 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const { AsyncLocalStorage } = require('async_hooks');
-const { getPrisma } = require('./prisma-client');
+const { getPrisma, getPrismaFallback } = require('./prisma-client');
 
 function loadEnv() {
   const candidates = [
@@ -58,9 +58,33 @@ if (!process.env.SUPABASE_DB_URL && ENV.SUPABASE_DB_URL) {
 
 const prisma = getPrisma();
 
+const TRANSIENT_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function dbQuery(sql, params) {
-  const rows = await prisma.$queryRawUnsafe(sql, ...(params || []));
-  return { rows };
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const rows = await prisma.$queryRawUnsafe(sql, ...(params || []));
+      return { rows };
+    } catch (e) {
+      lastErr = e;
+      if (!TRANSIENT_CODES.has(e?.code)) break;
+      await sleep(150 * attempt);
+    }
+  }
+  // final fallback: session pooler on 5432
+  const fb = getPrismaFallback && getPrismaFallback();
+  if (fb && TRANSIENT_CODES.has(lastErr?.code)) {
+    try {
+      const rows = await fb.$queryRawUnsafe(sql, ...(params || []));
+      console.warn('[db] used 5432 session-pool fallback');
+      return { rows };
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
 }
 
 async function withDb(fn) {
