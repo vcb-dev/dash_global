@@ -409,7 +409,24 @@ async function filterOptions(q = {}) {
   };
   const pkBuilt = buildWhere(false);
   const nhomBuilt = buildWhere(true);
-  const [pkRes, nhomRes, rangeRes] = await Promise.all([
+  // Kho list theo schema hiện tại: Global cố định 3 kho; VN lấy từ fact đơn.
+  const khoListPromise =
+    currentSchema() === 'global'
+      ? Promise.resolve({ rows: [
+          { v: 'KHO NHẬT BẢN' },
+          { v: 'KHO NHẬT BẢN KHÔNG VAT' },
+          { v: 'KHO THÁI LAN' },
+        ]})
+      : dbQuery(
+          `SELECT kho AS v, count(*) AS n
+             FROM ${fq('fact_don_hang_moi_nhat')}
+            WHERE kho IS NOT NULL AND btrim(kho) <> ''
+              AND ngay >= $1::date
+            GROUP BY kho
+            ORDER BY n DESC`,
+          [syncRangeMin()]
+        );
+  const [pkRes, nhomRes, rangeRes, khoRes] = await Promise.all([
     dbQuery(
       `SELECT DISTINCT d.phan_khuc AS v FROM ${fq('dim_spu')} d
        WHERE d.phan_khuc IS NOT NULL AND btrim(d.phan_khuc) <> '' ${pkBuilt.w}
@@ -435,6 +452,7 @@ async function filterOptions(q = {}) {
         (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po`,
       [syncRangeMin()]
     ),
+    khoListPromise,
   ]);
 
   const pk = pkRes.rows.map((r) => r.v);
@@ -464,7 +482,7 @@ async function filterOptions(q = {}) {
     const dataDays = daysInclusive(dateMin, dateMax || todayVn);
 
     return {
-      kho: ['KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT', 'KHO THÁI LAN'],
+      kho: khoRes.rows.map((r) => r.v),
       phan_khuc: pk,
       phan_nhom: nhom,
       sync_from: dateMin,
@@ -484,8 +502,29 @@ async function filterOptions(q = {}) {
 }
 
 async function overview(q) {
+  try {
+    return await overviewImpl(q);
+  } catch (e) {
+    console.error('[overview] FAILED with filters:', {
+      schema: currentSchema(),
+      from: q.from, to: q.to,
+      kho: q.kho, phan_khuc: q.phan_khuc, phan_nhom: q.phan_nhom,
+      ma_cu_moi: q.ma_cu_moi, spu: q.spu,
+    });
+    console.error('[overview] error:', e.message);
+    console.error('[overview] stack:', e.stack);
+    throw e;
+  }
+}
+async function overviewImpl(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days: periodDays } = prevRange(from, to);
+  console.log('[overview] filters:', {
+    schema: currentSchema(),
+    from, to,
+    kho: q.kho, phan_khuc: q.phan_khuc, phan_nhom: q.phan_nhom,
+    ma_cu_moi: q.ma_cu_moi, spu: q.spu,
+  });
 
   const [tonCur, tonPrev] = await Promise.all([
     dbQuery(
@@ -740,7 +779,7 @@ async function overview(q) {
       FROM dt
       FULL OUTER JOIN od ON od.kho = dt.kho
       ORDER BY dt DESC NULLS LAST`,
-        q.kho && q.kho !== 'All' ? [from, to, q.kho] : p
+        p
       ),
       (() => {
         const maJoin =

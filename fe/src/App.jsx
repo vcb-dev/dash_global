@@ -215,6 +215,7 @@ export default function App() {
   ]);
   const navClickTimer = useRef(null);
   const debounceRef = useRef(null);
+  const pendingPatchRef = useRef({});
   const stateRef = useRef({});
   const filters = useMemo(() => applied, [applied]);
   const meta = PAGES.find((p) => p.id === page) || {};
@@ -344,7 +345,7 @@ export default function App() {
     if (next > cap) next = cap;
     if (to && next > to) next = nearestValid(to, set, false);
     setFrom(next);
-    applySoon(buildFilters({ from: next }));
+    applyPatchSoon({ from: next });
   }
 
   function commitTo(ymd) {
@@ -355,7 +356,7 @@ export default function App() {
     if (next > cap) next = cap;
     if (from && next < from) next = nearestValid(from, set, true);
     setTo(next);
-    applySoon(buildFilters({ to: next }));
+    applyPatchSoon({ to: next });
   }
   useEffect(() => {
     location.hash = page;
@@ -568,6 +569,33 @@ export default function App() {
     });
   }, []);
 
+  // Cross-filter đúng: tích luỹ patch (không mất lần bấm trước khi debounce fire),
+  // merge vào applied theo prev (không đọc stateRef cũ).
+  function applyPatchNow(patch) {
+    clearTimeout(debounceRef.current);
+    const merged = { ...pendingPatchRef.current, ...patch };
+    pendingPatchRef.current = {};
+    setApplied((prev) => {
+      const next = { ...prev, ...merged };
+      if (next.from && next.to) saveRange(next.from, next.to);
+      return next;
+    });
+  }
+
+  function applyPatchSoon(patch) {
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      const merged = pendingPatchRef.current;
+      pendingPatchRef.current = {};
+      setApplied((prev) => {
+        const next = { ...prev, ...merged };
+        if (next.from && next.to) saveRange(next.from, next.to);
+        return next;
+      });
+    }, 180);
+  }
+
   function applyNow(next) {
     clearTimeout(debounceRef.current);
     if (next?.from && next?.to) saveRange(next.from, next.to);
@@ -588,7 +616,7 @@ export default function App() {
       .toUpperCase();
     setSpu(q || 'All');
     setSpuInput(q);
-    applySoon(buildFilters({ spu: q || 'All' }));
+    applyPatchSoon({ spu: q || 'All' });
     if (window.matchMedia('(max-width: 900px)').matches) setFiltersOpen(false);
   }
 
@@ -600,32 +628,32 @@ export default function App() {
 
   function setKhoNow(next) {
     setKho(next);
-    applySoon(buildFilters({ kho: next }));
+    applyPatchSoon({ kho: next });
   }
 
   function setPkNow(next) {
     setPhanKhuc(next);
-    applySoon(buildFilters({ phan_khuc: next }));
+    applyPatchSoon({ phan_khuc: next });
   }
 
   function setNhomNow(next) {
     setPhanNhom(next);
-    applySoon(buildFilters({ phan_nhom: next }));
+    applyPatchSoon({ phan_nhom: next });
   }
 
   function setMaNow(next) {
     setMaCuMoi(next);
-    applySoon(buildFilters({ ma_cu_moi: next }));
+    applyPatchSoon({ ma_cu_moi: next });
   }
 
   function setSnapNow(next) {
     setNgaySnapshot(next);
-    applyNow(buildFilters({ ngay_snapshot: next }));
+    applyPatchNow({ ngay_snapshot: next });
   }
 
   function setDayStatusNow(next) {
     setTrangThaiDay(next);
-    applyNow(buildFilters({ trang_thai_day: next }));
+    applyPatchNow({ trang_thai_day: next });
   }
 
   function clearChip(key) {
@@ -633,43 +661,43 @@ export default function App() {
       setFrom(rangeBackup.from);
       setTo(rangeBackup.to);
       setRangeBackup(null);
-      applyNow(buildFilters({ from: rangeBackup.from, to: rangeBackup.to }));
+      applyPatchNow({ from: rangeBackup.from, to: rangeBackup.to });
       return;
     }
     if (key === 'kho') {
       setKho('All');
-      applyNow(buildFilters({ kho: 'All' }));
+      applyPatchNow({ kho: 'All' });
     } else if (key === 'phan_khuc') {
       setPhanKhuc('All');
-      applyNow(buildFilters({ phan_khuc: 'All' }));
+      applyPatchNow({ phan_khuc: 'All' });
     } else if (key === 'phan_nhom') {
       setPhanNhom('All');
-      applyNow(buildFilters({ phan_nhom: 'All' }));
+      applyPatchNow({ phan_nhom: 'All' });
     } else if (key === 'ma_cu_moi') {
       setMaCuMoi('All');
-      applyNow(buildFilters({ ma_cu_moi: 'All' }));
+      applyPatchNow({ ma_cu_moi: 'All' });
     } else if (key === 'spu') {
       setSpu('All');
       setSpuInput('');
-      applyNow(buildFilters({ spu: 'All' }));
+      applyPatchNow({ spu: 'All' });
     } else if (key === 'flag_eta') {
       setFlagEta('All');
-      applyNow(buildFilters({ flag_eta: 'All' }));
+      applyPatchNow({ flag_eta: 'All' });
     } else if (key === 'trang_thai') {
       setTrangThai('All');
-      applyNow(buildFilters({ trang_thai: 'All' }));
+      applyPatchNow({ trang_thai: 'All' });
     } else if (key === 'tuoi_cho') {
       setTuoiCho('All');
-      applyNow(buildFilters({ tuoi_cho: 'All' }));
+      applyPatchNow({ tuoi_cho: 'All' });
     } else if (key === 'lead_bucket') {
       setLeadBucket('All');
-      applyNow(buildFilters({ lead_bucket: 'All' }));
+      applyPatchNow({ lead_bucket: 'All' });
     } else if (key === 'cau_noi') {
       setCauNoi('All');
-      applyNow(buildFilters({ cau_noi: 'All' }));
+      applyPatchNow({ cau_noi: 'All' });
     } else if (key === 'pheu_buoc') {
       setPheuBuoc('All');
-      applyNow(buildFilters({ pheo_buoc: 'All' }));
+      applyPatchNow({ pheo_buoc: 'All' });
     } else if (key === 'all') {
       const restore = rangeBackup;
       setKho('All');
@@ -689,22 +717,20 @@ export default function App() {
         setTo(restore.to);
         setRangeBackup(null);
       }
-      applyNow(
-        buildFilters({
-          kho: 'All',
-          phan_khuc: 'All',
-          phan_nhom: 'All',
-          ma_cu_moi: 'All',
-          spu: 'All',
-          flag_eta: 'All',
-          trang_thai: 'All',
-          tuoi_cho: 'All',
-          lead_bucket: 'All',
-          cau_noi: 'All',
-          pheo_buoc: 'All',
-          ...(restore ? { from: restore.from, to: restore.to } : {}),
-        })
-      );
+      applyPatchNow({
+        kho: 'All',
+        phan_khuc: 'All',
+        phan_nhom: 'All',
+        ma_cu_moi: 'All',
+        spu: 'All',
+        flag_eta: 'All',
+        trang_thai: 'All',
+        tuoi_cho: 'All',
+        lead_bucket: 'All',
+        cau_noi: 'All',
+        pheo_buoc: 'All',
+        ...(restore ? { from: restore.from, to: restore.to } : {}),
+      });
     }
   }
 
