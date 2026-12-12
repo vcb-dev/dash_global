@@ -165,7 +165,7 @@ function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
       {
         key: 'dang_ve',
         label: 'Hàng đang về',
-        className: 'num',
+        className: 'num col-dang-ve',
         sort: true,
         sortValue: (r) => r.dang_ve,
         render: (r) => fmt.num(r.dang_ve),

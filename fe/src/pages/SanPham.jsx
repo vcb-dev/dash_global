@@ -59,8 +59,8 @@ function heatStyle(rows, key, rgb) {
   const [r, g, b] = rgb;
   return (row) => {
     const t = ((Number(row[key]) || 0) - min) / span;
-    const a = 0.1 + t * 0.48;
-    return { background: `rgba(${r},${g},${b},${a})` };
+    const a = 0.06 + t * 0.26;
+    return { background: `rgba(${r},${g},${b},${a})`, color: '#0f172a' };
   };
 }
 
@@ -328,7 +328,6 @@ function SanPham({ filters }) {
                       </span>
                       <span className="overview-spu-count num">
                         {fmt.num(r.so_ma)}
-                        <span className="overview-spu-pct">{fmt.pct(pct)}</span>
                       </span>
                     </button>
                   </li>

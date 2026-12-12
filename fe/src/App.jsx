@@ -3,6 +3,7 @@ import { api, apiOrigin, clearApiCache, getJson, getCurrentProject, setCurrentPr
 import { ChartFilterContext, toFullKho } from './lib/chartFilter';
 import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
+import DateRangeField from './components/DateRangeField';
 
 // Code-split từng trang dash — chỉ tải JS (gồm chart.js) khi mở trang đó,
 // giảm bundle lần đầu. Login giữ eager cho màn đăng nhập.
@@ -959,19 +960,11 @@ export default function App() {
                 </div>
               </div>
             ) : null}
-            <DateField
-              label="Từ ngày"
-              value={from}
-              validDays={validDays}
+            <DateRangeField
+              from={from}
+              to={to}
               bounds={dateBounds}
-              onChange={commitFrom}
-            />
-            <DateField
-              label="Đến ngày"
-              value={to}
-              validDays={validDays}
-              bounds={dateBounds}
-              onChange={commitTo}
+              onApply={(f, t) => { commitFrom(f); commitTo(t); }}
             />
             <label className="field">
               Mã cũ / mới

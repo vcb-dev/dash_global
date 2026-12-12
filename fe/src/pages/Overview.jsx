@@ -350,7 +350,7 @@ function Overview({ filters }) {
         <Kpi label="Tổng tồn kho" icon={Ico.box} value={fmt.num(tonSl)} />
         <Kpi label="Giá trị tồn" icon={Ico.money} value={fmt.money(gtTon)} />
         <SparkKpi
-          label="Doanh thu"
+          label="DT chốt"
           icon={Ico.money}
           value={fmt.money(k.dt)}
           color="#5b4cdb"
@@ -697,6 +697,22 @@ function Overview({ filters }) {
             },
             { key: 'ten_san_pham', label: 'Tên' },
             { key: 'loai_ma', label: 'Loại mã' },
+            {
+              key: 'sl_ton',
+              label: 'SL tồn',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.sl_ton,
+              render: (r) => fmt.num(r.sl_ton),
+            },
+            {
+              key: 'gt_ton',
+              label: 'Giá trị tồn',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.gt_ton,
+              render: (r) => fmt.money(r.gt_ton),
+            },
             {
               key: 'dt',
               label: 'Doanh số',

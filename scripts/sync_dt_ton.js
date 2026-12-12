@@ -253,12 +253,14 @@ async function main() {
         ).rows[0]?.m
       : null;
 
-    // Kéo các ngày còn thiếu: từ max(prev+1, from) → to
+    // Kéo các ngày còn thiếu: từ max(prev+1, from) → to.
+    // Khi --force-ton: kéo lại toàn bộ cửa sổ, không copy batch cũ.
+    const forceTon = process.argv.includes('--force-ton');
     let pullFrom = from;
-    if (tonMaxPrev && tonMaxPrev >= from) pullFrom = shiftYmd(tonMaxPrev, 1);
+    if (!forceTon && tonMaxPrev && tonMaxPrev >= from) pullFrom = shiftYmd(tonMaxPrev, 1);
 
     const tonRows = [];
-    if (prevTon) {
+    if (prevTon && !forceTon) {
       // Copy mọi ngày trong [from,to] mà không kéo lại (kể cả `to` khi đã đủ).
       const copyUntil = pullFrom > to ? to : shiftYmd(pullFrom, -1);
       if (copyUntil >= from) {
@@ -279,6 +281,11 @@ async function main() {
       console.log('Tồn đã đủ đến', to);
     } else {
       console.log(`Pull inventory ${pullFrom} → ${to}`);
+      // Keep-alive ping để tránh Supabase pooler idle-session timeout (57P05).
+      const keepAlive = setInterval(() => {
+        client.query('SELECT 1').catch(() => {});
+      }, 45000);
+      try {
       for (let day = pullFrom; day <= to; day = shiftYmd(day, 1)) {
         const { start, end } = unixVnDay(day);
         for (const w of warehouses) {
@@ -311,7 +318,11 @@ async function main() {
                 spu_key: key,
                 size: getSize(v),
                 begin_qty: Number(d.begin_inventory) || 0,
-                import_qty: Number(d.total_import) || 0,
+                import_qty:
+                  (Number(d.purchase_import) || 0) +
+                  (Number(d.transfer_import) || 0) +
+                  (Number(d.stocktaking_import) || 0) +
+                  (Number(d.return_import) || 0),
                 sell_export_qty: -1 * (Number(d.sell_export) || 0),
                 inventory_qty: Number(d.end_inventory) || 0,
                 inventory_value: Number(d.end_inventory_value) || 0,
@@ -323,6 +334,9 @@ async function main() {
         process.stdout.write(`\r  ton ${day} rows=${tonRows.length}   `);
       }
       console.log('');
+      } finally {
+        clearInterval(keepAlive);
+      }
     }
 
     if (SCHEMA !== 'global') {
