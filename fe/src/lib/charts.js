@@ -155,6 +155,7 @@ export function bar(canvas, labels, values, opts = {}) {
           data: values,
           backgroundColor: opts.colors || opts.color || COLORS.navy,
           borderRadius: opts.borderRadius ?? 10,
+          ...(opts.barThickness != null ? { barThickness: opts.barThickness } : {}),
           maxBarThickness: opts.maxBarThickness || (horizontal ? (thick ? 52 : 28) : 56),
           categoryPercentage: opts.categoryPercentage ?? (thick ? 0.72 : 0.6),
           barPercentage: opts.barPercentage ?? (thick ? 0.9 : 0.75),

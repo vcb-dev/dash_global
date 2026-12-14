@@ -549,9 +549,9 @@ SELECT
   s.ton_luc_chot,
   s.gt_luc_chot,
   coalesce(ds.don_chot_sau_chot, 0)::numeric AS don_chot_sau_chot,
-  coalesce(ds.don_chot_sau_chot, 0)::numeric AS sl_ban_sau_chot,
+  coalesce(b.sl_ban_sau_chot, 0)::numeric AS sl_ban_sau_chot,
   coalesce(b.dt_sau_chot, 0)::numeric AS dt_sau_chot,
-  CASE WHEN coalesce(ds.don_chot_sau_chot, 0) >= 1 THEN 'Đã đẩy' ELSE 'Chưa đẩy' END AS trang_thai_day,
+  CASE WHEN coalesce(b.sl_ban_sau_chot, 0) > 0 OR coalesce(ds.don_chot_sau_chot, 0) >= 1 THEN 'Đã đẩy' ELSE 'Chưa đẩy' END AS trang_thai_day,
   coalesce(th.ton_hien_tai, 0)::numeric AS ton_hien_tai,
   coalesce(th.gt_ton_hien_tai, 0)::numeric AS gt_ton_hien_tai,
   greatest(s.ton_luc_chot - coalesce(th.ton_hien_tai, 0), 0)::numeric AS sl_giam_ton

@@ -209,12 +209,13 @@ function Overview({ filters }) {
           horizontal: true,
           color: '#252e80',
           thick: true,
-          maxBarThickness: 28,
-          categoryPercentage: 0.88,
-          barPercentage: 0.9,
-          padTop: 4,
-          padBottom: 4,
-          padRight: 52,
+          borderRadius: 6,
+          maxBarThickness: 16,
+          categoryPercentage: 0.66,
+          barPercentage: 0.88,
+          padTop: 6,
+          padBottom: 2,
+          padRight: 58,
           onClick: (label) => applyChartFilter({ kho: label }),
         }
       );
@@ -505,7 +506,10 @@ function Overview({ filters }) {
       <div className="grid-2 overview-kho-row overview-tables">
         <div className="card">
           <h2>Doanh thu theo kho</h2>
-          <ChartCanvas draw={drawKho} />
+          <ChartCanvas
+            draw={drawKho}
+            style={{ minHeight: `${Math.max(168, (data.byKho?.length || 0) * 24 + 28)}px` }}
+          />
         </div>
         <div className="card">
           <h2>Chi tiết theo kho</h2>

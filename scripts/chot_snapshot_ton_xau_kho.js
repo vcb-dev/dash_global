@@ -94,10 +94,12 @@ async function main() {
           LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = t.kho
           CROSS JOIN ref
           WHERE t.ngay = ref.snap
-            ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
-            AND coalesce(t.inventory_qty, 0) <> 0
+            ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : `AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = t.kho)`}
+            AND coalesce(t.inventory_qty, 0) > 0
             AND coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
-            AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới')
+            AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới', 'Xi')
+            AND coalesce(d.loai_tru_doanh_thu, false) = false
+            AND (d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - INTERVAL '30 days')::date)
             AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'
           GROUP BY t.spu_key, t.kho
         )

@@ -60,39 +60,47 @@ function heatStyle(rows, key, rgb) {
   };
 }
 
-function DayTonXau({ filters, onSnapChange, onStatusChange }) {
+function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const { data, error, loading } = useApi('/api/day-ton-xau', filters);
   const [hoverKho, setHoverKho] = useState(null);
   const [lockedKho, setLockedKho] = useState(null);
 
+  const isVn = project === 'vietnam' || data?.perKho === false;
   const rows = data?.rows || [];
-  const byKho = data?.byKho || [];
-  const activeKho =
-    filters.kho && filters.kho !== 'All' ? filters.kho : lockedKho || hoverKho;
+  const byKho = !isVn ? data?.byKho || [] : [];
+  const activeKho = isVn
+    ? filters.kho && filters.kho !== 'All'
+      ? filters.kho
+      : null
+    : filters.kho && filters.kho !== 'All'
+      ? filters.kho
+      : lockedKho || hoverKho;
   const visibleRows = useMemo(
-    () => (activeKho ? rows.filter((r) => r.kho === activeKho) : rows),
-    [rows, activeKho]
+    () => (!isVn && activeKho ? rows.filter((r) => r.kho === activeKho) : rows),
+    [isVn, rows, activeKho]
   );
   const selSummary = useMemo(() => {
     const so_ma = visibleRows.length;
     const so_ma_da_day = visibleRows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
+    const ton_luc_chot = visibleRows.reduce((s, r) => s + (Number(r.ton_luc_chot) || 0), 0);
+    const sl_day_ban = visibleRows.reduce((s, r) => s + (Number(r.sl_day_ban) || 0), 0);
     return {
       so_ma,
       so_ma_da_day,
-      ton_luc_chot: visibleRows.reduce((s, r) => s + (Number(r.ton_luc_chot) || 0), 0),
+      ton_luc_chot,
       gt_luc_chot: visibleRows.reduce((s, r) => s + (Number(r.gt_luc_chot) || 0), 0),
       don_chot: visibleRows.reduce((s, r) => s + (Number(r.don_chot) || 0), 0),
+      sl_ban_sau_chot: visibleRows.reduce((s, r) => s + (Number(r.sl_ban_sau_chot) || 0), 0),
+      sl_day_ban,
+      gt_da_day: visibleRows.reduce((s, r) => s + (Number(r.gt_da_day) || 0), 0),
       dt_sau_chot: visibleRows.reduce((s, r) => s + (Number(r.dt_sau_chot) || 0), 0),
       ton_hien_tai: visibleRows.reduce((s, r) => s + (Number(r.ton_hien_tai) || 0), 0),
+      gt_hien_tai: visibleRows.reduce((s, r) => s + (Number(r.gt_hien_tai) || 0), 0),
       sl_giam_ton: visibleRows.reduce((s, r) => s + (Number(r.sl_giam_ton) || 0), 0),
     };
   }, [visibleRows]);
   const gtHeat = useMemo(() => heatStyle(visibleRows, 'gt_luc_chot', [245, 158, 11]), [visibleRows]);
   const dtHeat = useMemo(() => heatStyle(visibleRows, 'dt_sau_chot', [34, 197, 94]), [visibleRows]);
-
-  useEffect(() => {
-    if (data?.snap && !filters.ngay_snapshot && onSnapChange) onSnapChange(data.snap);
-  }, [data?.snap, filters.ngay_snapshot, onSnapChange]);
 
   useEffect(() => {
     setHoverKho(null);
@@ -109,23 +117,33 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
       ? (() => {
           const so_ma = rows.length;
           const so_ma_da_day = rows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
+          const ton_luc_chot = rows.reduce((s, r) => s + (Number(r.ton_luc_chot) || 0), 0);
+          const sl_day_ban = rows.reduce((s, r) => s + (Number(r.sl_day_ban) || 0), 0);
           return {
             ...baseK,
             so_ma,
             so_ma_da_day,
             so_ma_chua_day: so_ma - so_ma_da_day,
-            ton_luc_chot: rows.reduce((s, r) => s + (Number(r.ton_luc_chot) || 0), 0),
+            ton_luc_chot,
             gt_luc_chot: rows.reduce((s, r) => s + (Number(r.gt_luc_chot) || 0), 0),
             don_chot: rows.reduce((s, r) => s + (Number(r.don_chot) || 0), 0),
+            sl_ban_sau_chot: rows.reduce((s, r) => s + (Number(r.sl_ban_sau_chot) || 0), 0),
+            sl_day_ban,
+            gt_da_day: rows.reduce((s, r) => s + (Number(r.gt_da_day) || 0), 0),
             dt_sau_chot: rows.reduce((s, r) => s + (Number(r.dt_sau_chot) || 0), 0),
             ton_hien_tai: rows.reduce((s, r) => s + (Number(r.ton_hien_tai) || 0), 0),
+            gt_hien_tai: rows.reduce((s, r) => s + (Number(r.gt_hien_tai) || 0), 0),
+            sl_giam_ton: rows.reduce((s, r) => s + (Number(r.sl_giam_ton) || 0), 0),
             ty_le_day: so_ma ? so_ma_da_day / so_ma : null,
+            ty_le_day_sl: ton_luc_chot ? sl_day_ban / ton_luc_chot : null,
           };
         })()
       : baseK;
   const snap = data.snap || filters.ngay_snapshot || '';
   const tyLe = k.ty_le_day != null ? Number(k.ty_le_day) : null;
+  const tyLeSl = k.ty_le_day_sl != null ? Number(k.ty_le_day_sl) : null;
   const tyLePct = tyLe != null ? Math.round(tyLe * 100) : 0;
+  const daysWin = k.days_window ?? data.daysWindow ?? 30;
 
   if (!data.kpi && data.note) {
     return (
@@ -144,14 +162,26 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
       <div className="dtx-toolbar">
         <label className="dtx-field">
           <span>Kỳ chốt</span>
-          <select value={snap} onChange={(e) => onSnapChange?.(e.target.value)}>
+          <select
+            value={snap}
+            onChange={(e) => onSnapChange?.(e.target.value === data.snap30 ? '' : e.target.value)}
+          >
             {(data.snapshots || []).length ? (
               (data.snapshots || []).map((s) => {
-                const ky = s.ky_trong_thang ? ` · ${kyShort(s.ky_trong_thang)}` : '';
+                const tag = s.is_30d ? ' · 30 ngày trước' : s.ky_trong_thang ? ` · ${kyShort(s.ky_trong_thang)}` : '';
+                const win = s.days_window != null ? ` · ${s.days_window}n` : '';
+                const pushInfo =
+                  s.so_ma != null && s.so_ma_da_day != null
+                    ? ` · ${fmt.num(s.so_ma_da_day)}/${fmt.num(s.so_ma)} đẩy`
+                    : s.so_ma != null
+                      ? ` · ${fmt.num(s.so_ma)} mã`
+                      : '';
                 return (
                   <option key={s.ngay_snapshot} value={s.ngay_snapshot}>
                     {s.ngay_snapshot}
-                    {ky} · {fmt.num(s.so_ma_da_day)}/{fmt.num(s.so_ma)} đẩy
+                    {tag}
+                    {win}
+                    {pushInfo}
                   </option>
                 );
               })
@@ -160,6 +190,18 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
             )}
           </select>
         </label>
+        {data.snap30 ? (
+          <div className="dtx-field">
+            <span>Mốc nhanh</span>
+            <button
+              type="button"
+              className={`seg-btn dtx-30d-btn${snap === data.snap30 ? ' on' : ''}`}
+              onClick={() => onSnapChange?.('')}
+            >
+              30 ngày trước ({data.snap30})
+            </button>
+          </div>
+        ) : null}
         <div className="dtx-field">
           <span>Trạng thái</span>
           <div className="seg">
@@ -180,44 +222,56 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
           </div>
         </div>
         <div className="dtx-toolbar-meta muted">
-          {k.ky_trong_thang ? <span>{kyShort(k.ky_trong_thang)}</span> : null}
-          {k.ngay_kiem_tra ? <span>Đo tới {k.ngay_kiem_tra}</span> : null}
+          {snap && k.ngay_kiem_tra ? (
+            <span>
+              Chốt <b>{snap}</b> → <b>{k.ngay_kiem_tra}</b> ({daysWin} ngày)
+            </span>
+          ) : null}
         </div>
       </div>
 
       <div className="kpi-row kpi-row-4">
-        <Kpi label="Số mã cohort" icon={Ico.tag} value={fmt.num(k.so_ma)} tip="SPU × kho trong kỳ chốt tồn xấu." />
         <Kpi
-          label="Đã đẩy"
+          label={`Tồn xấu chốt (${snap || '—'})`}
+          icon={Ico.tag}
+          value={`${fmt.num(k.so_ma)} mã`}
+          sub={`Tồn chốt ${fmt.num(k.ton_luc_chot)} SP · GT ${fmt.money(k.gt_luc_chot)}`}
+          tip="SPU × kho còn tồn > 0 tại ngày chốt và không phát sinh bán trong 1 tháng trước đó."
+        />
+        <Kpi
+          label="Đã đẩy (bán sau chốt)"
           icon={Ico.ok}
           tone="ok"
-          value={fmt.num(k.so_ma_da_day)}
+          value={`${fmt.num(k.so_ma_da_day)} mã`}
           sub={
             <span className="dtx-rate">
               <span className="dtx-rate-bar" style={{ '--pct': `${tyLePct}%` }} />
-              <span>{fmt.pct(tyLe)}</span>
+              <span>
+                {fmt.pct(tyLe)} mã · {fmt.pct(tyLeSl)} SL ({fmt.num(k.sl_day_ban)}/{fmt.num(k.ton_luc_chot)})
+              </span>
             </span>
           }
         />
         <Kpi
-          label="Chưa đẩy"
+          label="Chưa đẩy · Tồn cuối kỳ"
           icon={Ico.warn}
           tone="warn"
-          value={fmt.num(k.so_ma_chua_day)}
-          sub={k.so_ma && tyLe != null ? `${fmt.pct(1 - tyLe)} cohort` : undefined}
+          value={`${fmt.num(k.so_ma_chua_day)} mã`}
+          sub={`Còn ${fmt.num(k.ton_hien_tai)} SP (${fmt.money(k.gt_hien_tai)}) · Giảm ${fmt.num(k.sl_giam_ton)} SP`}
         />
         <Kpi
-          label="DT sau chốt"
+          label={`DT đẩy tồn (${daysWin} ngày)`}
           icon={Ico.money}
           value={fmt.money(k.dt_sau_chot)}
-          sub={`${fmt.num(k.don_chot)} đơn · tồn chốt ${fmt.num(k.ton_luc_chot)} · GT ${fmt.money(k.gt_luc_chot)}`}
+          sub={`${fmt.num(k.don_chot)} đơn · ${fmt.num(k.sl_ban_sau_chot)} SP bán · GT đẩy ${fmt.money(k.gt_da_day)}`}
         />
       </div>
 
-      {byKho.length > 0 ? (
+      {!isVn && byKho.length > 0 ? (
         <div className="dtx-kho-grid">
           {byKho.map((r) => {
             const rate = r.so_ma ? (Number(r.so_ma_da_day) || 0) / Number(r.so_ma) : 0;
+            const rateSl = r.ton_luc_chot ? (Number(r.sl_day_ban) || 0) / Number(r.ton_luc_chot) : 0;
             const isSel = activeKho === r.kho;
             const isLocked = lockedKho === r.kho;
             return (
@@ -242,7 +296,9 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
               >
                 <div className="dtx-kho-head">
                   <strong>{khoShort(r.kho)}</strong>
-                  <span className="muted">{fmt.pct(rate)} đẩy</span>
+                  <span className="muted">
+                    {fmt.pct(rate)} mã · {fmt.pct(rateSl)} SL
+                  </span>
                 </div>
                 <div className="dtx-kho-metrics">
                   <div>
@@ -254,12 +310,16 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
                     <span>tồn chốt</span>
                   </div>
                   <div>
-                    <b className="ok">{fmt.num(r.so_ma_da_day)}</b>
-                    <span>đã đẩy</span>
+                    <b>{fmt.num(r.ton_hien_tai)}</b>
+                    <span>tồn CK</span>
                   </div>
                   <div>
-                    <b>{fmt.num(r.ton_hien_tai)}</b>
-                    <span>tồn HT</span>
+                    <b className="ok">{fmt.num(r.so_ma_da_day)}</b>
+                    <span>mã đẩy</span>
+                  </div>
+                  <div>
+                    <b className="ok">{fmt.num(r.sl_ban_sau_chot)}</b>
+                    <span>SL bán</span>
                   </div>
                   <div>
                     <b>{fmt.money(r.dt_sau_chot)}</b>
@@ -300,17 +360,15 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
               Tồn kỳ chốt: <b>{fmt.num(selSummary.ton_luc_chot)}</b> ({fmt.money(selSummary.gt_luc_chot)})
             </span>
             <span>
-              Tồn HT: <b>{fmt.num(selSummary.ton_hien_tai)}</b>
+              SL đẩy: <b className="ok">{fmt.num(selSummary.sl_ban_sau_chot)}</b> SP ·{' '}
+              <b>{fmt.num(selSummary.don_chot)}</b> đơn ({fmt.num(selSummary.so_ma_da_day)}/{fmt.num(selSummary.so_ma)} SPU)
             </span>
             <span>
-              Đang đẩy:{' '}
-              <b className="ok">
-                {fmt.num(selSummary.so_ma_da_day)}/{fmt.num(selSummary.so_ma)}
-              </b>{' '}
-              mã · giảm <b>{fmt.num(selSummary.sl_giam_ton)}</b> · <b>{fmt.num(selSummary.don_chot)}</b> đơn
+              DT đẩy: <b className="ok">{fmt.moneyFull(selSummary.dt_sau_chot)}</b>
             </span>
             <span>
-              Doanh thu: <b>{fmt.moneyFull(selSummary.dt_sau_chot)}</b>
+              Tồn CK: <b>{fmt.num(selSummary.ton_hien_tai)}</b> ({fmt.money(selSummary.gt_hien_tai)}) · giảm{' '}
+              <b>{fmt.num(selSummary.sl_giam_ton)}</b>
             </span>
           </div>
         </div>
@@ -326,7 +384,7 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
               searchValue: (r) => `${r.spu_key || ''} ${r.ten_san_pham || ''}`,
             },
             { key: 'ten_san_pham', label: 'Tên sản phẩm' },
-            { key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) },
+            ...(!isVn ? [{ key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) }] : []),
             {
               key: 'trang_thai_day',
               label: 'TT',
@@ -350,16 +408,16 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
               render: (r) => fmt.moneyFull(r.gt_luc_chot),
             },
             {
-              key: 'don_chot',
-              label: 'Đơn TD',
+              key: 'sl_ban_sau_chot',
+              label: 'SL đẩy',
               className: 'num',
               sort: true,
-              sortValue: (r) => r.don_chot,
-              render: (r) => fmt.num(r.don_chot),
+              sortValue: (r) => r.sl_ban_sau_chot,
+              render: (r) => fmt.num(r.sl_ban_sau_chot),
             },
             {
               key: 'dt_sau_chot',
-              label: 'DT sau',
+              label: 'DT đẩy',
               className: 'num heat-cell',
               sort: true,
               sortValue: (r) => r.dt_sau_chot,
@@ -367,8 +425,16 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
               render: (r) => fmt.moneyFull(r.dt_sau_chot),
             },
             {
+              key: 'don_chot',
+              label: 'Đơn',
+              className: 'num',
+              sort: true,
+              sortValue: (r) => r.don_chot,
+              render: (r) => fmt.num(r.don_chot),
+            },
+            {
               key: 'ton_hien_tai',
-              label: 'Tồn HT',
+              label: 'Tồn CK',
               className: 'num',
               sort: true,
               sortValue: (r) => r.ton_hien_tai,
@@ -384,11 +450,15 @@ function DayTonXau({ filters, onSnapChange, onStatusChange }) {
             },
           ]}
           footer={[
-            { colSpan: 4, content: `Tổng (${fmt.num(selSummary.so_ma)} mã · đẩy ${fmt.num(selSummary.so_ma_da_day)})` },
+            {
+              colSpan: isVn ? 3 : 4,
+              content: `Tổng (${fmt.num(selSummary.so_ma)} SPU · đẩy ${fmt.num(selSummary.so_ma_da_day)})`,
+            },
             { className: 'num', content: fmt.num(selSummary.ton_luc_chot) },
             { className: 'num', content: fmt.moneyFull(selSummary.gt_luc_chot) },
-            { className: 'num', content: fmt.num(selSummary.don_chot) },
+            { className: 'num', content: fmt.num(selSummary.sl_ban_sau_chot) },
             { className: 'num', content: fmt.moneyFull(selSummary.dt_sau_chot) },
+            { className: 'num', content: fmt.num(selSummary.don_chot) },
             { className: 'num', content: fmt.num(selSummary.ton_hien_tai) },
             { className: 'num', content: fmt.num(selSummary.sl_giam_ton) },
           ]}

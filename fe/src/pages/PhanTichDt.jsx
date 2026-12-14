@@ -3,6 +3,7 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import SmartbiSection from '../components/SmartbiSection';
 
 function withNvRank(rows) {
   const list = rows || [];
@@ -175,9 +176,10 @@ function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, soDonLabel,
   );
 }
 
-function PhanTichDt({ filters }) {
+function PhanTichDt({ filters, project }) {
   const { data, error, loading } = useApi('/api/phan-tich-dt', filters);
   const [nvPop, setNvPop] = useState(null);
+  const isVn = (project || 'global') === 'vietnam';
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) return <div className="loading">Đang tải…</div>;
@@ -394,6 +396,8 @@ function PhanTichDt({ filters }) {
           />
         </div>
       </div>
+
+      {isVn ? <SmartbiSection from={filters?.from} to={filters?.to} /> : null}
 
       <div className="card pt-nv-star-card">
         <h2>

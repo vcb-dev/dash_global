@@ -310,6 +310,7 @@ export default function App() {
     setPkNow('All');
     setNhomNow('All');
     setMaNow('All');
+    setNgaySnapshot('');
   }, [project]);
 
   const validDays = filterOpts.data_days || [];
@@ -1076,13 +1077,14 @@ export default function App() {
               {page === 'hanh-dong' ? (
                 <HanhDong filters={filters} onSnapChange={setSnapNow} />
               ) : null}
-              {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} /> : null}
+              {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} project={project} /> : null}
               {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
               {page === 'san-pham' ? <SanPham filters={filters} /> : null}
               {page === 'ton-kho' ? <TonKho filters={filters} /> : null}
               {page === 'day-ton-xau' ? (
                 <DayTonXau
                   filters={filters}
+                  project={project}
                   onSnapChange={setSnapNow}
                   onStatusChange={setDayStatusNow}
                 />

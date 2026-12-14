@@ -3017,173 +3017,387 @@ async function phanTichDoanhThu(q) {
   }
 }
 
-/** Trang Tồn xấu đã đẩy — cohort snapshot + tiến độ đơn chốt sau chốt. */
+/** Trang Tồn xấu đã đẩy — cohort tồn cuối kỳ tại ngày chốt (mặc định 30 ngày trước) + tiến độ đẩy tới cuối kỳ. */
 async function dayTonXau(q) {
   const { from, to } = parseRange(q);
+  const shiftYmd = (ymd, days) => {
+    const d = new Date(`${ymd}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const diffDays = (a, b) =>
+    Math.max(0, Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 86400000));
+  const kyLabelOf = (ymd) => {
+    const day = Number(ymd.slice(8, 10));
+    if (day <= 10) return '1. Đầu tháng';
+    if (day <= 20) return '2. Giữa tháng';
+    return '3. Cuối tháng';
+  };
+
   return withDb(async (c) => {
-    let snaps = [];
+    const asOf = await tonCuoiKyNgay(from, to, q.kho);
+    if (!asOf) {
+      return {
+        from,
+        to,
+        asOf: null,
+        snap: null,
+        snap30: null,
+        snapshots: [],
+        kpi: null,
+        byKho: [],
+        rows: [],
+        note: 'Chưa có tồn kho cuối kỳ trong khoảng ngày đã chọn.',
+      };
+    }
+
+    const invScopeT = sqlTonKhoScope('t');
+    const pDates = [asOf];
+    let khoDateWhere = '';
+    if (q.kho && q.kho !== 'All') khoDateWhere = ` AND t.kho = ${pushParams(pDates, q.kho)}`;
+    const invDates = (
+      await c.query(
+        `SELECT DISTINCT t.ngay::text AS d
+         FROM ${fq('fact_ton_kho_moi_nhat')} t
+         WHERE t.ngay <= $1::date ${invScopeT} ${khoDateWhere}
+         ORDER BY d DESC`,
+        pDates
+      )
+    ).rows.map((r) => r.d);
+
+    let savedSnaps = [];
     try {
-      snaps = (
+      savedSnaps = (
         await c.query(
-          `
-          SELECT ngay_snapshot::text AS ngay_snapshot,
-                 coalesce(ky_trong_thang::text, '') AS ky_trong_thang,
-                 so_ma, so_ma_da_day, so_ma_chua_day,
-                 ton_luc_chot::float, gt_luc_chot::float,
-                 coalesce(sl_ban_sau_chot, 0)::float AS don_chot,
-                 coalesce(dt_sau_chot, 0)::float AS dt_sau_chot,
-                 ton_hien_tai::float,
-                 ngay_kiem_tra::text AS ngay_kiem_tra
-          FROM ${fq('vw_day_ton_xau_tong')}
-          ORDER BY ngay_snapshot DESC`
+          `SELECT ngay_snapshot::text AS ngay_snapshot,
+                  coalesce(max(ky_trong_thang)::text, '') AS ky_trong_thang,
+                  count(*)::int AS so_ma
+           FROM ${fq('snapshot_ton_xau')}
+           WHERE ngay_snapshot <= $1::date
+           GROUP BY ngay_snapshot
+           ORDER BY ngay_snapshot DESC`,
+          [asOf]
         )
       ).rows;
-    } catch (e) {
+    } catch (_) {
+      savedSnaps = [];
+    }
+    const savedMap = new Map(savedSnaps.map((s) => [s.ngay_snapshot, s]));
+
+    const target30 = shiftYmd(asOf, -30);
+    let snap30 = invDates.find((d) => d <= target30) || null;
+    if (!snap30 && invDates.length > 1) {
+      snap30 = invDates.find((d) => d < asOf) || null;
+    }
+
+    const reqSnap =
+      q.ngay_snapshot && /^\d{4}-\d{2}-\d{2}$/.test(q.ngay_snapshot) ? q.ngay_snapshot : null;
+    const validSet = new Set([...invDates, ...savedSnaps.map((s) => s.ngay_snapshot)]);
+    let snap = reqSnap && validSet.has(reqSnap) ? reqSnap : null;
+    if (!snap) {
+      snap =
+        (snap30 && snap30 < asOf ? snap30 : null) ||
+        savedSnaps.find((s) => s.ngay_snapshot < asOf)?.ngay_snapshot ||
+        invDates.find((d) => d < asOf) ||
+        invDates[0] ||
+        savedSnaps[0]?.ngay_snapshot ||
+        null;
+    }
+
+    if (!snap) {
       return {
         from,
         to,
+        asOf,
         snap: null,
+        snap30: null,
         snapshots: [],
         kpi: null,
+        byKho: [],
         rows: [],
-        note: `Chưa có view vw_day_ton_xau_tong: ${e.message}`,
+        note: 'Chưa đủ lịch sử tồn kho cuối kỳ để đối chiếu kỳ trước.',
       };
     }
 
-    let snap = q.ngay_snapshot || null;
-    if (!snap) {
-      // Ưu tiên kỳ chốt TRƯỚC ngày `to` để còn cửa sổ "sau chốt" đo đã đẩy
-      const hit =
-        snaps.find((s) => s.ngay_snapshot < to) ||
-        snaps.find((s) => s.ngay_snapshot <= to) ||
-        snaps[0];
-      snap = hit ? hit.ngay_snapshot : null;
+    // Gom danh sách kỳ chốt gợi ý: 30 ngày trước + các kỳ đã chốt + mốc 01/15/cuối tháng gần đây
+    const candSet = new Set();
+    if (snap30 && snap30 < asOf) candSet.add(snap30);
+    if (snap) candSet.add(snap);
+    for (const s of savedSnaps) {
+      if (s.ngay_snapshot < asOf) candSet.add(s.ngay_snapshot);
     }
-    if (!snap) {
-      return {
-        from,
-        to,
-        snap: null,
-        snapshots: [],
-        kpi: null,
-        rows: [],
-        note: 'Chưa có snapshot tồn xấu — chạy chốt kỳ trước.',
-      };
+    const minMilestone = shiftYmd(asOf, -120);
+    for (const d of invDates) {
+      if (d >= asOf || d < minMilestone) continue;
+      const day = d.slice(8, 10);
+      const isMonthEnd = shiftYmd(d, 1).slice(8, 10) === '01';
+      if (day === '01' || day === '15' || isMonthEnd) candSet.add(d);
     }
-    const tong = snaps.find((s) => s.ngay_snapshot === snap) || snaps[0] || null;
 
-    const p = [snap];
-    let statusWhere = '';
-    if (q.trang_thai_day && q.trang_thai_day !== 'All') {
-      statusWhere = ` AND v.trang_thai_day = ${pushParams(p, q.trang_thai_day)}`;
-    }
-    let khoWhere = '';
+    const snapshots = [...candSet]
+      .sort((a, b) => b.localeCompare(a))
+      .map((d) => {
+        const sv = savedMap.get(d);
+        return {
+          ngay_snapshot: d,
+          ky_trong_thang: kyLabelOf(d),
+          is_30d: d === snap30,
+          days_window: diffDays(d, asOf),
+          so_ma: sv ? Number(sv.so_ma) || 0 : null,
+          so_ma_da_day: null,
+        };
+      });
+
+    // VN gộp toàn công ty theo SPU (trên UI lọc Kho qua filter bar); Global tách từng kho Thái/Nhật.
+    const perKho = currentSchema() !== 'vietnam';
+
+    // $1 = snap, $2 = asOf
+    const p = [snap, asOf];
+    let khoWhereT = '';
+    let khoWhereF = '';
+    let khoWhereDon = '';
     if (q.kho && q.kho !== 'All') {
-      khoWhere = ` AND v.kho = ${pushParams(p, q.kho)}`;
+      const kp = pushParams(p, q.kho);
+      khoWhereT = ` AND t.kho = ${kp}`;
+      khoWhereF = ` AND f.kho = ${kp}`;
+      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${kp}` : ` AND ct.kho = ${kp}`;
     }
 
-    const rows = (
+    let dimExtraWhere = '';
+    if (q.phan_nhom && q.phan_nhom !== 'All') {
+      dimExtraWhere += ` AND d.chung_loai = ${pushParams(p, q.phan_nhom)}`;
+    } else {
+      dimExtraWhere += ` AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'`;
+    }
+    if (q.ma_cu_moi && q.ma_cu_moi !== 'All') {
+      dimExtraWhere += ` AND coalesce(nullif(btrim(d.ma_cu_moi),''),'Mã cũ') = ${pushParams(p, q.ma_cu_moi)}`;
+    }
+    if (q.spu && q.spu !== 'All') {
+      dimExtraWhere += ` AND ts.spu_key = ${pushParams(p, String(q.spu).trim().toUpperCase())}`;
+    }
+
+    const donSauCte =
+      currentSchema() === 'vietnam'
+        ? `
+      don_sau AS MATERIALIZED (
+        SELECT ol.spu AS spu_key,
+               ${perKho ? "coalesce(l.name, '') AS kho," : "''::text AS kho,"}
+               count(DISTINCT ol.order_key)::float AS don_chot_sau_chot
+        FROM ${fq('fact_order_line')} ol
+        JOIN ${fq('fact_order')} o ON o.order_key = ol.order_key
+        LEFT JOIN ${fq('dim_location')} l ON l.location_key = ol.location_key
+        WHERE o.cancelled_at IS NULL
+          AND ol.date_key > $1::date AND ol.date_key <= $2::date
+          AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = l.name)
+          ${khoWhereDon}
+        GROUP BY ol.spu${perKho ? ', l.name' : ''}
+      )`
+        : `
+      don_sau AS MATERIALIZED (
+        SELECT ct.spu_key,
+               ${perKho ? 'ct.kho,' : "''::text AS kho,"}
+               count(DISTINCT ct.order_id) FILTER (
+                 WHERE o.trang_thai_ten NOT IN ('canceled', 'returned')
+               )::float AS don_chot_sau_chot
+        FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
+        JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
+        WHERE ct.ngay > $1::date AND ct.ngay <= $2::date
+          ${sqlTonKhoScope('ct')} ${khoWhereDon}
+        GROUP BY ct.spu_key${perKho ? ', ct.kho' : ''}
+      )`;
+
+    const allRows = (
       await c.query(
         `
-        SELECT v.spu_key,
-               v.ten_san_pham,
-               coalesce(v.kho, '') AS kho,
-               v.ngay_snapshot::text AS ngay_snapshot,
-               coalesce(v.ky_trong_thang::text, '') AS ky_trong_thang,
-               v.ton_luc_chot::float,
-               v.gt_luc_chot::float,
-               coalesce(v.sl_ban_sau_chot, 0)::float AS don_chot,
-               coalesce(v.dt_sau_chot, 0)::float AS dt_sau_chot,
-               v.trang_thai_day,
-               v.ton_hien_tai::float,
-               v.sl_giam_ton::float
-        FROM ${fq('vw_day_ton_xau')} v
-        WHERE v.ngay_snapshot = $1::date ${statusWhere} ${khoWhere}
-        ORDER BY
-          v.kho,
-          CASE WHEN v.trang_thai_day = 'Đã đẩy' THEN 0 ELSE 1 END,
-          coalesce(v.sl_ban_sau_chot, 0) DESC,
-          v.ton_luc_chot DESC,
-          v.spu_key`,
+      WITH metric_before AS MATERIALIZED (
+        SELECT f.spu_key,
+               ${perKho ? 'f.kho,' : "''::text AS kho,"}
+               coalesce(sum(f.so_luong), 0)::float AS sl_30
+        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        WHERE f.ngay BETWEEN ($1::date - INTERVAL '1 month')::date AND $1::date
+          ${sqlTonKhoScope('f')} ${khoWhereF}
+        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
+      ),
+      ton_snap AS MATERIALIZED (
+        SELECT t.spu_key,
+               ${perKho ? 't.kho,' : "''::text AS kho,"}
+               sum(t.inventory_qty)::float AS ton_luc_chot,
+               sum(t.inventory_value)::float AS gt_luc_chot
+        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        WHERE t.ngay = $1::date
+          ${sqlTonKhoScope('t')} ${khoWhereT}
+        GROUP BY t.spu_key${perKho ? ', t.kho' : ''}
+        HAVING sum(t.inventory_qty) > 0
+      ),
+      cohort AS MATERIALIZED (
+        SELECT ts.spu_key, ts.kho, d.ten_san_pham,
+               ts.ton_luc_chot, ts.gt_luc_chot
+        FROM ton_snap ts
+        JOIN ${fq('dim_spu')} d ON d.spu_key = ts.spu_key
+        LEFT JOIN metric_before m ON m.spu_key = ts.spu_key AND m.kho = ts.kho
+        WHERE coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
+          AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Xi')
+          AND coalesce(d.loai_tru_doanh_thu, false) = false
+          AND (d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= ($1::date - INTERVAL '30 days')::date)
+          AND coalesce(m.sl_30, 0) <= 0
+          ${dimExtraWhere}
+      ),
+      ban_sau AS MATERIALIZED (
+        SELECT f.spu_key,
+               ${perKho ? 'f.kho,' : "''::text AS kho,"}
+               coalesce(sum(f.so_luong), 0)::float AS sl_ban_sau_chot,
+               coalesce(sum(f.order_revenue_vnd), 0)::float AS dt_sau_chot,
+               coalesce(sum(f.don_chot), 0)::float AS line_chot
+        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        WHERE f.ngay > $1::date AND f.ngay <= $2::date
+          ${sqlTonKhoScope('f')} ${khoWhereF}
+        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
+      ),
+      ${donSauCte},
+      ton_end AS MATERIALIZED (
+        SELECT t.spu_key,
+               ${perKho ? 't.kho,' : "''::text AS kho,"}
+               sum(t.inventory_qty)::float AS ton_hien_tai,
+               sum(t.inventory_value)::float AS gt_hien_tai
+        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        WHERE t.ngay = $2::date
+          ${sqlTonKhoScope('t')} ${khoWhereT}
+        GROUP BY t.spu_key${perKho ? ', t.kho' : ''}
+        HAVING sum(t.inventory_qty) <> 0
+      )
+      SELECT c.spu_key,
+             c.ten_san_pham,
+             coalesce(c.kho, '') AS kho,
+             $1::text AS ngay_snapshot,
+             c.ton_luc_chot,
+             c.gt_luc_chot,
+             coalesce(
+               ds.don_chot_sau_chot,
+               CASE WHEN coalesce(b.sl_ban_sau_chot, 0) > 0 THEN b.line_chot ELSE 0 END,
+               0
+             )::float AS don_chot,
+             coalesce(b.sl_ban_sau_chot, 0)::float AS sl_ban_sau_chot,
+             coalesce(b.dt_sau_chot, 0)::float AS dt_sau_chot,
+             coalesce(te.ton_hien_tai, 0)::float AS ton_hien_tai,
+             coalesce(te.gt_hien_tai, 0)::float AS gt_hien_tai,
+             greatest(c.ton_luc_chot - coalesce(te.ton_hien_tai, 0), 0)::float AS sl_giam_ton,
+             greatest(c.gt_luc_chot - coalesce(te.gt_hien_tai, 0), 0)::float AS gt_giam_ton,
+             least(c.ton_luc_chot, greatest(coalesce(b.sl_ban_sau_chot, 0), 0))::float AS sl_day_ban,
+             CASE
+               WHEN c.ton_luc_chot > 0
+                 THEN c.gt_luc_chot * (least(c.ton_luc_chot, greatest(coalesce(b.sl_ban_sau_chot, 0), 0)) / c.ton_luc_chot)
+               ELSE 0
+             END::float AS gt_da_day,
+             CASE
+               WHEN coalesce(b.sl_ban_sau_chot, 0) > 0 OR coalesce(ds.don_chot_sau_chot, 0) >= 1
+                 THEN 'Đã đẩy'
+               ELSE 'Chưa đẩy'
+             END AS trang_thai_day
+      FROM cohort c
+      LEFT JOIN ban_sau b ON b.spu_key = c.spu_key AND b.kho = c.kho
+      LEFT JOIN don_sau ds ON ds.spu_key = c.spu_key AND ds.kho = c.kho
+      LEFT JOIN ton_end te ON te.spu_key = c.spu_key AND te.kho = c.kho
+      ORDER BY
+        CASE WHEN coalesce(b.sl_ban_sau_chot, 0) > 0 OR coalesce(ds.don_chot_sau_chot, 0) >= 1 THEN 0 ELSE 1 END,
+        coalesce(b.sl_ban_sau_chot, 0) DESC,
+        c.gt_luc_chot DESC,
+        c.spu_key`,
         p
       )
     ).rows;
 
-    let byKho = [];
-    try {
-      const pK = [snap];
-      let stK = '';
-      if (q.trang_thai_day && q.trang_thai_day !== 'All') {
-        stK = ` AND v.trang_thai_day = ${pushParams(pK, q.trang_thai_day)}`;
-      }
-      byKho = (
-        await c.query(
-          `
-          SELECT coalesce(v.kho, '—') AS kho,
-                 count(*)::int AS so_ma,
-                 count(*) FILTER (WHERE v.trang_thai_day = 'Đã đẩy')::int AS so_ma_da_day,
-                 count(*) FILTER (WHERE v.trang_thai_day = 'Chưa đẩy')::int AS so_ma_chua_day,
-                 coalesce(sum(v.ton_luc_chot), 0)::float AS ton_luc_chot,
-                 coalesce(sum(v.gt_luc_chot), 0)::float AS gt_luc_chot,
-                 coalesce(sum(v.sl_ban_sau_chot), 0)::float AS don_chot,
-                 coalesce(sum(v.dt_sau_chot), 0)::float AS dt_sau_chot,
-                 coalesce(sum(v.ton_hien_tai), 0)::float AS ton_hien_tai
-          FROM ${fq('vw_day_ton_xau')} v
-          WHERE v.ngay_snapshot = $1::date ${stK}
-            AND coalesce(v.kho, '') <> ''
-          GROUP BY v.kho
-          ORDER BY v.kho`,
-          pK
-        )
-      ).rows;
-    } catch (_) {
-      byKho = [];
+    const activeSnapIdx = snapshots.findIndex((s) => s.ngay_snapshot === snap);
+    if (activeSnapIdx >= 0) {
+      snapshots[activeSnapIdx].so_ma = allRows.length;
+      snapshots[activeSnapIdx].so_ma_da_day = allRows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
     }
 
-    const kpiFromRows = () => {
-      const so_ma = rows.length;
-      const so_ma_da_day = rows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
-      return {
-        so_ma,
-        so_ma_da_day,
-        so_ma_chua_day: so_ma - so_ma_da_day,
-        ton_luc_chot: rows.reduce((s, r) => s + (Number(r.ton_luc_chot) || 0), 0),
-        gt_luc_chot: rows.reduce((s, r) => s + (Number(r.gt_luc_chot) || 0), 0),
-        don_chot: rows.reduce((s, r) => s + (Number(r.don_chot) || 0), 0),
-        dt_sau_chot: rows.reduce((s, r) => s + (Number(r.dt_sau_chot) || 0), 0),
-        ton_hien_tai: rows.reduce((s, r) => s + (Number(r.ton_hien_tai) || 0), 0),
-        ngay_kiem_tra: tong?.ngay_kiem_tra || null,
-        ky_trong_thang: tong?.ky_trong_thang || '',
-        ty_le_day: so_ma ? so_ma_da_day / so_ma : null,
+    const status = q.trang_thai_day && q.trang_thai_day !== 'All' ? q.trang_thai_day : 'All';
+    const rows = status !== 'All' ? allRows.filter((r) => r.trang_thai_day === status) : allRows;
+
+    const khoMap = new Map();
+    for (const r of rows) {
+      if (!r.kho) continue;
+      const cur = khoMap.get(r.kho) || {
+        kho: r.kho,
+        so_ma: 0,
+        so_ma_da_day: 0,
+        so_ma_chua_day: 0,
+        ton_luc_chot: 0,
+        gt_luc_chot: 0,
+        don_chot: 0,
+        sl_ban_sau_chot: 0,
+        sl_day_ban: 0,
+        gt_da_day: 0,
+        dt_sau_chot: 0,
+        ton_hien_tai: 0,
+        gt_hien_tai: 0,
+        sl_giam_ton: 0,
+        gt_giam_ton: 0,
       };
+      cur.so_ma += 1;
+      if (r.trang_thai_day === 'Đã đẩy') cur.so_ma_da_day += 1;
+      else cur.so_ma_chua_day += 1;
+      cur.ton_luc_chot += Number(r.ton_luc_chot) || 0;
+      cur.gt_luc_chot += Number(r.gt_luc_chot) || 0;
+      cur.don_chot += Number(r.don_chot) || 0;
+      cur.sl_ban_sau_chot += Number(r.sl_ban_sau_chot) || 0;
+      cur.sl_day_ban += Number(r.sl_day_ban) || 0;
+      cur.gt_da_day += Number(r.gt_da_day) || 0;
+      cur.dt_sau_chot += Number(r.dt_sau_chot) || 0;
+      cur.ton_hien_tai += Number(r.ton_hien_tai) || 0;
+      cur.gt_hien_tai += Number(r.gt_hien_tai) || 0;
+      cur.sl_giam_ton += Number(r.sl_giam_ton) || 0;
+      cur.gt_giam_ton += Number(r.gt_giam_ton) || 0;
+      khoMap.set(r.kho, cur);
+    }
+    const byKho = [...khoMap.values()].sort((a, b) => a.kho.localeCompare(b.kho, 'vi'));
+
+    const sumKey = (arr, k) => arr.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+    const so_ma = rows.length;
+    const so_ma_da_day = rows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
+    const ton_luc_chot = sumKey(rows, 'ton_luc_chot');
+    const sl_day_ban = sumKey(rows, 'sl_day_ban');
+    const daysWindow = diffDays(snap, asOf);
+
+    const kpi = {
+      so_ma,
+      so_ma_da_day,
+      so_ma_chua_day: so_ma - so_ma_da_day,
+      ton_luc_chot,
+      gt_luc_chot: sumKey(rows, 'gt_luc_chot'),
+      don_chot: sumKey(rows, 'don_chot'),
+      sl_ban_sau_chot: sumKey(rows, 'sl_ban_sau_chot'),
+      sl_day_ban,
+      gt_da_day: sumKey(rows, 'gt_da_day'),
+      dt_sau_chot: sumKey(rows, 'dt_sau_chot'),
+      ton_hien_tai: sumKey(rows, 'ton_hien_tai'),
+      gt_hien_tai: sumKey(rows, 'gt_hien_tai'),
+      sl_giam_ton: sumKey(rows, 'sl_giam_ton'),
+      gt_giam_ton: sumKey(rows, 'gt_giam_ton'),
+      ngay_kiem_tra: asOf,
+      ky_trong_thang: kyLabelOf(snap),
+      days_window: daysWindow,
+      is_30d: snap === snap30,
+      ty_le_day: so_ma ? so_ma_da_day / so_ma : null,
+      ty_le_day_sl: ton_luc_chot ? sl_day_ban / ton_luc_chot : null,
     };
 
     return {
       from,
       to,
+      asOf,
       snap,
-      snapshots: snaps,
-      kpi:
-        q.kho && q.kho !== 'All'
-          ? kpiFromRows()
-          : tong
-            ? {
-                so_ma: tong.so_ma,
-                so_ma_da_day: tong.so_ma_da_day,
-                so_ma_chua_day: tong.so_ma_chua_day,
-                ton_luc_chot: tong.ton_luc_chot,
-                gt_luc_chot: tong.gt_luc_chot,
-                don_chot: tong.don_chot,
-                dt_sau_chot: tong.dt_sau_chot,
-                ton_hien_tai: tong.ton_hien_tai,
-                ngay_kiem_tra: tong.ngay_kiem_tra,
-                ky_trong_thang: tong.ky_trong_thang,
-                ty_le_day: tong.so_ma ? tong.so_ma_da_day / tong.so_ma : null,
-              }
-            : kpiFromRows(),
-      byKho,
+      snap30,
+      daysWindow,
+      perKho,
+      snapshots,
+      kpi,
+      byKho: perKho ? byKho : [],
       rows,
-      note: 'Tồn xấu chốt theo từng kho (Thái/Nhật tách). Đã đẩy = ≥1 đơn chốt sau snapshot tại đúng kho đó.',
+      note: perKho
+        ? `Cohort tồn xấu tại ${snap} (tồn > 0, không bán 1 tháng trước đó) — đo đẩy từ ${snap} → ${asOf} (${daysWindow} ngày).`
+        : `Cohort tồn xấu toàn VN tại ${snap} (tồn > 0, không bán 1 tháng trước đó) — đo đẩy từ ${snap} → ${asOf} (${daysWindow} ngày).`,
     };
   });
 }
