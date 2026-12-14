@@ -2022,9 +2022,10 @@ async function hangDangVe(q) {
       } else if (q.flag_eta === 'Còn hạn') where += ` AND po.han_giao > CURRENT_DATE + 7`;
     }
 
-    const kpi = (
-      await c.query(
-        `
+    // 4 query dưới đây độc lập (cùng đọc fact_po_moi_nhat, p đã dựng xong) →
+    // chạy song song 1 lớp round-trip thay vì 4 lớp nối tiếp.
+    const qKpi = c.query(
+      `
       SELECT count(DISTINCT po.ma_po)::int AS so_po,
              coalesce(sum(po.so_luong_con_thieu),0)::float AS dang_ve,
              coalesce(sum(po.so_luong_con_thieu) FILTER (WHERE po.han_giao < CURRENT_DATE),0)::float AS qua_han,
@@ -2034,16 +2035,13 @@ async function hangDangVe(q) {
       FROM ${fq('fact_po_moi_nhat')} po
       LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = po.spu_key
       WHERE coalesce(po.so_luong_con_thieu,0) > 0 ${where}`,
-        p
-      )
-    ).rows[0];
+      p
+    );
 
-    let lead_time_tb = null;
-    let ty_le_nhan = null;
-    try {
-      const ncc = (
-        await c.query(
-          `
+    // Lead time NCC — quét cả bảng, không có tham số; lỗi thì bỏ qua (null).
+    const qNcc = c
+      .query(
+        `
           SELECT
             avg(
               CASE WHEN po.ngay_dat IS NOT NULL AND po.han_giao IS NOT NULL
@@ -2055,18 +2053,11 @@ async function hangDangVe(q) {
                       / nullif(sum(coalesce(po.so_luong_dat,0)),0)::float END AS ty_le_nhan
           FROM ${fq('fact_po_moi_nhat')} po
           WHERE coalesce(po.so_luong_dat,0) > 0`
-        )
-      ).rows[0];
-      lead_time_tb = ncc?.lead_time_tb ?? null;
-      ty_le_nhan = ncc?.ty_le_nhan ?? null;
-    } catch (_) {
-      /* ignore */
-    }
-    Object.assign(kpi, { lead_time_tb, ty_le_nhan });
+      )
+      .catch(() => ({ rows: [{}] }));
 
-    const bySpu = (
-      await c.query(
-        `
+    const qBySpu = c.query(
+      `
       SELECT po.spu_key, coalesce(d.ten_san_pham, po.spu_key) AS ten,
              sum(po.so_luong_con_thieu)::float AS sl
       FROM ${fq('fact_po_moi_nhat')} po
@@ -2074,13 +2065,11 @@ async function hangDangVe(q) {
       WHERE coalesce(po.so_luong_con_thieu,0) > 0 ${where}
       GROUP BY po.spu_key, coalesce(d.ten_san_pham, po.spu_key)
       ORDER BY sl DESC LIMIT 15`,
-        p
-      )
-    ).rows;
+      p
+    );
 
-    const rows = (
-      await c.query(
-        `
+    const qRows = c.query(
+      `
       SELECT po.ma_po, po.spu_key, po.sku, po.nha_cung_cap,
              po.han_giao::text AS han_giao,
              po.so_luong_con_thieu::float AS dang_ve,
@@ -2102,9 +2091,18 @@ async function hangDangVe(q) {
         po.han_giao,
         po.so_luong_con_thieu DESC
       LIMIT 300`,
-        p
-      )
-    ).rows;
+      p
+    );
+
+    const [kpiRes, nccRes, bySpuRes, rowsRes] = await Promise.all([qKpi, qNcc, qBySpu, qRows]);
+    const kpi = kpiRes.rows[0];
+    const ncc = nccRes.rows[0] || {};
+    Object.assign(kpi, {
+      lead_time_tb: ncc?.lead_time_tb ?? null,
+      ty_le_nhan: ncc?.ty_le_nhan ?? null,
+    });
+    const bySpu = bySpuRes.rows;
+    const rows = rowsRes.rows;
 
     return { asOf: to, kpi, bySpu, rows };
   });
@@ -3055,20 +3053,18 @@ async function dayTonXau(q) {
     const pDates = [asOf];
     let khoDateWhere = '';
     if (q.kho && q.kho !== 'All') khoDateWhere = ` AND t.kho = ${pushParams(pDates, q.kho)}`;
-    const invDates = (
-      await c.query(
+    // invDates và savedSnaps đều chỉ phụ thuộc asOf → chạy song song.
+    // savedSnaps lỗi (chưa có bảng snapshot) thì trả [] để không chặn luồng.
+    const [invDatesRes, savedSnapsRes] = await Promise.all([
+      c.query(
         `SELECT DISTINCT t.ngay::text AS d
          FROM ${fq('fact_ton_kho_moi_nhat')} t
          WHERE t.ngay <= $1::date ${invScopeT} ${khoDateWhere}
          ORDER BY d DESC`,
         pDates
-      )
-    ).rows.map((r) => r.d);
-
-    let savedSnaps = [];
-    try {
-      savedSnaps = (
-        await c.query(
+      ),
+      c
+        .query(
           `SELECT ngay_snapshot::text AS ngay_snapshot,
                   coalesce(max(ky_trong_thang)::text, '') AS ky_trong_thang,
                   count(*)::int AS so_ma
@@ -3078,10 +3074,10 @@ async function dayTonXau(q) {
            ORDER BY ngay_snapshot DESC`,
           [asOf]
         )
-      ).rows;
-    } catch (_) {
-      savedSnaps = [];
-    }
+        .catch(() => ({ rows: [] })),
+    ]);
+    const invDates = invDatesRes.rows.map((r) => r.d);
+    const savedSnaps = savedSnapsRes.rows;
     const savedMap = new Map(savedSnaps.map((s) => [s.ngay_snapshot, s]));
 
     const target30 = shiftYmd(asOf, -30);
@@ -4913,8 +4909,9 @@ async function xuatNhapTon(q) {
     const dimJoin = `LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = x.spu_key`;
 
     try {
-      const kpi = (
-        await c.query(
+      // 3 query cùng chạy lại coreCte nặng và độc lập nhau → chạy song song.
+      const [kpiRes, byKhoRes, rowRes] = await Promise.all([
+        c.query(
           `
           ${coreCte}
           SELECT
@@ -4932,11 +4929,8 @@ async function xuatNhapTon(q) {
           ${dimJoin}
           WHERE 1=1 ${filterSql}`,
           p
-        )
-      ).rows[0];
-
-      const byKho = (
-        await c.query(
+        ),
+        c.query(
           `
           ${coreCte}
           SELECT x.kho,
@@ -4954,11 +4948,9 @@ async function xuatNhapTon(q) {
           GROUP BY x.kho
           ORDER BY x.kho`,
           p
-        )
-      ).rows;
-
-      const rowRes = await c.query(
-        `
+        ),
+        c.query(
+          `
         ${coreCte}
         SELECT x.spu_key,
                coalesce(d.ten_san_pham, '') AS ten_san_pham,
@@ -4971,8 +4963,11 @@ async function xuatNhapTon(q) {
         WHERE 1=1 ${filterSql}
         ORDER BY x.ban DESC NULLS LAST, x.spu_key, x.kho
         LIMIT 3000`,
-        p
-      );
+          p
+        ),
+      ]);
+      const kpi = kpiRes.rows[0];
+      const byKho = byKhoRes.rows;
 
       const total = rowRes.rows[0]?._total ?? 0;
       const rows = rowRes.rows.map(({ _total, ...r }) => r);

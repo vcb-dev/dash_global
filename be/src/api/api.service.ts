@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
-import { runWithSchema, ALLOWED_SCHEMAS } from '../../lib/db';
+import { runWithSchema, ALLOWED_SCHEMAS, ENV } from '../../lib/db';
 import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
 import { ApiCacheService } from './api-cache.service';
@@ -77,8 +77,32 @@ export class ApiService {
     return { body, maxAge };
   }
 
-  /** Tính sẵn màn hình mặc định (toàn bộ khoảng dữ liệu) cho từng dự án. */
+  /** Các endpoint + param mặc định cần hâm sẵn — khớp đúng request FE bắn ở
+   *  lần bấm đầu (mọi bộ lọc = 'All', pheu mặc định do_theo='phat_sinh'). */
+  private warmTargets(from: string, to: string): Array<[string, Record<string, string>]> {
+    return [
+      ['/api/overview', { from, to }],
+      ['/api/san-pham', { from, to }],
+      ['/api/ton-kho', { from, to }],
+      ['/api/hang-dang-ve', { from, to }],
+      ['/api/xuat-nhap-ton', { from, to }],
+      ['/api/hanh-dong', { from, to }],
+      ['/api/phan-tich-dt', { from, to }],
+      ['/api/day-ton-xau', { from, to }],
+      ['/api/pheu-doanh-thu', { from, to, do_theo: 'phat_sinh' }],
+    ];
+  }
+
+  /** Hâm sẵn tất cả endpoint cho từng dự án, dùng đúng khoảng ngày FE mặc định
+   *  (WARM_FROM/WARM_TO; không set thì lấy min–max dữ liệu). Chạy tuần tự từng
+   *  trang để lúc khởi động/hâm nền không chiếm hết kết nối DB của người dùng. */
   async warmCache() {
+    // Khoảng ngày hâm sẵn phải TRÙNG khoảng FE dùng ở lần bấm đầu, nếu không
+    // key cache lệch → hâm vô ích. Mặc định mirror DEFAULT_FROM/DEFAULT_TO trong
+    // fe/src/App.jsx; đổi khoảng mặc định FE thì chỉnh WARM_FROM/WARM_TO trên
+    // Railway cho khớp (không cần build lại BE).
+    const warmFrom = String(ENV.WARM_FROM || '2026-10-01').trim();
+    const warmTo = String(ENV.WARM_TO || '2026-11-26').trim();
     for (const project of ALLOWED_SCHEMAS) {
       const load = (pathname: string, query: Record<string, string>) => {
         const q = { ...query, __project: project };
@@ -87,14 +111,16 @@ export class ApiService {
         );
       };
       try {
-        const filters = (await load('/api/filters', {})) as {
-          date_bounds?: { min?: string; max?: string };
-        };
-        const { min, max } = filters.date_bounds || {};
-        if (!min || !max) continue;
-        // Lần lượt từng trang để lúc khởi động không chiếm hết kết nối DB.
-        await load('/api/overview', { from: min, to: max });
-        await load('/api/pheu-doanh-thu', { from: min, to: max, do_theo: 'phat_sinh' });
+        // Hâm luôn /api/filters (FE gọi lúc mở app để dựng dropdown).
+        await load('/api/filters', {}).catch(() => {});
+        const from = warmFrom;
+        const to = warmTo;
+        if (!from || !to) continue;
+        for (const [pathname, query] of this.warmTargets(from, to)) {
+          await load(pathname, query).catch((e) =>
+            console.warn('warm cache:', project, pathname, e?.message || e),
+          );
+        }
       } catch (e) {
         console.warn('warm cache:', project, e.message);
       }
