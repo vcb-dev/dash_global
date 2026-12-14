@@ -123,19 +123,27 @@ function getUser(req) {
 }
 
 function cookieSecure() {
-  // Cross-site FE (Vercel) → BE (Railway) needs SameSite=None; Secure
   const fe = String(ENV.FE_ORIGIN || '');
   return /https:\/\//i.test(fe) || ENV.COOKIE_SECURE === '1';
 }
 
+function cookieSameSite() {
+  // Mặc định Lax (same-site): FE gọi BE qua proxy same-origin (Vercel rewrites
+  // /api,/auth → Railway) nên cookie session là first-party → Lax chạy ổn và
+  // KHÔNG bị trình duyệt chặn như cookie SameSite=None (third-party).
+  // Chỉ đặt COOKIE_SAMESITE=none khi FE gọi THẲNG BE khác domain (không qua proxy).
+  const v = String(ENV.COOKIE_SAMESITE || '').trim().toLowerCase();
+  if (v === 'none') return 'None';
+  if (v === 'strict') return 'Strict';
+  return 'Lax';
+}
+
 function sessionCookie(value, maxAge) {
-  // SameSite=None; Secure: FE↔BE khác domain (direct). Cũng OK khi proxy same-origin (Vercel).
   const parts = [`session=${value}`, 'Path=/', 'HttpOnly', `Max-Age=${maxAge}`];
-  if (cookieSecure()) {
-    parts.push('SameSite=None', 'Secure');
-  } else {
-    parts.push('SameSite=Lax');
-  }
+  const sameSite = cookieSameSite();
+  parts.push(`SameSite=${sameSite}`);
+  // SameSite=None bắt buộc Secure; Lax/Strict thêm Secure khi chạy HTTPS.
+  if (sameSite === 'None' || cookieSecure()) parts.push('Secure');
   return parts.join('; ');
 }
 
