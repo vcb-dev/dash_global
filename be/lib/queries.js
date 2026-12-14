@@ -3176,9 +3176,57 @@ async function dayTonXau(q) {
       dimExtraWhere += ` AND ts.spu_key = ${pushParams(p, String(q.spu).trim().toUpperCase())}`;
     }
 
-    const donSauCte =
+    // VN: loại đơn Xuất hủy (tags/note ~ xuất hủy) và đơn 0đ (subtotal_price <= 0: bảo hành/quà tặng) khỏi SL/DT đẩy.
+    const isXuatHuySql = `(lower(coalesce(o.tags,'')) ~ 'xuất\\s*h[uủ]y|xuat\\s*huy' OR lower(coalesce(o.note,'')) ~ 'xuất\\s*h[uủ]y|xuat\\s*huy')`;
+    const isValidVnSaleSql = `(NOT ${isXuatHuySql} AND coalesce(o.subtotal_price, 0) > 0)`;
+
+    const metricBeforeCte =
       currentSchema() === 'vietnam'
         ? `
+      metric_before AS MATERIALIZED (
+        SELECT ol.spu AS spu_key,
+               ${perKho ? "coalesce(l.name, '') AS kho," : "''::text AS kho,"}
+               coalesce(sum(ol.quantity), 0)::float AS sl_30
+        FROM ${fq('fact_order_line')} ol
+        JOIN ${fq('fact_order')} o ON o.order_key = ol.order_key
+        LEFT JOIN ${fq('dim_location')} l ON l.location_key = ol.location_key
+        WHERE o.cancelled_at IS NULL
+          AND ol.date_key BETWEEN ($1::date - INTERVAL '1 month')::date AND $1::date
+          AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = l.name)
+          AND ${isValidVnSaleSql}
+          ${khoWhereDon}
+        GROUP BY ol.spu${perKho ? ', l.name' : ''}
+      )`
+        : `
+      metric_before AS MATERIALIZED (
+        SELECT f.spu_key,
+               ${perKho ? 'f.kho,' : "''::text AS kho,"}
+               coalesce(sum(f.so_luong), 0)::float AS sl_30
+        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        WHERE f.ngay BETWEEN ($1::date - INTERVAL '1 month')::date AND $1::date
+          ${sqlTonKhoScope('f')} ${khoWhereF}
+        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
+      )`;
+
+    const banAndDonCte =
+      currentSchema() === 'vietnam'
+        ? `
+      ban_sau AS MATERIALIZED (
+        SELECT ol.spu AS spu_key,
+               ${perKho ? "coalesce(l.name, '') AS kho," : "''::text AS kho,"}
+               coalesce(sum(ol.quantity) FILTER (WHERE ${isValidVnSaleSql}), 0)::float AS sl_ban_sau_chot,
+               coalesce(sum(ol.line_amount) FILTER (WHERE ${isValidVnSaleSql}), 0)::float AS dt_sau_chot,
+               coalesce(sum(ol.quantity) FILTER (WHERE ${isXuatHuySql}), 0)::float AS sl_xuat_huy,
+               count(DISTINCT ol.order_key) FILTER (WHERE ${isValidVnSaleSql})::float AS line_chot
+        FROM ${fq('fact_order_line')} ol
+        JOIN ${fq('fact_order')} o ON o.order_key = ol.order_key
+        LEFT JOIN ${fq('dim_location')} l ON l.location_key = ol.location_key
+        WHERE o.cancelled_at IS NULL
+          AND ol.date_key > $1::date AND ol.date_key <= $2::date
+          AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = l.name)
+          ${khoWhereDon}
+        GROUP BY ol.spu${perKho ? ', l.name' : ''}
+      ),
       don_sau AS MATERIALIZED (
         SELECT ol.spu AS spu_key,
                ${perKho ? "coalesce(l.name, '') AS kho," : "''::text AS kho,"}
@@ -3189,10 +3237,23 @@ async function dayTonXau(q) {
         WHERE o.cancelled_at IS NULL
           AND ol.date_key > $1::date AND ol.date_key <= $2::date
           AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = l.name)
+          AND ${isValidVnSaleSql}
           ${khoWhereDon}
         GROUP BY ol.spu${perKho ? ', l.name' : ''}
       )`
         : `
+      ban_sau AS MATERIALIZED (
+        SELECT f.spu_key,
+               ${perKho ? 'f.kho,' : "''::text AS kho,"}
+               coalesce(sum(f.so_luong), 0)::float AS sl_ban_sau_chot,
+               coalesce(sum(f.order_revenue_vnd), 0)::float AS dt_sau_chot,
+               0::float AS sl_xuat_huy,
+               coalesce(sum(f.don_chot), 0)::float AS line_chot
+        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        WHERE f.ngay > $1::date AND f.ngay <= $2::date
+          ${sqlTonKhoScope('f')} ${khoWhereF}
+        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
+      ),
       don_sau AS MATERIALIZED (
         SELECT ct.spu_key,
                ${perKho ? 'ct.kho,' : "''::text AS kho,"}
@@ -3209,15 +3270,7 @@ async function dayTonXau(q) {
     const allRows = (
       await c.query(
         `
-      WITH metric_before AS MATERIALIZED (
-        SELECT f.spu_key,
-               ${perKho ? 'f.kho,' : "''::text AS kho,"}
-               coalesce(sum(f.so_luong), 0)::float AS sl_30
-        FROM ${fq('fact_doanh_thu_moi_nhat')} f
-        WHERE f.ngay BETWEEN ($1::date - INTERVAL '1 month')::date AND $1::date
-          ${sqlTonKhoScope('f')} ${khoWhereF}
-        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
-      ),
+      WITH ${metricBeforeCte},
       ton_snap AS MATERIALIZED (
         SELECT t.spu_key,
                ${perKho ? 't.kho,' : "''::text AS kho,"}
@@ -3242,18 +3295,7 @@ async function dayTonXau(q) {
           AND coalesce(m.sl_30, 0) <= 0
           ${dimExtraWhere}
       ),
-      ban_sau AS MATERIALIZED (
-        SELECT f.spu_key,
-               ${perKho ? 'f.kho,' : "''::text AS kho,"}
-               coalesce(sum(f.so_luong), 0)::float AS sl_ban_sau_chot,
-               coalesce(sum(f.order_revenue_vnd), 0)::float AS dt_sau_chot,
-               coalesce(sum(f.don_chot), 0)::float AS line_chot
-        FROM ${fq('fact_doanh_thu_moi_nhat')} f
-        WHERE f.ngay > $1::date AND f.ngay <= $2::date
-          ${sqlTonKhoScope('f')} ${khoWhereF}
-        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
-      ),
-      ${donSauCte},
+      ${banAndDonCte},
       ton_end AS MATERIALIZED (
         SELECT t.spu_key,
                ${perKho ? 't.kho,' : "''::text AS kho,"}
@@ -3277,6 +3319,7 @@ async function dayTonXau(q) {
                0
              )::float AS don_chot,
              coalesce(b.sl_ban_sau_chot, 0)::float AS sl_ban_sau_chot,
+             coalesce(b.sl_xuat_huy, 0)::float AS sl_xuat_huy,
              coalesce(b.dt_sau_chot, 0)::float AS dt_sau_chot,
              coalesce(te.ton_hien_tai, 0)::float AS ton_hien_tai,
              coalesce(te.gt_hien_tai, 0)::float AS gt_hien_tai,
@@ -3313,7 +3356,12 @@ async function dayTonXau(q) {
     }
 
     const status = q.trang_thai_day && q.trang_thai_day !== 'All' ? q.trang_thai_day : 'All';
-    const rows = status !== 'All' ? allRows.filter((r) => r.trang_thai_day === status) : allRows;
+    const rows =
+      status === 'Xuất hủy'
+        ? allRows.filter((r) => (Number(r.sl_xuat_huy) || 0) > 0)
+        : status !== 'All'
+          ? allRows.filter((r) => r.trang_thai_day === status)
+          : allRows;
 
     const khoMap = new Map();
     for (const r of rows) {
@@ -3368,6 +3416,7 @@ async function dayTonXau(q) {
       gt_luc_chot: sumKey(rows, 'gt_luc_chot'),
       don_chot: sumKey(rows, 'don_chot'),
       sl_ban_sau_chot: sumKey(rows, 'sl_ban_sau_chot'),
+      sl_xuat_huy: sumKey(rows, 'sl_xuat_huy'),
       sl_day_ban,
       gt_da_day: sumKey(rows, 'gt_da_day'),
       dt_sau_chot: sumKey(rows, 'dt_sau_chot'),

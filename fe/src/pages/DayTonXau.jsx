@@ -41,9 +41,20 @@ function kyShort(ky) {
   return s.replace(/^\d+\.\s*/, '');
 }
 
-function badgeDay(status) {
-  const s = status || '';
+function badgeDay(row) {
+  const s = row?.trang_thai_day || '';
+  const xh = Number(row?.sl_xuat_huy) || 0;
   if (s === 'Đã đẩy') return <span className="badge badge-ok">{s}</span>;
+  if (xh > 0) {
+    return (
+      <span
+        className="badge badge-muted"
+        title={`Xuất hủy ${fmt.num(xh)} SP — không tính bán/doanh thu đẩy`}
+      >
+        Xuất hủy
+      </span>
+    );
+  }
   return <span className="badge badge-warn">{s || '—'}</span>;
 }
 
@@ -128,6 +139,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             gt_luc_chot: rows.reduce((s, r) => s + (Number(r.gt_luc_chot) || 0), 0),
             don_chot: rows.reduce((s, r) => s + (Number(r.don_chot) || 0), 0),
             sl_ban_sau_chot: rows.reduce((s, r) => s + (Number(r.sl_ban_sau_chot) || 0), 0),
+            sl_xuat_huy: rows.reduce((s, r) => s + (Number(r.sl_xuat_huy) || 0), 0),
             sl_day_ban,
             gt_da_day: rows.reduce((s, r) => s + (Number(r.gt_da_day) || 0), 0),
             dt_sau_chot: rows.reduce((s, r) => s + (Number(r.dt_sau_chot) || 0), 0),
@@ -209,6 +221,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               ['All', 'Tất cả'],
               ['Đã đẩy', 'Đã đẩy'],
               ['Chưa đẩy', 'Chưa đẩy'],
+              ...(isVn ? [['Xuất hủy', 'Xuất hủy']] : []),
             ].map(([v, lab]) => (
               <button
                 key={v}
@@ -257,7 +270,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
           icon={Ico.warn}
           tone="warn"
           value={`${fmt.num(k.so_ma_chua_day)} mã`}
-          sub={`Còn ${fmt.num(k.ton_hien_tai)} SP (${fmt.money(k.gt_hien_tai)}) · Giảm ${fmt.num(k.sl_giam_ton)} SP`}
+          sub={`Còn ${fmt.num(k.ton_hien_tai)} SP (${fmt.money(k.gt_hien_tai)}) · Giảm ${fmt.num(k.sl_giam_ton)} SP${k.sl_xuat_huy ? ` (XH ${fmt.num(k.sl_xuat_huy)})` : ''}`}
         />
         <Kpi
           label={`DT đẩy tồn (${daysWin} ngày)`}
@@ -388,7 +401,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             {
               key: 'trang_thai_day',
               label: 'TT',
-              render: (r) => badgeDay(r.trang_thai_day),
+              render: (r) => badgeDay(r),
             },
             {
               key: 'ton_luc_chot',
