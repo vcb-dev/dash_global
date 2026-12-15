@@ -874,7 +874,9 @@ async function overviewImplSpuOnly(q, ctx) {
       ),
     () => {
       const pTc = [];
-      pushParams(pTc, sk);
+      const skPh = pushParams(pTc, sk);
+      const tcFrom = pushParams(pTc, from);
+      const tcTo = pushParams(pTc, to);
       let khoTc = '';
       if (q.kho && q.kho !== 'All') khoTc = ` AND o.kho = ${pushParams(pTc, q.kho)}`;
       return dbQuery(
@@ -882,10 +884,10 @@ async function overviewImplSpuOnly(q, ctx) {
       SELECT coalesce(sum(${sqlOrderDtClean('o')}), 0)::float AS dt, count(*)::int AS don
       FROM ${fq('fact_don_hang_moi_nhat')} o
       ${sqlJoinOrderDtClean('o')}
-      WHERE ${sqlTcPred('o')} ${khoTc}
+      WHERE ${sqlTcPred('o', tcFrom, tcTo)} ${khoTc}
         AND EXISTS (
           SELECT 1 FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
-          WHERE ct.order_id = o.order_id AND ct.spu_key = $1
+          WHERE ct.order_id = o.order_id AND ct.spu_key = ${skPh}
         )`,
         pTc
       );

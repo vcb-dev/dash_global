@@ -7,14 +7,25 @@ import DateRangeField from './components/DateRangeField';
 
 // Code-split từng trang dash — chỉ tải JS (gồm chart.js) khi mở trang đó,
 // giảm bundle lần đầu. Login giữ eager cho màn đăng nhập.
-const DayTonXau = lazy(() => import('./pages/DayTonXau'));
-const HangDangVe = lazy(() => import('./pages/HangDangVe'));
-const HanhDong = lazy(() => import('./pages/HanhDong'));
-const Overview = lazy(() => import('./pages/Overview'));
-const PhanTichDt = lazy(() => import('./pages/PhanTichDt'));
-const PheuDoanhThu = lazy(() => import('./pages/PheuDoanhThu'));
-const SanPham = lazy(() => import('./pages/SanPham'));
-const TonKho = lazy(() => import('./pages/TonKho'));
+// Mỗi loader khai báo một lần, dùng cho cả lazy() và prefetch chunk khi hover.
+const IMPORT_PAGE = {
+  'day-ton-xau': () => import('./pages/DayTonXau'),
+  'hang-dang-ve': () => import('./pages/HangDangVe'),
+  'hanh-dong': () => import('./pages/HanhDong'),
+  overview: () => import('./pages/Overview'),
+  'phan-tich-dt': () => import('./pages/PhanTichDt'),
+  'pheu-doanh-thu': () => import('./pages/PheuDoanhThu'),
+  'san-pham': () => import('./pages/SanPham'),
+  'ton-kho': () => import('./pages/TonKho'),
+};
+const DayTonXau = lazy(IMPORT_PAGE['day-ton-xau']);
+const HangDangVe = lazy(IMPORT_PAGE['hang-dang-ve']);
+const HanhDong = lazy(IMPORT_PAGE['hanh-dong']);
+const Overview = lazy(IMPORT_PAGE.overview);
+const PhanTichDt = lazy(IMPORT_PAGE['phan-tich-dt']);
+const PheuDoanhThu = lazy(IMPORT_PAGE['pheu-doanh-thu']);
+const SanPham = lazy(IMPORT_PAGE['san-pham']);
+const TonKho = lazy(IMPORT_PAGE['ton-kho']);
 
 const PAGES = [
   {
@@ -210,6 +221,21 @@ export default function App() {
   const pendingPatchRef = useRef({});
   const stateRef = useRef({});
   const filters = useMemo(() => applied, [applied]);
+
+  // Prefetch dữ liệu một trang khi hover/focus mục sidebar → lúc bấm thật thì
+  // data đã nằm sẵn trong cache (render tức thì thay vì chờ BE). api() tự cache
+  // + gộp request trùng nên gọi lặp lại là rẻ. id trang trùng path /api/<id>.
+  const prefetchPage = useCallback(
+    (id) => {
+      if (!id || id === page) return;
+      // Tải trước chunk JS của trang (lazy) để lần đầu vào không chờ tải module.
+      IMPORT_PAGE[id]?.().catch(() => {});
+      const f = id === 'pheu-doanh-thu' ? { ...filters, do_theo: doTheo } : filters;
+      api(`/api/${id}`, f).catch(() => {});
+    },
+    [filters, doTheo, page]
+  );
+
   const meta = PAGES.find((p) => p.id === page) || {};
   const navGroups = useMemo(() => groupPages(project), [project]);
   const allNavTitles = useMemo(() => navGroups.map((g) => g.title), [navGroups]);
@@ -868,6 +894,8 @@ export default function App() {
                         key={p.id}
                         href={`#${p.id}`}
                         className={page === p.id ? 'active' : ''}
+                        onMouseEnter={() => prefetchPage(p.id)}
+                        onFocus={() => prefetchPage(p.id)}
                         onClick={(e) => {
                           e.preventDefault();
                           setPage(p.id);
