@@ -98,6 +98,14 @@ function sqlNgayTaoDuTuoiPk(ngayTaoExpr, asOfParam, tenExpr, khoExpr = 'NULL') {
   return `(${ngayTaoExpr} IS NULL OR ${ngayTaoExpr} <= (${asOfParam}::date - (${days}) * INTERVAL '1 day')::date)`;
 }
 
+function overviewPkLuongBanFromByPk(byPkRows) {
+  return (byPkRows || []).map((r) => ({
+    phan_khuc: r.phan_khuc,
+    dt: Number(r.dt) || 0,
+    gt_ton: Number(r.gt_ton) || 0,
+  }));
+}
+
 /** Mã mới/cũ gắn theo ngày bán (khớp Sapo hơn dim tĩnh). Global vẫn dùng dim.ma_cu_moi. */
 function sqlMaCuMoiAtSale(fAlias = 'f', dimAlias = 'dx', createdAlias = 'cr') {
   if (currentSchema() !== 'vietnam') {
@@ -639,6 +647,15 @@ async function overview(q) {
     throw e;
   }
 }
+async function overviewQueryParallel(fns) {
+  const width = Math.max(2, Math.min(4, Number(ENV.OVERVIEW_PARALLEL || 3)));
+  const out = [];
+  for (let i = 0; i < fns.length; i += width) {
+    out.push(...(await Promise.all(fns.slice(i, i + width).map((fn) => fn()))));
+  }
+  return out;
+}
+
 async function overviewImpl(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days: periodDays } = prevRange(from, to);
@@ -739,9 +756,8 @@ async function overviewImpl(q) {
       spuPrevRes,
       poRes,
       tcRes,
-      pkLuongBanRes,
-    ] = await Promise.all([
-      (() => {
+    ] = await overviewQueryParallel([
+      () => {
         if (hasSpuFilter) {
           return dbQuery(
             `
@@ -765,8 +781,8 @@ async function overviewImpl(q) {
           AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
           pDon
         );
-      })(),
-      dbQuery(
+      },
+      () => dbQuery(
         `
       SELECT
         count(*)::int AS tong_dim,
@@ -782,7 +798,7 @@ async function overviewImpl(q) {
       WHERE 1=1 ${spuDim} ${spuActive}`,
         spuP
       ),
-      (() => {
+      () => {
         const pPk = spuP.slice();
         const pPkFrom = pushParams(pPk, from);
         const pPkTo = pushParams(pPk, to);
@@ -869,8 +885,8 @@ async function overviewImpl(q) {
         ORDER BY tinh_vao_tong DESC, so_ma DESC`,
           pPk
         );
-      })(),
-      (() => {
+      },
+      () => {
         const pBo = spuPBo.slice();
         const pTonBo = pushParams(pBo, tonAsOf);
         let tonKhoBo = sqlTonKhoScope('t');
@@ -905,8 +921,8 @@ async function overviewImpl(q) {
       ORDER BY bo_thu_cong DESC, coalesce(ton.sl_ton,0) DESC, coalesce(ban.dt,0) DESC, d.phan_khuc, d.spu_key`,
           pBo
         );
-      })(),
-      dbQuery(
+      },
+      () => dbQuery(
         `
       SELECT count(DISTINCT f.spu_key)::int AS so_spu_co_ban
       FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -914,7 +930,7 @@ async function overviewImpl(q) {
       WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}`,
         p
       ),
-      (() => {
+      () => {
         const pKho = [from, to];
         let khoOd = '';
         if (q.kho && q.kho !== 'All') khoOd = ` AND o.kho = ${pushParams(pKho, q.kho)}`;
@@ -957,8 +973,8 @@ async function overviewImpl(q) {
       ORDER BY dt DESC NULLS LAST`,
           pKho
         );
-      })(),
-      (() => {
+      },
+      () => {
         const maJoin =
           currentSchema() === 'vietnam'
             ? `LEFT JOIN (
@@ -979,8 +995,8 @@ async function overviewImpl(q) {
       GROUP BY 1 ORDER BY dt DESC`,
           pMa
         );
-      })(),
-      dbQuery(
+      },
+      () => dbQuery(
         `
       SELECT f.ngay::text AS ngay,
              coalesce(sum(f.order_revenue_vnd) FILTER (
@@ -1001,7 +1017,7 @@ async function overviewImpl(q) {
       GROUP BY f.ngay ORDER BY f.ngay`,
         pDailyExt
       ),
-      dbQuery(
+      () => dbQuery(
         `
       SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
       FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -1012,7 +1028,7 @@ async function overviewImpl(q) {
         AND coalesce(d.loai_tru_doanh_thu, false) = false`,
         pTg
       ),
-      (() => {
+      () => {
         if (hasSpuFilter) {
           return dbQuery(
             `
@@ -1036,8 +1052,8 @@ async function overviewImpl(q) {
           AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
           pPrevDon
         );
-      })(),
-      dbQuery(
+      },
+      () => dbQuery(
         `
       SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
       FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -1048,7 +1064,7 @@ async function overviewImpl(q) {
         AND coalesce(d.loai_tru_doanh_thu, false) = false`,
         pTgPrev
       ),
-      dbQuery(
+      () => dbQuery(
         `
       SELECT count(*)::int AS so_spu
       FROM ${fq('dim_spu')} d
@@ -1058,7 +1074,7 @@ async function overviewImpl(q) {
         ${notBoPrev}`,
         spuPPrev
       ),
-      dbQuery(
+      () => dbQuery(
         `
       SELECT coalesce(sum(po.so_luong_con_thieu),0)::float AS dang_ve,
              coalesce(sum(po.so_luong_con_thieu) FILTER (WHERE po.han_giao < CURRENT_DATE),0)::float AS qua_han
@@ -1067,7 +1083,7 @@ async function overviewImpl(q) {
       WHERE coalesce(po.so_luong_con_thieu,0) > 0 ${ffPo.where}`,
         pPo
       ),
-      dbQuery(
+      () => dbQuery(
         `
       SELECT coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt,
              count(*)::int AS don
@@ -1076,101 +1092,12 @@ async function overviewImpl(q) {
       WHERE ${sqlTcPred('o')} ${khoTc}`,
         pTc
       ),
-      (() => {
-        if (!tonAsOf) return Promise.resolve({ rows: [] });
-        const pLb = [to, from, to, tonAsOf];
-        const qNoPk = { ...q, phan_khuc: 'All' };
-        let wMetricSpu = sqlTonKhoScope('f');
-        let wMetricKho = sqlTonKhoScope('fm');
-        let wSale = '';
-        let wTon = sqlTonKhoScope('t');
-        if (q.kho && q.kho !== 'All') {
-          const k = pushParams(pLb, q.kho);
-          wMetricSpu += ` AND f.kho = ${k}`;
-          wMetricKho += ` AND fm.kho = ${k}`;
-          wSale += ` AND f.kho = ${k}`;
-          wTon += ` AND t.kho = ${k}`;
-        }
-        const dimChip = dimWhere(qNoPk, pLb, 'd');
-        wSale += dimChip;
-        wTon += dimChip;
-        const pkFromSl30 = (expr, ten = 'd.ten_san_pham', kho = 't.kho') =>
-          sqlPkFromSlBan(expr, ten, { kho });
-        const ngayTaoSp =
-          currentSchema() === 'vietnam'
-            ? 'coalesce(cr.ngay_tao, d.ngay_tao_ma)'
-            : 'd.ngay_tao_ma';
-        const createdJoin =
-          currentSchema() === 'vietnam'
-            ? `LEFT JOIN (
-          SELECT p.spu AS spu_key, min(p.created_at)::date AS ngay_tao
-          FROM ${fq('dim_product')} p GROUP BY 1
-        ) cr ON cr.spu_key = s.spu_key`
-            : '';
-        const pkDtBucket = sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', {
-          asOf: '$3',
-          ngayTao: ngayTaoSp,
-          withHangMoi: true,
-        });
-        return dbQuery(
-          `
-        WITH metric_spu AS (
-          SELECT f.spu_key, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
-          FROM ${fq('fact_doanh_thu_moi_nhat')} f
-          JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
-          WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')}
-            ${wMetricSpu}
-            AND ${notDichVuDtPred('d')}
-          GROUP BY f.spu_key
-        ),
-        sale AS (
-          SELECT f.spu_key, sum(f.order_revenue_vnd)::float AS dt
-          FROM ${fq('fact_doanh_thu_moi_nhat')} f
-          JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
-          WHERE f.ngay BETWEEN $2::date AND $3::date ${wSale}
-            AND ${notDichVuDtPred('d')}
-          GROUP BY f.spu_key
-        ),
-        dt_pk AS (
-          SELECT ${pkDtBucket} AS phan_khuc,
-                 coalesce(sum(s.dt), 0)::float AS dt
-          FROM sale s
-          JOIN ${fq('dim_spu')} d ON d.spu_key = s.spu_key
-          LEFT JOIN metric_spu m ON m.spu_key = s.spu_key
-          ${createdJoin}
-          GROUP BY 1
-        ),
-        metric_kho AS (
-          SELECT fm.spu_key, fm.kho, ${sqlSumSlInPkWindow('fm.so_luong', 'fm.ngay', '$4', 'd.ten_san_pham', 'fm.kho')} AS sl_30
-          FROM ${fq('fact_doanh_thu_moi_nhat')} fm
-          JOIN ${fq('dim_spu')} d ON d.spu_key = fm.spu_key
-          WHERE ${sqlMetricBanOuterWhere('fm.ngay', '$4')}
-            ${wMetricKho}
-          GROUP BY fm.spu_key, fm.kho
-        ),
-        ton_pk AS (
-          SELECT ${pkFromSl30('m.sl_30', 'd.ten_san_pham')} AS phan_khuc,
-                 coalesce(sum(t.inventory_value), 0)::float AS gt_ton
-          FROM ${fq('fact_ton_kho_moi_nhat')} t
-          JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-          LEFT JOIN metric_kho m ON m.spu_key = t.spu_key AND m.kho = t.kho
-          WHERE t.ngay = $4::date ${wTon}
-            ${sqlTonKhoDimIn('d', 't', { q: qNoPk, requireInventoryQty: true })}
-          GROUP BY 1
-        )
-        SELECT coalesce(d.phan_khuc, t.phan_khuc) AS phan_khuc,
-               coalesce(d.dt, 0)::float AS dt,
-               coalesce(t.gt_ton, 0)::float AS gt_ton
-        FROM dt_pk d
-        FULL OUTER JOIN ton_pk t ON t.phan_khuc = d.phan_khuc`,
-          pLb
-        );
-      })(),
     ]);
 
     const kpi = kpiRes.rows[0];
     const spuBreak = spuBreakRes.rows[0];
     const spuByPk = spuByPkRes.rows;
+    const pkLuongBanRows = overviewPkLuongBanFromByPk(spuByPk);
     const spuBo = spuBoRes.rows;
     const spuBanKy = spuBanKyRes.rows[0];
     const byKho = byKhoRes.rows;
@@ -1395,7 +1322,7 @@ async function overviewImpl(q) {
       byKho,
       byMa,
       daily,
-      pkLuongBan: pkLuongBanRes.rows,
+      pkLuongBan: pkLuongBanRows,
     };
   }
 }
