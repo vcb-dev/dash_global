@@ -76,19 +76,19 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const [hoverKho, setHoverKho] = useState(null);
   const [lockedKho, setLockedKho] = useState(null);
 
-  const isVn = project === 'vietnam' || data?.perKho === false;
+  const isVn = project === 'vietnam';
+  const perKho = data?.perKho !== false;
   const rows = data?.rows || [];
-  const byKho = !isVn ? data?.byKho || [] : [];
-  const activeKho = isVn
-    ? filters.kho && filters.kho !== 'All'
+  const byKho = perKho ? data?.byKho || [] : [];
+  const activeKho =
+    filters.kho && filters.kho !== 'All'
       ? filters.kho
-      : null
-    : filters.kho && filters.kho !== 'All'
-      ? filters.kho
-      : lockedKho || hoverKho;
+      : perKho
+        ? lockedKho || hoverKho
+        : null;
   const visibleRows = useMemo(
-    () => (!isVn && activeKho ? rows.filter((r) => r.kho === activeKho) : rows),
-    [isVn, rows, activeKho]
+    () => (perKho && activeKho ? rows.filter((r) => r.kho === activeKho) : rows),
+    [perKho, rows, activeKho]
   );
   const selSummary = useMemo(() => {
     const so_ma = visibleRows.length;
@@ -252,7 +252,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
           icon={Ico.tag}
           value={`${fmt.num(k.so_ma)} mã`}
           sub={`Tồn chốt ${fmt.num(k.ton_luc_chot)} SP · GT ${fmt.money(k.gt_luc_chot)}`}
-          tip="SPU × kho còn tồn > 0 tại ngày chốt và không phát sinh bán trong 1 tháng trước đó."
+          tip="Từng dòng SPU × kho: tồn > 0 tại ngày chốt và không bán trong cửa sổ phân khúc (30n, hoặc 60n nếu kho chế tác + tên (CHẾ TÁC))."
         />
         <Kpi
           label="Đã đẩy (bán sau chốt)"
@@ -283,7 +283,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
         />
       </div>
 
-      {!isVn && byKho.length > 0 ? (
+      {perKho && byKho.length > 0 ? (
         <div className="dtx-kho-grid">
           {byKho.map((r) => {
             const rate = r.so_ma ? (Number(r.so_ma_da_day) || 0) / Number(r.so_ma) : 0;
@@ -400,7 +400,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               searchValue: (r) => `${r.spu_key || ''} ${r.ten_san_pham || ''}`,
             },
             { key: 'ten_san_pham', label: 'Tên sản phẩm' },
-            ...(!isVn ? [{ key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) }] : []),
+            ...(perKho ? [{ key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) }] : []),
             {
               key: 'trang_thai_day',
               label: 'TT',
@@ -429,6 +429,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               className: 'num',
               sort: true,
               sortValue: (r) => r.sl_ban_sau_chot,
+              tip: 'SL bán tại đúng kho sau ngày chốt → cuối kỳ (không bù tồn; có thể lớn hơn tồn chốt nếu bán/điều chuyển từ nguồn khác).',
               render: (r) => fmt.num(r.sl_ban_sau_chot),
             },
             {
@@ -458,10 +459,11 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             },
             {
               key: 'sl_giam_ton',
-              label: 'Giảm',
+              label: 'Giảm tồn',
               className: 'num',
               sort: true,
               sortValue: (r) => r.sl_giam_ton,
+              tip: 'Tồn chốt − tồn cuối kỳ tại cùng kho (số tồn kho thực giảm), không phải SL đẩy.',
               render: (r) => fmt.num(r.sl_giam_ton),
             },
           ]}

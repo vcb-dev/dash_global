@@ -44,9 +44,9 @@ export class ApiService {
       '/api/ton-kho': (q) => queries.tonKho(q),
       '/api/ton-kho-chitiet': (q) => queries.tonKhoChiTiet(q),
       '/api/hang-dang-ve': (q) => queries.hangDangVe(q),
-      '/api/xuat-nhap-ton': (q) => queries.xuatNhapTon(q),
       '/api/hanh-dong': (q) => queries.hanhDong(q),
       '/api/phan-tich-dt': (q) => queries.phanTichDoanhThu(q),
+      '/api/phan-tich-dt-kh': (q) => queries.phanTichDtKhOrders(q),
       '/api/day-ton-xau': (q) => queries.dayTonXau(q),
       '/api/pheu-doanh-thu': (q) => queries.pheoDoanhThu(q),
       '/api/pheu-orders': (q) => queries.pheoOrders(q),
@@ -71,7 +71,8 @@ export class ApiService {
     const noCache =
       pathname === '/api/spu-check' ||
       pathname === '/api/spu-by-pk' ||
-      pathname === '/api/pheu-orders';
+      pathname === '/api/pheu-orders' ||
+      pathname === '/api/phan-tich-dt-kh';
     const body = noCache ? await run() : await this.cache.cachedJson(pathname, q, run);
     const maxAge = pathname === '/api/filters' ? 60 : 30;
     return { body, maxAge };

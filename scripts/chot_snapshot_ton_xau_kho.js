@@ -68,13 +68,22 @@ async function main() {
       const ins = await client.query(
         `
         WITH ref AS (SELECT $1::date AS snap),
-        -- SL + đơn chốt 30 ngày (1 tháng) trước chốt, theo spu_key × kho (giống tonKhoCte)
         metric AS (
           SELECT f.spu_key, f.kho,
-                 coalesce(sum(f.so_luong), 0)::numeric AS sl_30,
+                 ${
+                   SCHEMA === 'vietnam'
+                     ? `coalesce(sum(CASE
+                          WHEN f.ngay >= (ref.snap - (vietnam.phan_khuc_ban_ngay(d.ten_san_pham, f.kho) * INTERVAL '1 day'))::date
+                          THEN f.so_luong ELSE 0 END), 0)::numeric`
+                     : 'coalesce(sum(f.so_luong), 0)::numeric'
+                 } AS sl_30,
                  coalesce(sum(f.don_chot), 0)::numeric AS don_30
-          FROM ${fq('fact_doanh_thu_moi_nhat')} f, ref
-          WHERE f.ngay BETWEEN (ref.snap - INTERVAL '1 month')::date AND ref.snap
+          FROM ${fq('fact_doanh_thu_moi_nhat')} f
+          JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
+          CROSS JOIN ref
+          WHERE f.ngay BETWEEN (ref.snap - INTERVAL '${
+            SCHEMA === 'vietnam' ? '60 days' : '1 month'
+          }')::date AND ref.snap
             ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
           GROUP BY f.spu_key, f.kho
         ),
@@ -99,7 +108,11 @@ async function main() {
             AND coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
             AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới', 'Xi')
             AND coalesce(d.loai_tru_doanh_thu, false) = false
-            AND (d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - INTERVAL '30 days')::date)
+            AND (${
+              SCHEMA === 'vietnam'
+                ? `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - (vietnam.phan_khuc_ban_ngay(d.ten_san_pham, t.kho) * INTERVAL '1 day'))::date)`
+                : `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - INTERVAL '30 days')::date)`
+            })
             AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'
           GROUP BY t.spu_key, t.kho
         )

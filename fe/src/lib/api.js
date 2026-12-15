@@ -99,6 +99,7 @@ export async function api(path, filters = {}, opts = {}) {
   if (filters.pheu_buoc && filters.pheu_buoc !== 'All') u.searchParams.set('pheu_buoc', filters.pheu_buoc);
   if (filters.do_theo) u.searchParams.set('do_theo', filters.do_theo);
   if (filters.bucket) u.searchParams.set('bucket', filters.bucket);
+  if (filters.kh_key) u.searchParams.set('kh_key', filters.kh_key);
 
   // Allow path already containing query (e.g. /api/spu-check?key=)
   if (path.includes('?')) {

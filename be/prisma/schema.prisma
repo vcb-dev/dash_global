@@ -336,17 +336,6 @@ model dim_location {
   @@schema("vietnam")
 }
 
-model vietnam_dim_muc_tieu {
-  ngay    DateTime @db.Date
-  loai    String
-  gia_tri Decimal? @db.Decimal
-  ghi_chu String?
-
-  @@id([ngay, loai])
-  @@map("dim_muc_tieu")
-  @@schema("vietnam")
-}
-
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model dim_product {
   product_key  BigInt        @id
@@ -365,44 +354,6 @@ model dim_product {
   bo_suu_tap   String?
   synced_at    DateTime      @default(now()) @db.Timestamptz(6)
   dim_variant  dim_variant[]
-
-  @@schema("vietnam")
-}
-
-/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
-model dim_promotion {
-  promotion_key BigInt    @id
-  title         String?
-  value_type    String?
-  value         Decimal?  @db.Decimal(18, 4)
-  starts_on     DateTime? @db.Timestamptz(6)
-  ends_on       DateTime? @db.Timestamptz(6)
-  usage_limit   Int?
-  synced_at     DateTime  @default(now()) @db.Timestamptz(6)
-
-  @@schema("vietnam")
-}
-
-/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
-model dim_staff {
-  staff_key BigInt   @id
-  name      String?
-  email     String?
-  phone     String?
-  active    Boolean?
-  synced_at DateTime @default(now()) @db.Timestamptz(6)
-
-  @@schema("vietnam")
-}
-
-/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
-model dim_supplier {
-  supplier_key BigInt   @id
-  name         String?
-  phone        String?
-  email        String?
-  status       String?
-  synced_at    DateTime @default(now()) @db.Timestamptz(6)
 
   @@schema("vietnam")
 }

@@ -15,7 +15,6 @@ const PhanTichDt = lazy(() => import('./pages/PhanTichDt'));
 const PheuDoanhThu = lazy(() => import('./pages/PheuDoanhThu'));
 const SanPham = lazy(() => import('./pages/SanPham'));
 const TonKho = lazy(() => import('./pages/TonKho'));
-const XuatNhapTon = lazy(() => import('./pages/XuatNhapTon'));
 
 const PAGES = [
   {
@@ -62,14 +61,6 @@ const PAGES = [
     short: 'Tồn kho',
     group: 'Tồn kho & cung ứng',
     title: 'Tồn kho cuối kỳ',
-  },
-  {
-    id: 'xuat-nhap-ton',
-    label: 'Xuất nhập tồn',
-    short: 'XNT',
-    group: 'Tồn kho & cung ứng',
-    title: 'Xuất nhập tồn',
-    project: 'vietnam',
   },
   {
     id: 'day-ton-xau',
@@ -1090,7 +1081,6 @@ export default function App() {
                 />
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
-              {page === 'xuat-nhap-ton' ? <XuatNhapTon filters={filters} /> : null}
             </Suspense>
           )}
         </div>

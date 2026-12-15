@@ -14,6 +14,26 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
     ELSE '3. Cuối tháng' END;
 $$;
 
+CREATE OR REPLACE FUNCTION vietnam.spu_la_che_tac(ten text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT coalesce(ten, '') ~* '\([[:space:]]*ch[ếe]\s*t[áa]c[[:space:]]*\)';
+$$;
+
+CREATE OR REPLACE FUNCTION vietnam.kho_che_tac(kho text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT coalesce(kho, '') ~* 'chế[[:space:]]*tác|che[[:space:]]*tac';
+$$;
+
+/** 60n chỉ khi tên (CHẾ TÁC) và kho xưởng chế tác; thiếu kho → 30n. */
+CREATE OR REPLACE FUNCTION vietnam.phan_khuc_ban_ngay(ten text, kho text DEFAULT NULL)
+RETURNS int LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN vietnam.spu_la_che_tac(ten)
+      AND kho IS NOT NULL AND btrim(kho) <> ''
+      AND vietnam.kho_che_tac(kho)
+    THEN 60 ELSE 30 END;
+$$;
+
 CREATE OR REPLACE FUNCTION vietnam.spu_chung_loai(spu text)
 RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE upper(left(coalesce(spu,''),1))
@@ -428,7 +448,7 @@ DROP MATERIALIZED VIEW IF EXISTS vietnam.dim_spu CASCADE;
 CREATE MATERIALIZED VIEW vietnam.dim_spu AS
 WITH agg AS (
   SELECT ol.spu,
-         sum(CASE WHEN ol.date_key >= CURRENT_DATE - 30
+         sum(CASE WHEN ol.date_key >= (CURRENT_DATE - (vietnam.phan_khuc_ban_ngay(coalesce(p.name, ''), l.name) || ' days')::interval)
                    AND o.cancelled_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM vietnam.kho_loai_tru x WHERE x.kho = l.name)
                   THEN coalesce(ol.quantity,0) ELSE 0 END)::numeric AS sl_30,
@@ -436,6 +456,7 @@ WITH agg AS (
   FROM vietnam.fact_order_line ol
   LEFT JOIN vietnam.fact_order o ON o.order_key = ol.order_key
   LEFT JOIN vietnam.dim_location l ON l.location_key = ol.location_key
+  LEFT JOIN vietnam.dim_product p ON p.spu = ol.spu
   WHERE ol.spu IS NOT NULL
   GROUP BY 1
 )
@@ -459,7 +480,7 @@ SELECT
   CASE WHEN max(p.status) = 'active' THEN 'Trong danh mục' ELSE 'Ngoài danh mục' END AS trong_danh_muc,
   NULL::text                                                      AS spu_goc,
   max(p.product_type)                                             AS chung_loai_pos,
-  -- Phân khúc theo SL 30 ngày (giữ Mã trung gian, Xi, Dịch vụ/Đặt hàng đúng quy tắc)
+  -- Phân khúc theo SL bán: 30n (chuẩn) hoặc 60n nếu tên có «(CHẾ TÁC)»
   CASE
     WHEN upper(p.spu) LIKE 'MATRUNGGIAN%' THEN 'Mã trung gian'
     WHEN upper(p.spu) = 'XIVANGVANG' OR upper(coalesce(max(p.name), '')) = 'XIVANGVANG' THEN 'Xi'
@@ -469,7 +490,8 @@ SELECT
       THEN 'Dịch vụ/Đặt hàng'
     WHEN coalesce(max(a.sl_30),0) < 0  THEN 'Khác'
     WHEN coalesce(max(a.sl_30),0) = 0  THEN
-      CASE WHEN min(p.created_at)::date >= CURRENT_DATE - 30 THEN 'Hàng mới' ELSE 'Tồn xấu' END
+      CASE WHEN min(p.created_at)::date >= (CURRENT_DATE - INTERVAL '30 days')::date
+        THEN 'Hàng mới' ELSE 'Tồn xấu' END
     WHEN max(a.sl_30) BETWEEN 1 AND 9   THEN 'Bán chậm'
     WHEN max(a.sl_30) BETWEEN 10 AND 30 THEN 'Bán thường'
     ELSE 'Bán chạy' END                                           AS phan_khuc,

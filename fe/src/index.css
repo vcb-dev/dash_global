@@ -1478,6 +1478,60 @@ table.data tr.row-click:hover td {
   max-height: min(280px, 36vh);
   overflow: auto;
 }
+.pt-page .table-wrap.pt-kh-table table.data th:nth-child(2),
+.pt-page .table-wrap.pt-kh-table table.data td:nth-child(2) {
+  min-width: 7rem;
+  max-width: 11rem;
+}
+.pt-page .pt-kh-detail-sum {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+}
+.pt-page .pt-kh-detail-err {
+  font-size: 0.78rem;
+}
+.pt-page .pt-kh-detail-err p {
+  margin: 0 0 4px;
+}
+.pt-page .pt-kh-detail {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: rgba(0, 0, 0, 0.15);
+  max-height: min(320px, 42vh);
+  overflow: auto;
+}
+.pt-page .pt-kh-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.82rem;
+}
+.pt-page .pt-kh-detail-head .link-btn {
+  border: none;
+  background: none;
+  color: var(--accent, #6cb6ff);
+  cursor: pointer;
+  font-size: 0.78rem;
+  padding: 0;
+}
+.pt-page .pt-kh-order {
+  margin-top: 8px;
+}
+.pt-page .pt-kh-order-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  margin-bottom: 4px;
+  color: var(--muted, #9aa3b2);
+}
+.pt-page .table-wrap.pt-kh-lines {
+  max-height: 140px;
+}
 .pt-page .pt-match-row .chart-box.pt-kenh-chart {
   flex: 1 1 auto;
   min-height: 88px !important;

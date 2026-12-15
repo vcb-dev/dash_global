@@ -68,14 +68,6 @@ export class ApiController {
     return this.sendCached('/api/hang-dang-ve', query, req, reply);
   }
 
-  @Get('xuat-nhap-ton')
-  xuatNhapTon(
-    @Query() query: Record<string, string>,
-    @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ) {
-    return this.sendCached('/api/xuat-nhap-ton', query, req, reply);
-  }
 
   @Get('hanh-dong')
   hanhDong(
@@ -93,6 +85,12 @@ export class ApiController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     return this.sendCached('/api/phan-tich-dt', query, req, reply);
+  }
+
+  @Get('phan-tich-dt-kh')
+  async phanTichDtKh(@Query() query: Record<string, string>, @Req() req: FastifyRequest) {
+    const { body } = await this.api.handle('/api/phan-tich-dt-kh', query, req);
+    return body;
   }
 
   @Get('day-ton-xau')

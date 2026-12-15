@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useApi } from '../lib/useApi';
+import { api } from '../lib/api';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
@@ -176,10 +177,130 @@ function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, soDonLabel,
   );
 }
 
+function rowKhId(r) {
+  if (!r) return '';
+  return String(r.kh_key ?? '').trim() || String(r.phone ?? '').trim();
+}
+
+function KhOrderDetail({ row, detail, loading, loadError, onClose, onRetry }) {
+  if (!row) return null;
+  const tenShow =
+    (row.ten && String(row.ten).trim()) ||
+    (detail?.ten && String(detail.ten).trim()) ||
+    '—';
+  const maShow = rowKhId(row) || '—';
+  const title = `${tenShow} · ${maShow}`;
+  const orders = detail?.orders || [];
+
+  return (
+    <div className="pt-kh-detail" role="region" aria-label="Chi tiết đơn khách hàng">
+      <div className="pt-kh-detail-head">
+        <strong>{title}</strong>
+        <button type="button" className="link-btn" onClick={onClose}>
+          Đóng
+        </button>
+      </div>
+      {loading ? <p className="muted">Đang tải đơn…</p> : null}
+      {!loading && orders.length ? (
+        <p className="pt-kh-detail-sum muted">
+          {fmt.num(detail?.so_don_chot ?? orders.length)} đơn chốt ·{' '}
+          {fmt.num(detail?.tong_sl_sp ?? 0)} SL sản phẩm
+        </p>
+      ) : null}
+      {!loading && loadError ? (
+        <div className="pt-kh-detail-err">
+          <p>Không tải được chi tiết đơn (DB bận hoặc timeout).</p>
+          <p className="muted">
+            Trên bảng: {fmt.num(row.so_don)} đơn chốt · {fmt.num(row.sl_ban)} SL SP — thử lại sau vài giây.
+          </p>
+          {onRetry ? (
+            <button type="button" className="link-btn" onClick={onRetry}>
+              Thử lại
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {!loading && !loadError && !orders.length ? (
+        <p className="muted">Không có đơn chốt trong kỳ.</p>
+      ) : null}
+      {orders.map((o) => {
+        const slOrder =
+          o.sl_sp != null
+            ? o.sl_sp
+            : (o.lines || []).reduce((s, l) => s + (Number(l.so_luong) || 0), 0);
+        return (
+        <div key={o.order_id} className="pt-kh-order">
+          <div className="pt-kh-order-head">
+            <span>
+              Đơn chốt <b>{o.order_id}</b>
+              {o.ngay ? ` · ${o.ngay}` : ''}
+              {' · '}
+              <span className="num">{fmt.num(slOrder)} SP</span>
+            </span>
+            <span className="num">DT {fmt.moneyFull(o.dt)}</span>
+          </div>
+          <DataTable
+            wrapClassName="pt-kh-lines"
+            rows={o.lines || []}
+            columns={[
+              { key: 'spu_key', label: 'SPU' },
+              { key: 'ten_san_pham', label: 'Sản phẩm' },
+              {
+                key: 'so_luong',
+                label: 'SL SP',
+                className: 'num',
+                render: (r) => fmt.num(r.so_luong),
+              },
+            ]}
+          />
+        </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function PhanTichDt({ filters, project }) {
   const { data, error, loading } = useApi('/api/phan-tich-dt', filters);
   const [nvPop, setNvPop] = useState(null);
+  const [khFocus, setKhFocus] = useState(null);
+  const [khDetail, setKhDetail] = useState(null);
+  const [khLoad, setKhLoad] = useState(false);
+  const [khDetailError, setKhDetailError] = useState(false);
+  const [khRetry, setKhRetry] = useState(0);
   const isVn = (project || 'global') === 'vietnam';
+
+  useEffect(() => {
+    if (!khFocus) {
+      setKhDetail(null);
+      setKhDetailError(false);
+      return undefined;
+    }
+    const key = rowKhId(khFocus);
+    if (!key || loading) return undefined;
+    let cancelled = false;
+    setKhLoad(true);
+    setKhDetailError(false);
+    api('/api/phan-tich-dt-kh', { ...filters, kh_key: key }, { skipCache: true })
+      .then((d) => {
+        if (!cancelled) {
+          setKhDetail(d);
+          setKhDetailError(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setKhDetail(null);
+          setKhDetailError(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setKhLoad(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [khFocus, khRetry, loading, filters.from, filters.to, filters.kho, filters.phan_khuc, filters.phan_nhom, filters.ma_cu_moi, filters.spu]);
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
@@ -308,21 +429,40 @@ function PhanTichDt({ filters, project }) {
             wrapClassName="pt-fill pt-kh-table"
             searchPlaceholder="Tìm KH…"
             rows={topKh}
+            onRowClick={(r) =>
+              setKhFocus((cur) => (cur && rowKhId(cur) === rowKhId(r) ? null : r))
+            }
+            rowClassName={(r) => (khFocus && rowKhId(khFocus) === rowKhId(r) ? 'row-on' : '')}
             columns={[
               {
-                key: 'ten',
+                key: 'phone',
                 label: 'KH',
                 search: true,
                 searchValue: (r) => `${r.ten || ''} ${r.phone || ''} ${r.kh_key || ''}`,
-                render: (r) => r.ten || r.kh_key || '',
+                render: (r) => rowKhId(r) || '—',
+              },
+              {
+                key: 'ten',
+                label: 'Tên',
+                search: true,
+                searchValue: (r) => r.ten || '',
+                render: (r) => (r.ten && String(r.ten).trim()) || '—',
               },
               {
                 key: 'so_don',
-                label: 'Đơn',
+                label: 'Đơn chốt',
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.so_don,
                 render: (r) => fmt.num(r.so_don),
+              },
+              {
+                key: 'sl_ban',
+                label: 'SL SP',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.sl_ban,
+                render: (r) => fmt.num(r.sl_ban),
               },
               {
                 key: 'dt',
@@ -333,6 +473,14 @@ function PhanTichDt({ filters, project }) {
                 render: (r) => fmt.moneyFull(r.dt),
               },
             ]}
+          />
+          <KhOrderDetail
+            row={khFocus}
+            detail={khDetail}
+            loading={khLoad}
+            loadError={khDetailError}
+            onClose={() => setKhFocus(null)}
+            onRetry={() => setKhRetry((n) => n + 1)}
           />
         </div>
       </div>
