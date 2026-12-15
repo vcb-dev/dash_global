@@ -46,12 +46,21 @@ function maMoiProductDays() {
 const PHAN_KHUC_BAN_NGAY = 30;
 const PHAN_KHUC_BAN_NGAY_CHE_TAC = 60;
 
-/** 60n khi tên «(CHẾ TÁC)» và kho xưởng chế tác (VN); khoExpr null → 30n. */
+function sqlSpuLaCheTac(tenExpr) {
+  return `(coalesce(${tenExpr}, '') ~* '\\([[:space:]]*ch[ếe]\\s*t[áa]c[[:space:]]*\\)')`;
+}
+
+function sqlKhoCheTac(khoExpr) {
+  return `(coalesce(${khoExpr}::text, '') ~* 'chế[[:space:]]*tác|che[[:space:]]*tac')`;
+}
+
+/** 60n khi tên «(CHẾ TÁC)» và kho xưởng chế tác (VN); khoExpr null → 30n. Inline — không cần function DB. */
 function sqlPhanKhucBanDays(tenExpr, khoExpr = 'NULL') {
-  if (currentSchema() === 'vietnam') {
-    return `vietnam.phan_khuc_ban_ngay(${tenExpr}, ${khoExpr})`;
-  }
-  return String(PHAN_KHUC_BAN_NGAY);
+  if (currentSchema() !== 'vietnam') return String(PHAN_KHUC_BAN_NGAY);
+  return `CASE WHEN ${sqlSpuLaCheTac(tenExpr)}
+      AND ${khoExpr} IS NOT NULL AND btrim(${khoExpr}::text) <> ''
+      AND ${sqlKhoCheTac(khoExpr)}
+    THEN ${PHAN_KHUC_BAN_NGAY_CHE_TAC} ELSE ${PHAN_KHUC_BAN_NGAY} END`;
 }
 
 function sqlMetricBanOuterWhere(ngayExpr, asOfParam) {
