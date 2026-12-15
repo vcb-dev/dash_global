@@ -353,9 +353,12 @@ function Overview({ filters }) {
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
     if (!loading) return <div className="loading">Không có dữ liệu.</div>;
-    const slow =
-      getCurrentProject() === 'vietnam' || (filters?.spu && filters.spu !== 'All');
-    const slowHint = slow ? ' (có thể 1–2 phút lần đầu, đợi cache)' : '';
+    const slowHint =
+      filters?.spu && filters.spu !== 'All'
+        ? ''
+        : getCurrentProject() === 'vietnam'
+          ? ' (lần đầu có thể ~30–60s)'
+          : '';
     return <div className="loading">Đang tải…{slowHint}</div>;
   }
 
