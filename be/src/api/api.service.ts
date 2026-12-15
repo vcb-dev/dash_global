@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
-import { runWithSchema, ALLOWED_SCHEMAS, ENV } from '../../lib/db';
+import { runWithSchema, ALLOWED_SCHEMAS, ENV, dbActiveLevel } from '../../lib/db';
 import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
 import { ApiCacheService } from './api-cache.service';
@@ -109,6 +109,11 @@ export class ApiService {
 
   /** Hâm sẵn tất cả endpoint cho từng dự án (WARM_FROM/WARM_TO hoặc WARM_DAYS). Chạy tuần tự từng trang. */
   async warmCache() {
+    const busy = Math.max(2, Number(ENV.WARM_SKIP_DB_ACTIVE || 3));
+    if (dbActiveLevel() >= busy) {
+      console.warn('warm cache: skip — DB đang bận (active >=', busy, ')');
+      return;
+    }
     // Khoảng ngày hâm sẵn phải TRÙNG khoảng FE dùng ở lần bấm đầu, nếu không
     // key cache lệch → hâm vô ích. Mặc định mirror DEFAULT_FROM/DEFAULT_TO trong
     // fe/src/App.jsx; đổi khoảng mặc định FE thì chỉnh WARM_FROM/WARM_TO trên

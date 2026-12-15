@@ -1125,78 +1125,6 @@ async function overviewImpl(q) {
       const ps = pushParams(pDailyDon, q.spu);
       ctJoinDailyDon = `INNER JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id AND ct.spu_key = ${ps}`;
     }
-    const dailyDonSpRes = await dbQuery(
-      `
-      SELECT o.ngay::text AS ngay,
-             count(DISTINCT o.order_id)::int AS don,
-             coalesce(sum(ct.so_luong),0)::float AS sl
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      ${ctJoinDailyDon}
-      WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
-        AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
-      GROUP BY o.ngay
-      ORDER BY o.ngay`,
-      pDailyDon
-    );
-    const dailyDonSp = dailyDonSpRes.rows;
-    const sumDonSp = (fromD, toD) =>
-      dailyDonSp.reduce(
-        (acc, r) => {
-          if (r.ngay >= fromD && r.ngay <= toD) {
-            acc.don += Number(r.don) || 0;
-            acc.sl += Number(r.sl) || 0;
-          }
-          return acc;
-        },
-        { don: 0, sl: 0 }
-      );
-    const donSpCur = sumDonSp(from, to);
-    const donSpPrev = sumDonSp(prevFrom, prevTo);
-    kpi.don = donSpCur.don;
-    kpi.sl = donSpCur.sl;
-    kpiPrev.don = donSpPrev.don;
-    kpiPrev.sl = donSpPrev.sl;
-
-    // DT xuất / TC — 1 lần quét đơn (4 KPI) thay vì 4 query riêng.
-    const pOrdDt = [from, to, prevFrom, prevTo];
-    let khoOrd = '';
-    if (q.kho && q.kho !== 'All') khoOrd = ` AND o.kho = ${pushParams(pOrdDt, q.kho)}`;
-    const scopeOrd = sqlOverviewOrderScope(q, pOrdDt);
-    const ordDtRes = await dbQuery(
-      `
-      SELECT
-        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $1::date AND $2::date
-        ), 0)::float AS dt_xuat,
-        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $4::date
-        ), 0)::float AS dt_xuat_prev,
-        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE o.ngay_thanh_cong BETWEEN $1::date AND $2::date
-        ), 0)::float AS dt_tc,
-        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE o.ngay_thanh_cong BETWEEN $3::date AND $4::date
-        ), 0)::float AS dt_tc_prev
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      ${sqlJoinOrderDtClean('o')}
-      WHERE o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
-        AND (
-          (o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $2::date)
-          OR (o.ngay_thanh_cong BETWEEN $3::date AND $2::date)
-        )
-        ${khoOrd}${scopeOrd}`,
-      pOrdDt
-    );
-    const ordDt = ordDtRes.rows[0] || {};
-    const dtXuat = Number(ordDt.dt_xuat) || 0;
-    const dtXuatPrev = Number(ordDt.dt_xuat_prev) || 0;
-    const dtTc = Number(ordDt.dt_tc) || 0;
-    const dtTcPrev = Number(ordDt.dt_tc_prev) || 0;
-    kpi.dt_xuat = dtXuat;
-    kpi.dt_tc = dtTc;
-    kpiPrev.dt_xuat = dtXuatPrev;
-    kpiPrev.dt_tc = dtTcPrev;
-
     async function tonKpiAtSnapshot(asOfYmd) {
       if (!asOfYmd) return null;
       const pSnap = [asOfYmd];
@@ -1218,10 +1146,83 @@ async function overviewImpl(q) {
         )
       ).rows[0];
     }
-    const [tonKpiRow, tonKpiPrevRow] = await Promise.all([
+
+    const pOrdDt = [from, to, prevFrom, prevTo];
+    let khoOrd = '';
+    if (q.kho && q.kho !== 'All') khoOrd = ` AND o.kho = ${pushParams(pOrdDt, q.kho)}`;
+    const scopeOrd = sqlOverviewOrderScope(q, pOrdDt);
+
+    const [dailyDonSpRes, ordDtRes, tonKpiRow, tonKpiPrevRow] = await Promise.all([
+      dbQuery(
+        `
+      SELECT o.ngay::text AS ngay,
+             count(DISTINCT o.order_id)::int AS don,
+             coalesce(sum(ct.so_luong),0)::float AS sl
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${ctJoinDailyDon}
+      WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
+        AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+      GROUP BY o.ngay
+      ORDER BY o.ngay`,
+        pDailyDon
+      ),
+      dbQuery(
+        `
+      SELECT
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $1::date AND $2::date
+        ), 0)::float AS dt_xuat,
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $4::date
+        ), 0)::float AS dt_xuat_prev,
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_thanh_cong BETWEEN $1::date AND $2::date
+        ), 0)::float AS dt_tc,
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_thanh_cong BETWEEN $3::date AND $4::date
+        ), 0)::float AS dt_tc_prev
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${sqlJoinOrderDtClean('o')}
+      WHERE o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+        AND (
+          (o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $2::date)
+          OR (o.ngay_thanh_cong BETWEEN $3::date AND $2::date)
+        )
+        ${khoOrd}${scopeOrd}`,
+        pOrdDt
+      ),
       tonKpiAtSnapshot(tonAsOf),
       tonKpiAtSnapshot(tonAsOfPrev),
     ]);
+    const dailyDonSp = dailyDonSpRes.rows;
+    const sumDonSp = (fromD, toD) =>
+      dailyDonSp.reduce(
+        (acc, r) => {
+          if (r.ngay >= fromD && r.ngay <= toD) {
+            acc.don += Number(r.don) || 0;
+            acc.sl += Number(r.sl) || 0;
+          }
+          return acc;
+        },
+        { don: 0, sl: 0 }
+      );
+    const donSpCur = sumDonSp(from, to);
+    const donSpPrev = sumDonSp(prevFrom, prevTo);
+    kpi.don = donSpCur.don;
+    kpi.sl = donSpCur.sl;
+    kpiPrev.don = donSpPrev.don;
+    kpiPrev.sl = donSpPrev.sl;
+
+    const ordDt = ordDtRes.rows[0] || {};
+    const dtXuat = Number(ordDt.dt_xuat) || 0;
+    const dtXuatPrev = Number(ordDt.dt_xuat_prev) || 0;
+    const dtTc = Number(ordDt.dt_tc) || 0;
+    const dtTcPrev = Number(ordDt.dt_tc_prev) || 0;
+    kpi.dt_xuat = dtXuat;
+    kpi.dt_tc = dtTc;
+    kpiPrev.dt_xuat = dtXuatPrev;
+    kpiPrev.dt_tc = dtTcPrev;
+
     const tonSlKpi = tonKpiRow?.sl;
     const tonGtKpi = tonKpiRow?.gt;
     const tonSlPrev = tonKpiPrevRow?.sl;

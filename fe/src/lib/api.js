@@ -121,12 +121,26 @@ export async function api(path, filters = {}, opts = {}) {
   // Không gắn AbortSignal vào fetch dùng chung — StrictMode/unmount abort
   // trước đây hủy luôn request → lần sau nhận promise đã abort → kẹt "Đang tải…".
   const req = (async () => {
-    const res = await fetch(key, { credentials: 'include' });
-    if (res.status === 401) {
-      bumpUnauthorized();
-      const err = new Error('unauthorized');
-      err.code = 401;
-      throw err;
+    const retries = path === '/api/overview' || path === '/api/pheu-doanh-thu' ? 2 : 0;
+    let res;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      res = await fetch(key, { credentials: 'include' });
+      if (res.status === 401) {
+        bumpUnauthorized();
+        const err = new Error('unauthorized');
+        err.code = 401;
+        throw err;
+      }
+      if ((res.status === 502 || res.status === 503) && attempt < retries) {
+        let waitMs = 8000;
+        try {
+          const body = await res.clone().json();
+          if (body?.retry_after_sec) waitMs = Number(body.retry_after_sec) * 1000;
+        } catch { /* ignore */ }
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+      break;
     }
     if (!res.ok) throw new Error(await res.text());
     const json = await res.json();

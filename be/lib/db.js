@@ -146,6 +146,10 @@ function khoFilter(q, alias = 'f') {
   return { sql: ` AND ${alias}.kho = $K`, params: [q.kho], key: 'kho' };
 }
 
+function dbActiveLevel() {
+  return dbActive;
+}
+
 module.exports = {
   ENV,
   SCHEMA,
@@ -157,6 +161,7 @@ module.exports = {
   prisma,
   dbQuery,
   withDb,
+  dbActiveLevel,
   parseRange,
   khoFilter,
   SYNC_RANGE_MIN,
