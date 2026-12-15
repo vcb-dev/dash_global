@@ -1,0 +1,21 @@
+# Image cho CRON SYNC (tách khỏi image API dash-global-be).
+# Chạy scripts/run_all.js: kéo Pancake (global) + Sapo (vietnam) → Supabase rồi THOÁT.
+# Railway Cron gọi container này theo lịch; xong là tự dừng.
+#
+# Build context = THƯ MỤC GỐC repo (để có cả scripts/ và be/).
+FROM node:20-alpine
+WORKDIR /app
+
+# Cài deps của be để scripts resolve ../be/node_modules/pg y như khi chạy local.
+# --ignore-scripts: bỏ qua prisma generate (scripts dùng pg trực tiếp, không cần prisma).
+COPY be/package.json be/package-lock.json ./be/
+RUN cd be && npm ci --omit=dev --ignore-scripts
+
+# Toàn bộ script sync (kèm scripts/lib/* và sapo_util.js).
+COPY scripts ./scripts
+
+# Múi giờ VN cho các mốc "hôm nay".
+ENV TZ=Asia/Ho_Chi_Minh
+
+# Railway Cron chạy lệnh này; run_all tự process.exit khi xong.
+CMD ["node", "scripts/run_all.js"]
