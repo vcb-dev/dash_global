@@ -48,7 +48,10 @@ function XuatNhapTon({ filters }) {
   );
 
   if (error && !data) return <div className="error">{error}</div>;
-  if (!data) return <div className="loading">Đang tải…</div>;
+  if (!data) {
+    if (loading) return <div className="loading">Đang tải…</div>;
+    return <div className="loading">Không có dữ liệu.</div>;
+  }
   if (!data.supported) return <div className="card">Báo cáo này chỉ có cho dự án Việt Nam.</div>;
 
   const k = data.kpi;

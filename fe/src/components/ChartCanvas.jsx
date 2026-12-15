@@ -1,14 +1,22 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { destroyChart } from '../lib/charts';
 
-export default function ChartCanvas({ draw, tall, className = '', style }) {
+function ChartCanvas({ draw, tall, className = '', style }) {
   const ref = useRef(null);
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
 
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas) return;
-    draw(canvas);
-    return () => destroyChart(canvas);
+    if (!canvas) return undefined;
+    let raf = 0;
+    raf = requestAnimationFrame(() => {
+      drawRef.current(canvas);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      destroyChart(canvas);
+    };
   }, [draw]);
 
   return (
@@ -17,3 +25,5 @@ export default function ChartCanvas({ draw, tall, className = '', style }) {
     </div>
   );
 }
+
+export default memo(ChartCanvas);

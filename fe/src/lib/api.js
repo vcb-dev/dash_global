@@ -1,7 +1,7 @@
 const API_BASE = String(import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 const memory = new Map();
 const inflight = new Map();
-const MEMORY_TTL_MS = 120_000;
+const MEMORY_TTL_MS = 600_000;
 
 const PROJECT_LS_KEY = 'dash.project';
 const ALLOWED_PROJECTS = ['global', 'vietnam'];

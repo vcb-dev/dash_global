@@ -135,7 +135,10 @@ function HangDangVe({ filters }) {
   );
 
   if (error && !data) return <div className="error">{error}</div>;
-  if (!data) return <div className="loading">Đang tải…</div>;
+  if (!data) {
+    if (loading) return <div className="loading">Đang tải…</div>;
+    return <div className="loading">Không có dữ liệu.</div>;
+  }
 
   const k = data.kpi || {};
   const nk = nhuCau.kpi || {};

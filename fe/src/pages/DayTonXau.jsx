@@ -119,7 +119,10 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   }, [data?.snap, filters.kho]);
 
   if (error && !data) return <div className="error">{error}</div>;
-  if (!data) return <div className="loading">Đang tải…</div>;
+  if (!data) {
+    if (loading) return <div className="loading">Đang tải…</div>;
+    return <div className="loading">Không có dữ liệu.</div>;
+  }
 
   const status = filters.trang_thai_day || 'All';
   const baseK = data.kpi || {};

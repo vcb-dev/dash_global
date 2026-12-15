@@ -370,6 +370,28 @@ function prevRange(from, to) {
   return { prevFrom: iso(prevFrom), prevTo: iso(prevTo), days };
 }
 
+/** Lọc đơn theo SPU / dim (overview đơn — tránh quét full CT). */
+function sqlOverviewOrderScope(q, params, orderAlias = 'o') {
+  if (q.spu && q.spu !== 'All') {
+    const p = pushParams(params, q.spu);
+    return ` AND EXISTS (SELECT 1 FROM ${fq('fact_don_hang_ct_moi_nhat')} cx WHERE cx.order_id = ${orderAlias}.order_id AND cx.spu_key = ${p})`;
+  }
+  if (
+    (q.phan_khuc && q.phan_khuc !== 'All') ||
+    (q.phan_nhom && q.phan_nhom !== 'All') ||
+    (q.ma_cu_moi && q.ma_cu_moi !== 'All')
+  ) {
+    const dw = dimWhere(q, params, 'd');
+    if (!dw) return '';
+    return ` AND EXISTS (
+      SELECT 1 FROM ${fq('fact_don_hang_ct_moi_nhat')} cx
+      JOIN ${fq('dim_spu')} d ON d.spu_key = cx.spu_key
+      WHERE cx.order_id = ${orderAlias}.order_id ${dw}
+    )`;
+  }
+  return '';
+}
+
 /** Cùng ngày tháng trước (vd 1–26/11 → 1–26/10) — dùng cho hủy/hoàn. */
 function prevMonthAlign(from, to) {
   const shift = (ymd) => {
@@ -424,34 +446,32 @@ async function filterOptions(q = {}) {
             ORDER BY n DESC`,
           [syncRangeMin()]
         );
-  const [pkRes, nhomRes, rangeRes, khoRes] = await Promise.all([
-    dbQuery(
-      `SELECT DISTINCT d.phan_khuc AS v FROM ${fq('dim_spu')} d
-       WHERE d.phan_khuc IS NOT NULL AND btrim(d.phan_khuc) <> '' ${pkBuilt.w}
-       ORDER BY 1`,
-      pkBuilt.params
-    ),
-    dbQuery(
-      `SELECT DISTINCT d.chung_loai AS v FROM ${fq('dim_spu')} d
-       WHERE d.chung_loai IS NOT NULL AND btrim(d.chung_loai) <> '' ${nhomBuilt.w}
-       ORDER BY 1`,
-      nhomBuilt.params
-    ),
-    // Bỏ array_agg DISTINCT ngày (rất nặng) — sinh data_days trên Node từ min/max.
-    dbQuery(
-      `
-      SELECT
-        (SELECT min(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')} WHERE ngay >= $1::date) AS min_dt,
-        (SELECT max(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')}) AS max_dt,
-        (SELECT min(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')} WHERE ngay >= $1::date) AS min_ton,
-        (SELECT max(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')}) AS max_ton,
-        (SELECT max(ngay_xuat)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_xuat,
-        (SELECT max(ngay_thanh_cong)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_tc,
-        (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po`,
-      [syncRangeMin()]
-    ),
-    khoListPromise,
-  ]);
+  // Tuần tự — tránh 4 handshake pooler cùng lúc (Supabase auth timeout 15s).
+  const pkRes = await dbQuery(
+    `SELECT DISTINCT d.phan_khuc AS v FROM ${fq('dim_spu')} d
+     WHERE d.phan_khuc IS NOT NULL AND btrim(d.phan_khuc) <> '' ${pkBuilt.w}
+     ORDER BY 1`,
+    pkBuilt.params
+  );
+  const nhomRes = await dbQuery(
+    `SELECT DISTINCT d.chung_loai AS v FROM ${fq('dim_spu')} d
+     WHERE d.chung_loai IS NOT NULL AND btrim(d.chung_loai) <> '' ${nhomBuilt.w}
+     ORDER BY 1`,
+    nhomBuilt.params
+  );
+  const rangeRes = await dbQuery(
+    `
+    SELECT
+      (SELECT min(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')} WHERE ngay >= $1::date) AS min_dt,
+      (SELECT max(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')}) AS max_dt,
+      (SELECT min(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')} WHERE ngay >= $1::date) AS min_ton,
+      (SELECT max(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')}) AS max_ton,
+      (SELECT max(ngay_xuat)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_xuat,
+      (SELECT max(ngay_thanh_cong)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_tc,
+      (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po`,
+    [syncRangeMin()]
+  );
+  const khoRes = await khoListPromise;
 
   const pk = pkRes.rows.map((r) => r.v);
   const nhom = nhomRes.rows.map((r) => r.v);
@@ -791,14 +811,25 @@ async function overviewImpl(q) {
       WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}`,
         p
       ),
-      dbQuery(
-        `
+      (() => {
+        const pKho = [from, to];
+        let khoOd = '';
+        if (q.kho && q.kho !== 'All') khoOd = ` AND o.kho = ${pushParams(pKho, q.kho)}`;
+        let ctJoinKho = `LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id`;
+        if (q.spu && q.spu !== 'All') {
+          const ps = pushParams(pKho, q.spu);
+          ctJoinKho = `INNER JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id AND ct.spu_key = ${ps}`;
+        }
+        const ffKho = factFilters(q, pKho, 'f');
+        const dimKho = ensureDimJoin(ffKho);
+        return dbQuery(
+          `
       WITH dt AS (
         SELECT f.kho, sum(f.order_revenue_vnd)::float AS dt
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
-        ${dimKpi.join}
-        WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
-          ${notDichVuDt(dimKpi.dim)}
+        ${dimKho.join}
+        WHERE f.ngay BETWEEN $1::date AND $2::date ${ffKho.where}
+          ${notDichVuDt(dimKho.dim)}
         GROUP BY f.kho
       ),
       od AS (
@@ -806,10 +837,10 @@ async function overviewImpl(q) {
                count(DISTINCT o.order_id)::int AS don,
                coalesce(sum(ct.so_luong),0)::float AS sl
         FROM ${fq('fact_don_hang_moi_nhat')} o
-        LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
+        ${ctJoinKho}
         WHERE o.ngay BETWEEN $1::date AND $2::date
           AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
-          ${q.kho && q.kho !== 'All' ? ' AND o.kho = $3' : ''}
+          ${khoOd}
         GROUP BY o.kho
       )
       SELECT coalesce(dt.kho, od.kho) AS kho,
@@ -821,8 +852,9 @@ async function overviewImpl(q) {
       FROM dt
       FULL OUTER JOIN od ON od.kho = dt.kho
       ORDER BY dt DESC NULLS LAST`,
-        p
-      ),
+          pKho
+        );
+      })(),
       (() => {
         const maJoin =
           currentSchema() === 'vietnam'
@@ -1058,100 +1090,116 @@ async function overviewImpl(q) {
     const tc = tcRes.rows[0];
 
     // Đơn / SP từ đơn hàng — POS «Loại trừ đã hoàn / đã hủy».
-    async function overviewDonSp(fromD, toD) {
-      const pd = [fromD, toD];
-      let khoD = '';
-      if (q.kho && q.kho !== 'All') khoD = ` AND o.kho = ${pushParams(pd, q.kho)}`;
-      return (
-        await dbQuery(
-          `
-          SELECT count(DISTINCT o.order_id)::int AS don,
-                 coalesce(sum(ct.so_luong),0)::float AS sl
-          FROM ${fq('fact_don_hang_moi_nhat')} o
-          LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
-          WHERE o.ngay BETWEEN $1::date AND $2::date ${khoD}
-            AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
-          pd
-        )
-      ).rows[0];
-    }
+    // 1 query daily từ prevFrom → to rồi cộng theo ngày (mỗi order_id chỉ thuộc 1 ngày o.ngay) → tránh 3 lần join 108k×190k.
     const pDailyDon = [prevFrom, to];
     let khoDailyDon = '';
     if (q.kho && q.kho !== 'All') khoDailyDon = ` AND o.kho = ${pushParams(pDailyDon, q.kho)}`;
-    const [donSpCur, donSpPrev, dailyDonSpRes] = await Promise.all([
-      overviewDonSp(from, to),
-      overviewDonSp(prevFrom, prevTo),
-      dbQuery(
-        `
-        SELECT o.ngay::text AS ngay,
-               count(DISTINCT o.order_id)::int AS don,
-               coalesce(sum(ct.so_luong),0)::float AS sl
-        FROM ${fq('fact_don_hang_moi_nhat')} o
-        LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
-        WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
-          AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
-        GROUP BY o.ngay
-        ORDER BY o.ngay`,
-        pDailyDon
-      ),
-    ]);
-    kpi.don = Number(donSpCur?.don) || 0;
-    kpi.sl = Number(donSpCur?.sl) || 0;
-    kpiPrev.don = Number(donSpPrev?.don) || 0;
-    kpiPrev.sl = Number(donSpPrev?.sl) || 0;
-    const dailyDonSp = dailyDonSpRes.rows;
-
-    // DT xuất / DT thành công — cùng rule sqlOrderDtClean, filter theo ngày_xuat / ngày_thanh_cong.
-    async function overviewDtByDate(fromD, toD, dateCol) {
-      const pd = [fromD, toD];
-      let khoD = '';
-      if (q.kho && q.kho !== 'All') khoD = ` AND o.kho = ${pushParams(pd, q.kho)}`;
-      const r = await dbQuery(
-        `
-        SELECT coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt
-        FROM ${fq('fact_don_hang_moi_nhat')} o
-        ${sqlJoinOrderDtClean('o')}
-        WHERE o.${dateCol} BETWEEN $1::date AND $2::date ${khoD}
-          AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
-        pd
-      );
-      return Number(r.rows?.[0]?.dt) || 0;
+    let ctJoinDailyDon = `LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id`;
+    if (q.spu && q.spu !== 'All') {
+      const ps = pushParams(pDailyDon, q.spu);
+      ctJoinDailyDon = `INNER JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id AND ct.spu_key = ${ps}`;
     }
-    const [dtXuat, dtXuatPrev, dtTc, dtTcPrev] = await Promise.all([
-      overviewDtByDate(from, to, 'ngay_xuat'),
-      overviewDtByDate(prevFrom, prevTo, 'ngay_xuat'),
-      overviewDtByDate(from, to, 'ngay_thanh_cong'),
-      overviewDtByDate(prevFrom, prevTo, 'ngay_thanh_cong'),
-    ]);
+    const dailyDonSpRes = await dbQuery(
+      `
+      SELECT o.ngay::text AS ngay,
+             count(DISTINCT o.order_id)::int AS don,
+             coalesce(sum(ct.so_luong),0)::float AS sl
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${ctJoinDailyDon}
+      WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
+        AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+      GROUP BY o.ngay
+      ORDER BY o.ngay`,
+      pDailyDon
+    );
+    const dailyDonSp = dailyDonSpRes.rows;
+    const sumDonSp = (fromD, toD) =>
+      dailyDonSp.reduce(
+        (acc, r) => {
+          if (r.ngay >= fromD && r.ngay <= toD) {
+            acc.don += Number(r.don) || 0;
+            acc.sl += Number(r.sl) || 0;
+          }
+          return acc;
+        },
+        { don: 0, sl: 0 }
+      );
+    const donSpCur = sumDonSp(from, to);
+    const donSpPrev = sumDonSp(prevFrom, prevTo);
+    kpi.don = donSpCur.don;
+    kpi.sl = donSpCur.sl;
+    kpiPrev.don = donSpPrev.don;
+    kpiPrev.sl = donSpPrev.sl;
+
+    // DT xuất / TC — 1 lần quét đơn (4 KPI) thay vì 4 query riêng.
+    const pOrdDt = [from, to, prevFrom, prevTo];
+    let khoOrd = '';
+    if (q.kho && q.kho !== 'All') khoOrd = ` AND o.kho = ${pushParams(pOrdDt, q.kho)}`;
+    const scopeOrd = sqlOverviewOrderScope(q, pOrdDt);
+    const ordDtRes = await dbQuery(
+      `
+      SELECT
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $1::date AND $2::date
+        ), 0)::float AS dt_xuat,
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $4::date
+        ), 0)::float AS dt_xuat_prev,
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_thanh_cong BETWEEN $1::date AND $2::date
+        ), 0)::float AS dt_tc,
+        coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
+          WHERE o.ngay_thanh_cong BETWEEN $3::date AND $4::date
+        ), 0)::float AS dt_tc_prev
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${sqlJoinOrderDtClean('o')}
+      WHERE o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+        AND (
+          (o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $2::date)
+          OR (o.ngay_thanh_cong BETWEEN $3::date AND $2::date)
+        )
+        ${khoOrd}${scopeOrd}`,
+      pOrdDt
+    );
+    const ordDt = ordDtRes.rows[0] || {};
+    const dtXuat = Number(ordDt.dt_xuat) || 0;
+    const dtXuatPrev = Number(ordDt.dt_xuat_prev) || 0;
+    const dtTc = Number(ordDt.dt_tc) || 0;
+    const dtTcPrev = Number(ordDt.dt_tc_prev) || 0;
     kpi.dt_xuat = dtXuat;
     kpi.dt_tc = dtTc;
     kpiPrev.dt_xuat = dtXuatPrev;
     kpiPrev.dt_tc = dtTcPrev;
 
-    const pTonSl = [tonAsOf];
-    const qTonKpi = { ...q, phan_khuc: 'All' };
-    let wTonSl = sqlTonKhoScope('t');
-    if (q.kho && q.kho !== 'All') {
-      wTonSl += ` AND t.kho = ${pushParams(pTonSl, q.kho)}`;
-    }
-    wTonSl += dimWhere(qTonKpi, pTonSl, 'd');
-    const tonKpiRow = tonAsOf
-      ? (
-          await dbQuery(
-            `
+    async function tonKpiAtSnapshot(asOfYmd) {
+      if (!asOfYmd) return null;
+      const pSnap = [asOfYmd];
+      const qTonKpi = { ...q, phan_khuc: 'All' };
+      let wTon = sqlTonKhoScope('t');
+      if (q.kho && q.kho !== 'All') wTon += ` AND t.kho = ${pushParams(pSnap, q.kho)}`;
+      wTon += dimWhere(qTonKpi, pSnap, 'd');
+      return (
+        await dbQuery(
+          `
         SELECT coalesce(sum(t.inventory_qty),0)::float AS sl,
                coalesce(sum(t.inventory_value),0)::float AS gt
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
         WHERE t.ngay = $1::date
           ${sqlTonKhoDimIn('d', 't', { q, excludeHangMoi: false, requireInventoryQty: true })}
-          ${wTonSl}`,
-            pTonSl
-          )
-        ).rows[0]
-      : null;
+          ${wTon}`,
+          pSnap
+        )
+      ).rows[0];
+    }
+    const [tonKpiRow, tonKpiPrevRow] = await Promise.all([
+      tonKpiAtSnapshot(tonAsOf),
+      tonKpiAtSnapshot(tonAsOfPrev),
+    ]);
     const tonSlKpi = tonKpiRow?.sl;
     const tonGtKpi = tonKpiRow?.gt;
+    const tonSlPrev = tonKpiPrevRow?.sl;
+    const tonGtPrev = tonKpiPrevRow?.gt;
 
     const benchmark = daily.length ? daily.reduce((s, r) => s + r.dt, 0) / daily.length : 0;
     const dtThanhCong = tc?.dt || 0;
@@ -1208,6 +1256,8 @@ async function overviewImpl(q) {
           }),
       },
       dt_trung_gian: { pct: pctDelta(dtTg, tgPrev.dt), spark: sparkSeries('dt_tg') },
+      sl_ton: { pct: pctDelta(tonSlKpi, tonSlPrev), spark: [] },
+      gt_ton: { pct: pctDelta(tonGtKpi, tonGtPrev), spark: [] },
       label: `vs ${periodDays} ngày trước`,
       period_days: periodDays,
       prior_from: prevFrom,
@@ -1217,6 +1267,8 @@ async function overviewImpl(q) {
     return {
       from,
       to,
+      ton_as_of: tonAsOf,
+      ton_as_of_prev: tonAsOfPrev,
       kpi: {
         ...kpi,
         so_spu: spuBreak.so_spu,

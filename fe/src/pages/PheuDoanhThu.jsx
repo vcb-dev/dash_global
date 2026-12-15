@@ -176,7 +176,10 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   );
 
   if (error && !data) return <div className="error">{error}</div>;
-  if (!data) return <div className="loading">Đang tải…</div>;
+  if (!data) {
+    if (loading) return <div className="loading">Đang tải…</div>;
+    return <div className="loading">Không có dữ liệu.</div>;
+  }
   const k = data.kpi || {};
   const trend = data.trend || {};
   const compareHint = trend.label || 'vs kỳ trước';

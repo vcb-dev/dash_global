@@ -77,19 +77,13 @@ export class ApiService {
     return { body, maxAge };
   }
 
-  /** Các endpoint + param mặc định cần hâm sẵn — khớp đúng request FE bắn ở
-   *  lần bấm đầu (mọi bộ lọc = 'All', pheu mặc định do_theo='phat_sinh'). */
+  /** Các endpoint trọng tâm cần hâm sẵn — giữ pool DB nhẹ cho request người dùng thật. */
   private warmTargets(from: string, to: string): Array<[string, Record<string, string>]> {
     return [
       ['/api/overview', { from, to }],
-      ['/api/san-pham', { from, to }],
-      ['/api/ton-kho', { from, to }],
-      ['/api/hang-dang-ve', { from, to }],
-      ['/api/xuat-nhap-ton', { from, to }],
-      ['/api/hanh-dong', { from, to }],
-      ['/api/phan-tich-dt', { from, to }],
-      ['/api/day-ton-xau', { from, to }],
       ['/api/pheu-doanh-thu', { from, to, do_theo: 'phat_sinh' }],
+      ['/api/ton-kho', { from, to }],
+      ['/api/day-ton-xau', { from, to }],
     ];
   }
 
@@ -101,8 +95,8 @@ export class ApiService {
     // key cache lệch → hâm vô ích. Mặc định mirror DEFAULT_FROM/DEFAULT_TO trong
     // fe/src/App.jsx; đổi khoảng mặc định FE thì chỉnh WARM_FROM/WARM_TO trên
     // Railway cho khớp (không cần build lại BE).
-    const warmFrom = String(ENV.WARM_FROM || '2026-10-01').trim();
-    const warmTo = String(ENV.WARM_TO || '2026-11-26').trim();
+    const envFrom = String(ENV.WARM_FROM || '').trim();
+    const envTo = String(ENV.WARM_TO || '').trim();
     for (const project of ALLOWED_SCHEMAS) {
       const load = (pathname: string, query: Record<string, string>) => {
         const q = { ...query, __project: project };
@@ -111,10 +105,12 @@ export class ApiService {
         );
       };
       try {
-        // Hâm luôn /api/filters (FE gọi lúc mở app để dựng dropdown).
-        await load('/api/filters', {}).catch(() => {});
-        const from = warmFrom;
-        const to = warmTo;
+        // Hâm luôn /api/filters (FE gọi lúc mở app để dựng dropdown) và lấy date_bounds thật khi không cấu hình WARM_FROM/TO.
+        const filters = (await load('/api/filters', {}).catch(() => null)) as {
+          date_bounds?: { min?: string; max?: string };
+        } | null;
+        const from = envFrom || filters?.date_bounds?.min || '';
+        const to = envTo || filters?.date_bounds?.max || '';
         if (!from || !to) continue;
         for (const [pathname, query] of this.warmTargets(from, to)) {
           await load(pathname, query).catch((e) =>

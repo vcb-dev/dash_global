@@ -60,31 +60,63 @@ const prisma = getPrisma();
 
 const TRANSIENT_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const DB_MAX_CONCURRENT = Math.max(2, Number(ENV.DB_MAX_CONCURRENT || 5));
+let dbActive = 0;
+const dbWaitQueue = [];
+
+function withDbSlot(fn) {
+  if (dbActive < DB_MAX_CONCURRENT) {
+    dbActive += 1;
+    return Promise.resolve().then(fn).finally(() => {
+      dbActive -= 1;
+      const next = dbWaitQueue.shift();
+      if (next) next();
+    });
+  }
+  return new Promise((resolve, reject) => {
+    dbWaitQueue.push(() => {
+      dbActive += 1;
+      Promise.resolve().then(fn).finally(() => {
+        dbActive -= 1;
+        const next = dbWaitQueue.shift();
+        if (next) next();
+      }).then(resolve, reject);
+    });
+  });
+}
+
+function isTransientDbErr(e) {
+  if (TRANSIENT_CODES.has(e?.code)) return true;
+  const msg = String(e?.message || '');
+  return /ECHECKOUTTIMEOUT|authentication did not complete|Can't reach database|connection pool|terminat(ed|ing) connection|Connection reset/i.test(msg);
+}
 
 async function dbQuery(sql, params) {
-  let lastErr;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const rows = await prisma.$queryRawUnsafe(sql, ...(params || []));
-      return { rows };
-    } catch (e) {
-      lastErr = e;
-      if (!TRANSIENT_CODES.has(e?.code)) break;
-      await sleep(150 * attempt);
+  return withDbSlot(async () => {
+    let lastErr;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const rows = await prisma.$queryRawUnsafe(sql, ...(params || []));
+        return { rows };
+      } catch (e) {
+        lastErr = e;
+        if (!isTransientDbErr(e)) break;
+        await sleep(250 * attempt + Math.floor(Math.random() * 150));
+      }
     }
-  }
-  // final fallback: session pooler on 5432
-  const fb = getPrismaFallback && getPrismaFallback();
-  if (fb && TRANSIENT_CODES.has(lastErr?.code)) {
-    try {
-      const rows = await fb.$queryRawUnsafe(sql, ...(params || []));
-      console.warn('[db] used 5432 session-pool fallback');
-      return { rows };
-    } catch (e) {
-      lastErr = e;
+    // final fallback: session pooler on 5432
+    const fb = getPrismaFallback && getPrismaFallback();
+    if (fb && isTransientDbErr(lastErr)) {
+      try {
+        const rows = await fb.$queryRawUnsafe(sql, ...(params || []));
+        console.warn('[db] used 5432 session-pool fallback');
+        return { rows };
+      } catch (e) {
+        lastErr = e;
+      }
     }
-  }
-  throw lastErr;
+    throw lastErr;
+  });
 }
 
 async function withDb(fn) {

@@ -4,11 +4,15 @@ import * as auth from '../lib/auth';
 import { ENV } from '../lib/db';
 import { FE_ORIGIN } from './common/cors';
 
-// Hâm lại định kỳ, chu kỳ NHỎ HƠN TTL cache (180s) để entry luôn còn "fresh"
-// → người dùng gần như luôn trúng cache nóng, không phải chờ query nặng.
+// Hâm lại định kỳ, chu kỳ NHỎ HƠN TTL cache (600s) nhưng đủ thưa để không chiếm hết pool DB chung.
 const WARM_INTERVAL_MS = Math.max(
-  30_000,
-  Number(ENV.WARM_INTERVAL_SEC || 150) * 1000,
+  60_000,
+  Number(ENV.WARM_INTERVAL_SEC || 480) * 1000,
+);
+// Lần hâm đầu sau khi BE lên — nhường pool cho /api/filters + overview lúc mở FE.
+const WARM_START_DELAY_MS = Math.max(
+  0,
+  Number(ENV.WARM_START_DELAY_SEC || 120) * 1000,
 );
 
 @Injectable()
@@ -37,11 +41,11 @@ export class WarmCacheService implements OnModuleInit, OnModuleDestroy {
     console.log(`CORS FE_ORIGIN: ${FE_ORIGIN}`);
     console.log(`Schema: ${ENV.DB_SCHEMA || 'global'}`);
     console.log(`Password login: ${auth.passwordAuthEnabled() ? 'on' : 'off'}`);
-    console.log(`Warm cache mỗi ${Math.round(WARM_INTERVAL_MS / 1000)}s`);
-    setImmediate(() => {
-      this.runWarm();
-    });
+    console.log(
+      `Warm cache mỗi ${Math.round(WARM_INTERVAL_MS / 1000)}s (lần đầu sau ${Math.round(WARM_START_DELAY_MS / 1000)}s)`,
+    );
     if (ENV.WARM_DISABLE !== '1') {
+      setTimeout(() => this.runWarm(), WARM_START_DELAY_MS);
       this.timer = setInterval(() => this.runWarm(), WARM_INTERVAL_MS);
       // Không giữ tiến trình sống chỉ vì timer này.
       if (this.timer.unref) this.timer.unref();

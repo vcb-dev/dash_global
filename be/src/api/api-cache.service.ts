@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
-const API_CACHE_TTL = 180_000;
-const FILTERS_CACHE_TTL = 600_000;
+const API_CACHE_TTL = 600_000;
+const FILTERS_CACHE_TTL = 900_000;
 // Hết TTL nhưng chưa quá mức này: trả bản cũ ngay, tính lại ở nền.
-const MAX_STALE = 900_000;
+const MAX_STALE = 1_800_000;
 const MAX_ENTRIES = 200;
 
 const KEY_FIELDS = [

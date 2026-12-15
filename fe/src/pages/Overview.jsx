@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '../lib/api';
+import { api, getCurrentProject } from '../lib/api';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -198,13 +198,21 @@ function Overview({ filters }) {
     };
   }, [pkFocus, filters]);
 
+  const khoBar = useMemo(() => {
+    const rows = data?.byKho || [];
+    return {
+      labels: rows.map((r) => r.kho.replace('KHO ', '')),
+      values: rows.map((r) => r.dt),
+    };
+  }, [data?.byKho]);
+
   const drawKho = useCallback(
     (canvas) => {
-      if (!data) return;
+      if (!khoBar.labels.length) return;
       bar(
         canvas,
-        data.byKho.map((r) => r.kho.replace('KHO ', '')),
-        data.byKho.map((r) => r.dt),
+        khoBar.labels,
+        khoBar.values,
         {
           horizontal: true,
           color: '#252e80',
@@ -220,15 +228,20 @@ function Overview({ filters }) {
         }
       );
     },
-    [data, applyChartFilter]
+    [khoBar, applyChartFilter]
   );
+  const maDonut = useMemo(() => {
+    const rows = data?.byMa || [];
+    return { labels: rows.map((r) => r.ma_cu_moi), values: rows.map((r) => r.dt) };
+  }, [data?.byMa]);
+
   const drawMa = useCallback(
     (canvas) => {
-      if (!data) return;
+      if (!maDonut.labels.length) return;
       doughnut(
         canvas,
-        data.byMa.map((r) => r.ma_cu_moi),
-        data.byMa.map((r) => r.dt),
+        maDonut.labels,
+        maDonut.values,
         ['#1e3a8a', '#0f766e', '#64748b'],
         {
           legendNamesOnly: true,
@@ -239,21 +252,30 @@ function Overview({ filters }) {
         }
       );
     },
-    [data, applyChartFilter]
+    [maDonut, applyChartFilter]
   );
+  const dayLine = useMemo(() => {
+    const rows = data?.daily || [];
+    return {
+      keys: rows.map((r) => r.ngay),
+      labels: rows.map((r) => r.ngay.slice(8) + '/' + r.ngay.slice(5, 7)),
+      values: rows.map((r) => r.dt),
+      benchmark: data?.kpi?.benchmark,
+    };
+  }, [data?.daily, data?.kpi?.benchmark]);
+
   const drawDay = useCallback(
     (canvas) => {
-      if (!data) return;
-      const dayKeys = data.daily.map((r) => r.ngay);
+      if (!dayLine.values.length) return;
       line(
         canvas,
-        data.daily.map((r) => r.ngay.slice(8) + '/' + r.ngay.slice(5, 7)),
-        data.daily.map((r) => r.dt),
-        data.kpi.benchmark,
-        { onClick: (_label, i) => applyChartFilter({ day: dayKeys[i] }) }
+        dayLine.labels,
+        dayLine.values,
+        dayLine.benchmark,
+        { onClick: (_label, i) => applyChartFilter({ day: dayLine.keys[i] }) }
       );
     },
-    [data, applyChartFilter]
+    [dayLine, applyChartFilter]
   );
 
   const drawPkLuongBanDt = useCallback(
@@ -329,7 +351,13 @@ function Overview({ filters }) {
   );
 
   if (error && !data) return <div className="error">{error}</div>;
-  if (!data) return <div className="loading">Đang tải…</div>;
+  if (!data) {
+    if (!loading) return <div className="loading">Không có dữ liệu.</div>;
+    const slow =
+      getCurrentProject() === 'vietnam' || (filters?.spu && filters.spu !== 'All');
+    const slowHint = slow ? ' (có thể 1–2 phút lần đầu, đợi cache)' : '';
+    return <div className="loading">Đang tải…{slowHint}</div>;
+  }
 
   const k = data.kpi;
   const m = data.spuMeta || {};
@@ -348,8 +376,26 @@ function Overview({ filters }) {
           spark={trend.so_spu?.spark || []}
           compareHint={compareHint}
         />
-        <Kpi label="Tổng tồn kho" icon={Ico.box} value={fmt.num(tonSl)} />
-        <Kpi label="Giá trị tồn" icon={Ico.money} value={fmt.money(gtTon)} />
+        <SparkKpi
+          label="Tổng tồn kho"
+          tip={`Tồn cuối kỳ (ngày ${data.ton_as_of || data.to}).`}
+          icon={Ico.box}
+          value={fmt.num(tonSl)}
+          color="#6366f1"
+          pct={trend.sl_ton?.pct}
+          spark={trend.sl_ton?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="Giá trị tồn"
+          tip={`GT tồn cuối kỳ (ngày ${data.ton_as_of || data.to}).`}
+          icon={Ico.money}
+          value={fmt.money(gtTon)}
+          color="#7c3aed"
+          pct={trend.gt_ton?.pct}
+          spark={trend.gt_ton?.spark || []}
+          compareHint={compareHint}
+        />
         <SparkKpi
           label="DT chốt"
           icon={Ico.money}

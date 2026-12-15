@@ -3,15 +3,21 @@ const { PrismaClient } = require('@prisma/client');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+function withParam(url, k, v) {
+  if (!url || new RegExp(`[?&]${k}=`).test(url)) return url;
+  return url + (url.includes('?') ? '&' : '?') + `${k}=${v}`;
+}
+
 function withPgbouncerParam(url) {
-  if (!url || url.includes('pgbouncer=true')) return url;
-  return url + (url.includes('?') ? '&' : '?') + 'pgbouncer=true';
+  let u = withParam(url, 'pgbouncer', 'true');
+  u = withParam(u, 'connection_limit', '3');
+  u = withParam(u, 'pool_timeout', '30');
+  return u;
 }
 
 function ensurePoolUrl() {
   const poolFromEnv = String(process.env.SUPABASE_POOL_URL || '');
   if (poolFromEnv) {
-    // respect explicit pool URL on any port (5432 session or 6543 txn)
     process.env.SUPABASE_POOL_URL = withPgbouncerParam(poolFromEnv);
     return;
   }
@@ -24,13 +30,14 @@ function ensurePoolUrl() {
 ensurePoolUrl();
 
 function sessionUrl() {
-  // port-5432 fallback (session pooler) using the same credentials
+  // port-5432 fallback (session pooler) — giới hạn 2 conn để không đụng EMAXCONNSESSION (limit 15 chung).
   const src = process.env.SUPABASE_POOL_URL || process.env.SUPABASE_DB_URL || '';
   if (!src) return '';
   let u = src.replace(':6543/', ':5432/');
-  // session pooler does NOT want pgbouncer=true
-  u = u.replace(/[?&]pgbouncer=true/, '');
-  return u;
+  u = u.replace(/[?&]pgbouncer=true/, '').replace(/([?&])connection_limit=\d+/, '$1connection_limit=2');
+  u = withParam(u, 'connection_limit', '2');
+  u = withParam(u, 'pool_timeout', '20');
+  return u.replace(/\?&/, '?');
 }
 
 let prisma;
