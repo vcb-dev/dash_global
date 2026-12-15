@@ -88,9 +88,26 @@ export class ApiService {
     ];
   }
 
-  /** Hâm sẵn tất cả endpoint cho từng dự án, dùng đúng khoảng ngày FE mặc định
-   *  (WARM_FROM/WARM_TO; không set thì lấy min–max dữ liệu). Chạy tuần tự từng
-   *  trang để lúc khởi động/hâm nền không chiếm hết kết nối DB của người dùng. */
+  /** Khoảng hâm sẵn: WARM_FROM/TO nếu có; không thì ~WARM_DAYS ngày tính từ max dữ liệu (không hâm cả min–max). */
+  private warmDateRange(
+    bounds: { min?: string; max?: string } | null | undefined,
+    envFrom: string,
+    envTo: string,
+  ): { from: string; to: string } | null {
+    const to = envTo || bounds?.max || '';
+    if (!to) return null;
+    if (envFrom) return { from: envFrom, to };
+    const maxDays = Math.max(7, Math.min(90, Number(ENV.WARM_DAYS || 35)));
+    const minBound = bounds?.min || to;
+    const end = new Date(`${to}T12:00:00Z`);
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (maxDays - 1));
+    let from = start.toISOString().slice(0, 10);
+    if (from < minBound) from = minBound;
+    return { from, to };
+  }
+
+  /** Hâm sẵn tất cả endpoint cho từng dự án (WARM_FROM/WARM_TO hoặc WARM_DAYS). Chạy tuần tự từng trang. */
   async warmCache() {
     // Khoảng ngày hâm sẵn phải TRÙNG khoảng FE dùng ở lần bấm đầu, nếu không
     // key cache lệch → hâm vô ích. Mặc định mirror DEFAULT_FROM/DEFAULT_TO trong
@@ -110,9 +127,9 @@ export class ApiService {
         const filters = (await load('/api/filters', {}).catch(() => null)) as {
           date_bounds?: { min?: string; max?: string };
         } | null;
-        const from = envFrom || filters?.date_bounds?.min || '';
-        const to = envTo || filters?.date_bounds?.max || '';
-        if (!from || !to) continue;
+        const range = this.warmDateRange(filters?.date_bounds, envFrom, envTo);
+        if (!range) continue;
+        const { from, to } = range;
         for (const [pathname, query] of this.warmTargets(from, to)) {
           await load(pathname, query).catch((e) =>
             console.warn('warm cache:', project, pathname, e?.message || e),

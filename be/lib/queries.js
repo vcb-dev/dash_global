@@ -648,7 +648,7 @@ async function overview(q) {
   }
 }
 async function overviewQueryParallel(fns) {
-  const width = Math.max(2, Math.min(4, Number(ENV.OVERVIEW_PARALLEL || 3)));
+  const width = Math.max(2, Math.min(4, Number(ENV.OVERVIEW_PARALLEL || 2)));
   const out = [];
   for (let i = 0; i < fns.length; i += width) {
     out.push(...(await Promise.all(fns.slice(i, i + width).map((fn) => fn()))));
@@ -741,77 +741,20 @@ async function overviewImpl(q) {
     let khoTc = '';
     if (q.kho && q.kho !== 'All') khoTc = ` AND o.kho = ${pushParams(pTc, q.kho)}`;
 
-    const [
-      kpiRes,
-      spuBreakRes,
-      spuByPkRes,
-      spuBoRes,
-      spuBanKyRes,
-      byKhoRes,
-      byMaRes,
-      dailyExtRes,
-      trungGianRes,
-      kpiPrevRes,
-      tgPrevRes,
-      spuPrevRes,
-      poRes,
-      tcRes,
-    ] = await overviewQueryParallel([
-      () => {
-        if (hasSpuFilter) {
-          return dbQuery(
-            `
-          SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-          FROM ${fq('fact_doanh_thu_moi_nhat')} f
-          ${dimKpi.join}
-          WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
-            ${notDichVuDt(dimKpi.dim)}`,
-            p
-          );
-        }
-        const pDon = [from, to];
-        let khoDon = '';
-        if (q.kho && q.kho !== 'All') khoDon = ` AND o.kho = ${pushParams(pDon, q.kho)}`;
-        return dbQuery(
-          `
-        SELECT coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt
-        FROM ${fq('fact_don_hang_moi_nhat')} o
-        ${sqlJoinOrderDtClean('o')}
-        WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDon}
-          AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
-          pDon
-        );
-      },
-      () => dbQuery(
+    const querySpuByPk = () => {
+      const pPk = spuP.slice();
+      const pPkFrom = pushParams(pPk, from);
+      const pPkTo = pushParams(pPk, to);
+      const pPkTon = pushParams(pPk, tonAsOf);
+      let pkKhoSale = '';
+      let pkKhoTon = sqlTonKhoScope('t');
+      if (q.kho && q.kho !== 'All') {
+        const pkK = pushParams(pPk, q.kho);
+        pkKhoSale = ` AND f.kho = ${pkK}`;
+        pkKhoTon += ` AND t.kho = ${pkK}`;
+      }
+      return dbQuery(
         `
-      SELECT
-        count(*)::int AS tong_dim,
-        count(*) FILTER (
-          WHERE ${isSanPham}
-            AND coalesce(d.phan_khuc,'') NOT IN ('Mã trung gian','Dịch vụ/Đặt hàng')
-            ${notBo.replace(/^\s*AND/, 'AND')}
-        )::int AS so_spu,
-        count(*) FILTER (WHERE d.phan_khuc = 'Mã trung gian')::int AS bo_trung_gian,
-        count(*) FILTER (WHERE d.phan_khuc = 'Dịch vụ/Đặt hàng')::int AS bo_dich_vu,
-        count(*) FILTER (WHERE ${isBo})::int AS bo_thu_cong
-      FROM ${fq('dim_spu')} d
-      WHERE 1=1 ${spuDim} ${spuActive}`,
-        spuP
-      ),
-      () => {
-        const pPk = spuP.slice();
-        const pPkFrom = pushParams(pPk, from);
-        const pPkTo = pushParams(pPk, to);
-        const pPkTon = pushParams(pPk, tonAsOf);
-        let pkKhoSale = '';
-        let pkKhoTon = sqlTonKhoScope('t');
-        if (q.kho && q.kho !== 'All') {
-          const pkK = pushParams(pPk, q.kho);
-          pkKhoSale = ` AND f.kho = ${pkK}`;
-          pkKhoTon += ` AND t.kho = ${pkK}`;
-        }
-        return dbQuery(
-          `
         WITH spu_ok AS (
           SELECT d.spu_key, coalesce(nullif(btrim(d.phan_khuc), ''), '(trống)') AS phan_khuc,
                  CASE
@@ -883,9 +826,66 @@ async function overviewImpl(q) {
         FROM spu_agg a
         FULL OUTER JOIN dt_by_pk d ON d.phan_khuc = a.phan_khuc AND d.tinh_vao_tong = a.tinh_vao_tong
         ORDER BY tinh_vao_tong DESC, so_ma DESC`,
-          pPk
+        pPk
+      );
+    };
+
+    const [
+      kpiRes,
+      spuBreakRes,
+      spuBoRes,
+      spuBanKyRes,
+      byKhoRes,
+      byMaRes,
+      dailyExtRes,
+      trungGianRes,
+      kpiPrevRes,
+      tgPrevRes,
+      spuPrevRes,
+      poRes,
+      tcRes,
+    ] = await overviewQueryParallel([
+      () => {
+        if (hasSpuFilter) {
+          return dbQuery(
+            `
+          SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
+          FROM ${fq('fact_doanh_thu_moi_nhat')} f
+          ${dimKpi.join}
+          WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
+            ${notDichVuDt(dimKpi.dim)}`,
+            p
+          );
+        }
+        const pDon = [from, to];
+        let khoDon = '';
+        if (q.kho && q.kho !== 'All') khoDon = ` AND o.kho = ${pushParams(pDon, q.kho)}`;
+        return dbQuery(
+          `
+        SELECT coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt
+        FROM ${fq('fact_don_hang_moi_nhat')} o
+        ${sqlJoinOrderDtClean('o')}
+        WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDon}
+          AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
+          pDon
         );
       },
+      () => dbQuery(
+        `
+      SELECT
+        count(*)::int AS tong_dim,
+        count(*) FILTER (
+          WHERE ${isSanPham}
+            AND coalesce(d.phan_khuc,'') NOT IN ('Mã trung gian','Dịch vụ/Đặt hàng')
+            ${notBo.replace(/^\s*AND/, 'AND')}
+        )::int AS so_spu,
+        count(*) FILTER (WHERE d.phan_khuc = 'Mã trung gian')::int AS bo_trung_gian,
+        count(*) FILTER (WHERE d.phan_khuc = 'Dịch vụ/Đặt hàng')::int AS bo_dich_vu,
+        count(*) FILTER (WHERE ${isBo})::int AS bo_thu_cong
+      FROM ${fq('dim_spu')} d
+      WHERE 1=1 ${spuDim} ${spuActive}`,
+        spuP
+      ),
       () => {
         const pBo = spuPBo.slice();
         const pTonBo = pushParams(pBo, tonAsOf);
@@ -1093,6 +1093,8 @@ async function overviewImpl(q) {
         pTc
       ),
     ]);
+
+    const spuByPkRes = await querySpuByPk();
 
     const kpi = kpiRes.rows[0];
     const spuBreak = spuBreakRes.rows[0];
