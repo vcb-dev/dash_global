@@ -8,7 +8,7 @@ import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import SparkKpi from '../components/SparkKpi';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const PK_COLORS = {
   'Tồn xấu': '#ef4444',
@@ -78,7 +78,7 @@ function nhomDat80(rows) {
 
 function SanPham({ filters }) {
   const applyChartFilter = useChartFilter();
-  const { data, error, loading } = useApi('/api/san-pham', filters);
+  const { data, error, loading, refreshing } = useApi('/api/san-pham', filters);
   const [nhomPop, setNhomPop] = useState(false);
   const nhomPopRef = useRef(null);
   const [pkFocus, setPkFocus] = useState(null);
@@ -213,7 +213,8 @@ function SanPham({ filters }) {
   const pkTotal = pkIn.reduce((s, r) => s + (Number(r.so_ma) || 0), 0);
 
   return (
-    <div className="page-stack sp-page">
+    <div className="page-stack sp-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="kpi-row kpi-row-5">
         <SparkKpi
           label="Doanh thu kỳ"

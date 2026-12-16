@@ -5,7 +5,7 @@ import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import SmartbiSection from '../components/SmartbiSection';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 function withNvRank(rows) {
   const list = rows || [];
@@ -283,7 +283,7 @@ function KhOrderDetail({ row, detail, loading, loadError, onClose, onRetry }) {
 }
 
 function PhanTichDt({ filters, project }) {
-  const { data, error, loading } = useApi('/api/phan-tich-dt', filters);
+  const { data, error, loading, refreshing } = useApi('/api/phan-tich-dt', filters);
   const [nvPop, setNvPop] = useState(null);
   const [khFocus, setKhFocus] = useState(null);
   const [khDetail, setKhDetail] = useState(null);
@@ -343,7 +343,8 @@ function PhanTichDt({ filters, project }) {
   const nvStarRows = withNvRank(vh.nv);
 
   return (
-    <div className="page-stack pt-page">
+    <div className="page-stack pt-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="kpi-row">
         <Kpi
           label="Doanh thu kỳ"

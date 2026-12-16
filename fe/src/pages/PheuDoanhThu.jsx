@@ -8,7 +8,7 @@ import DataTable from '../components/DataTable';
 import FunnelVisual from '../components/FunnelVisual';
 import PheuBridgeWaterfall, { PheuBridgeOrders } from '../components/PheuBridgeWaterfall';
 import SparkKpi from '../components/SparkKpi';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const TUOI_LABEL = {
   '0-3': '0–3 ngày',
@@ -81,7 +81,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   const applyChartFilter = useChartFilter();
   const [tableMode, setTableMode] = useState('kho');
   const apiFilters = useMemo(() => ({ ...filters, do_theo: doTheo }), [filters, doTheo]);
-  const { data, error, loading } = useApi('/api/pheu-doanh-thu', apiFilters);
+  const { data, error, loading, refreshing } = useApi('/api/pheu-doanh-thu', apiFilters);
   const tuoiCho = filters.tuoi_cho && filters.tuoi_cho !== 'All' ? filters.tuoi_cho : '';
 
   useEffect(() => {
@@ -386,7 +386,8 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   ];
 
   return (
-    <div className="page-stack pheo-page">
+    <div className="page-stack pheo-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="kpi-row kpi-row-3">
         <SparkKpi
           label="DT chốt"

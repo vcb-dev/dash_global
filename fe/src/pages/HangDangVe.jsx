@@ -7,7 +7,7 @@ import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const Ico = {
   po: (
@@ -73,7 +73,7 @@ function NhuCauBadge({ flag }) {
 
 function HangDangVe({ filters }) {
   const applyChartFilter = useChartFilter();
-  const { data, error, loading } = useApi('/api/hang-dang-ve', filters);
+  const { data, error, loading, refreshing } = useApi('/api/hang-dang-ve', filters);
   const [nhuCauFilter, setNhuCauFilter] = useState('');
 
   const rows = data?.rows || [];
@@ -150,7 +150,8 @@ function HangDangVe({ filters }) {
   ];
 
   return (
-    <div className="page-stack hdv-page">
+    <div className="page-stack hdv-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="hdv-topline">
         <Kpi label="Số PO" icon={Ico.po} value={fmt.num(k.so_po)} tip="PO còn thiếu hàng (đang về > 0)." />
         <Kpi

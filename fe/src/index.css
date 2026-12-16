@@ -3673,6 +3673,19 @@ table.data tfoot tr:hover td { background: #e8eef8; }
   font-weight: 500;
   letter-spacing: 0.01em;
 }
+.page-refetch-host { position: relative; }
+.page-refetch-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 80px 16px 24px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(2px);
+  border-radius: inherit;
+}
 
 .content {
   transition: opacity 0.18s ease, transform 0.18s ease;

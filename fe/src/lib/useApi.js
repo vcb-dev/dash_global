@@ -38,5 +38,6 @@ export function useApi(path, filters, opts = {}) {
     };
   }, [key]);
 
-  return { data, error, loading };
+  const refreshing = loading && data != null;
+  return { data, error, loading, refreshing };
 }

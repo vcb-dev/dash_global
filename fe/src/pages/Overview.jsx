@@ -10,7 +10,7 @@ import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import SparkKpi from '../components/SparkKpi';
 import { TIP_TB_DON } from '../lib/tips';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const PK_COLORS = {
   'Tồn xấu': '#ef4444',
@@ -79,7 +79,7 @@ const Ico = {
 
 function Overview({ filters, onOpenHangDangVeQuaHan }) {
   const applyChartFilter = useChartFilter();
-  const { data, error, loading } = useApi('/api/overview', filters);
+  const { data, error, loading, refreshing } = useApi('/api/overview', filters);
   const [lookup, setLookup] = useState('');
   const [lookupHtml, setLookupHtml] = useState(null);
   const [pkFocus, setPkFocus] = useState(null);
@@ -373,7 +373,8 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       ? `đầu → cuối kỳ tồn (${data.ton_as_of_prev} → ${data.ton_as_of || data.to})`
       : `${compareHint} · tồn ${data.ton_as_of_prev} → ${data.ton_as_of || data.to}`;
   return (
-    <div className="page-stack overview-page">
+    <div className="page-stack overview-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="kpi-row kpi-row-9 overview-kpi-exec">
         <SparkKpi
           label="Tổng SPU"

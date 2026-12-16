@@ -450,10 +450,11 @@ export default function App() {
   }
 
   function commitApplied(patch = {}) {
-    const next = buildFilters(patch);
-    if (next.from && next.to) saveRange(next.from, next.to);
-    clearApiCache();
-    setApplied(next);
+    setApplied((prev) => {
+      const next = { ...prev, ...patch };
+      if (next.from && next.to) saveRange(next.from, next.to);
+      return next;
+    });
   }
 
   /** Click chart/legend → lọc toàn trang (toggle lại = bỏ lọc). */
@@ -664,22 +665,22 @@ export default function App() {
 
   function setKhoNow(next) {
     setKho(next);
-    applyPatchSoon({ kho: next });
+    applyPatchNow({ kho: next });
   }
 
   function setPkNow(next) {
     setPhanKhuc(next);
-    applyPatchSoon({ phan_khuc: next });
+    applyPatchNow({ phan_khuc: next });
   }
 
   function setNhomNow(next) {
     setPhanNhom(next);
-    applyPatchSoon({ phan_nhom: next });
+    applyPatchNow({ phan_nhom: next });
   }
 
   function setMaNow(next) {
     setMaCuMoi(next);
-    applyPatchSoon({ ma_cu_moi: next });
+    applyPatchNow({ ma_cu_moi: next });
   }
 
   function setSnapNow(next) {

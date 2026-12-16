@@ -10,3 +10,13 @@ export default function PageLoading({ children = 'Đang tải…', inline = fals
     </div>
   );
 }
+
+/** Spinner phủ khi đổi bộ lọc nhưng vẫn giữ layout cũ. */
+export function RefetchOverlay({ show, label = 'Đang cập nhật…' }) {
+  if (!show) return null;
+  return (
+    <div className="page-refetch-overlay" role="status" aria-live="polite" aria-busy="true">
+      <PageLoading inline>{label}</PageLoading>
+    </div>
+  );
+}

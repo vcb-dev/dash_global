@@ -3,7 +3,7 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const Ico = {
   tag: (
@@ -73,7 +73,7 @@ function heatStyle(rows, key, rgb) {
 }
 
 function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
-  const { data, error, loading } = useApi('/api/day-ton-xau', filters);
+  const { data, error, loading, refreshing } = useApi('/api/day-ton-xau', filters);
   const [hoverKho, setHoverKho] = useState(null);
   const [lockedKho, setLockedKho] = useState(null);
 
@@ -174,7 +174,8 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   }
 
   return (
-    <div className="page-stack dtx-page">
+    <div className="page-stack dtx-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="dtx-toolbar">
         <label className="dtx-field">
           <span>Kỳ chốt</span>

@@ -5,7 +5,7 @@ import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
 import SparkKpi from '../components/SparkKpi';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const PK_ORDER = ['Bán chạy', 'Bán thường', 'Bán chậm', 'Tồn xấu'];
 
@@ -60,7 +60,7 @@ function khoShort(kho) {
 }
 
 function TonKho({ filters }) {
-  const { data, error, loading } = useApi('/api/ton-kho', filters);
+  const { data, error, loading, refreshing } = useApi('/api/ton-kho', filters);
   const [cellFocus, setCellFocus] = useState(null);
   const [cellDetail, setCellDetail] = useState(null);
   const [cellLoading, setCellLoading] = useState(false);
@@ -125,7 +125,8 @@ function TonKho({ filters }) {
   const pctMaXau = pctVsPrev(k.so_ma_xau, k.so_ma_xau_truoc);
 
   return (
-    <div className="page-stack tk-page">
+    <div className="page-stack tk-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       {k.ton_dau_ky != null ? (
         <div className="kpi-row kpi-row-3">
           <SparkKpi

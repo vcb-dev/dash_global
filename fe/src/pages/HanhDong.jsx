@@ -3,7 +3,7 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
-import PageLoading from '../components/PageLoading';
+import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const CANH_BAO_CLASS = {
   'Thiếu hàng': 'stock-thieu',
@@ -206,7 +206,7 @@ function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
 }
 
 function HanhDong({ filters, onSnapChange }) {
-  const { data, error, loading } = useApi('/api/hanh-dong', filters);
+  const { data, error, loading, refreshing } = useApi('/api/hanh-dong', filters);
 
   useEffect(() => {
     if (data?.snap && !filters.ngay_snapshot && onSnapChange) onSnapChange(data.snap);
@@ -224,7 +224,8 @@ function HanhDong({ filters, onSnapChange }) {
   const xaTon = packStats(data.tonXau);
 
   return (
-    <div className="page-stack hanh-dong-page">
+    <div className="page-stack hanh-dong-page page-refetch-host">
+      <RefetchOverlay show={refreshing} />
       <div className="card hd-ky-bar">
         <label className="hd-ky-field">
           Kỳ chốt
