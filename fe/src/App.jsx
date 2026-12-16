@@ -378,6 +378,23 @@ export default function App() {
     setTo(next);
     applyPatchSoon({ to: next });
   }
+
+  function commitDateRange(fYmd, tYmd) {
+    const set = new Set(validDays);
+    const cap = dateBounds?.max && dateBounds.max < todayVn() ? dateBounds.max : todayVn();
+    let nextFrom = nearestValid(fYmd, set, true);
+    let nextTo = nearestValid(tYmd, set, false);
+    if (dateBounds?.min) {
+      if (nextFrom < dateBounds.min) nextFrom = dateBounds.min;
+      if (nextTo < dateBounds.min) nextTo = dateBounds.min;
+    }
+    if (nextFrom > cap) nextFrom = cap;
+    if (nextTo > cap) nextTo = cap;
+    if (nextFrom > nextTo) nextTo = nextFrom;
+    setFrom(nextFrom);
+    setTo(nextTo);
+    applyPatchNow({ from: nextFrom, to: nextTo });
+  }
   useEffect(() => {
     location.hash = page;
   }, [page]);
@@ -430,6 +447,13 @@ export default function App() {
       pheo_buoc: s.pheuBuoc,
       ...patch,
     };
+  }
+
+  function commitApplied(patch = {}) {
+    const next = buildFilters(patch);
+    if (next.from && next.to) saveRange(next.from, next.to);
+    clearApiCache();
+    setApplied(next);
   }
 
   /** Click chart/legend → lọc toàn trang (toggle lại = bỏ lọc). */
@@ -595,11 +619,7 @@ export default function App() {
     clearTimeout(debounceRef.current);
     const merged = { ...pendingPatchRef.current, ...patch };
     pendingPatchRef.current = {};
-    setApplied((prev) => {
-      const next = { ...prev, ...merged };
-      if (next.from && next.to) saveRange(next.from, next.to);
-      return next;
-    });
+    commitApplied(merged);
   }
 
   function applyPatchSoon(patch) {
@@ -608,11 +628,7 @@ export default function App() {
     debounceRef.current = setTimeout(() => {
       const merged = pendingPatchRef.current;
       pendingPatchRef.current = {};
-      setApplied((prev) => {
-        const next = { ...prev, ...merged };
-        if (next.from && next.to) saveRange(next.from, next.to);
-        return next;
-      });
+      commitApplied(merged);
     }, 180);
   }
 
@@ -995,7 +1011,7 @@ export default function App() {
               from={from}
               to={to}
               bounds={dateBounds}
-              onApply={(f, t) => { commitFrom(f); commitTo(t); }}
+              onApply={commitDateRange}
             />
             <label className="field">
               Mã cũ / mới
