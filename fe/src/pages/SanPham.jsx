@@ -459,6 +459,9 @@ function SanPham({ filters }) {
         </div>
         <div className="card">
           <h2>Top SPU có giá trị tồn xấu cao nhất</h2>
+          <p className="muted table-note">
+            Tồn xấu = không bán (SL 30n) tại đúng kho đang giữ tồn; DT kỳ chỉ tính bán ở các kho đó (không cộng DT kho khác).
+          </p>
           <DataTable
             searchPlaceholder="Tìm SPU…"
             wrapClassName="sp-top-table"

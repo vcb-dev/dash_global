@@ -2152,13 +2152,14 @@ async function sanPham(q) {
           ),
           sale AS (
             SELECT f.spu_key,
+                   f.kho,
                    sum(f.order_revenue_vnd)::float AS dt,
                    sum(f.so_luong)::float AS sl,
                    coalesce(sum(f.don_chot),0)::float AS don
             FROM ${fq('fact_doanh_thu_moi_nhat')} f
             JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
             WHERE f.ngay BETWEEN $2::date AND $3::date ${wSale} ${excludePk}
-            GROUP BY 1
+            GROUP BY 1, 2
           ),
           base AS (
             SELECT t.spu_key, t.kho, d.spunew, d.ten_san_pham,
@@ -2169,6 +2170,7 @@ async function sanPham(q) {
             JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
             LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = t.kho
             WHERE t.ngay = $1::date ${wTon}
+              AND btrim(coalesce(t.kho, '')) <> ''
               ${sqlTonKhoDimIn('d', 't', { q, requireInventoryQty: true })}
             GROUP BY t.spu_key, t.kho, d.spunew, d.ten_san_pham, m.sl_30
           )
@@ -2176,11 +2178,11 @@ async function sanPham(q) {
                  'Tồn xấu'::text AS phan_khuc,
                  sum(b.gt)::float AS gt,
                  sum(b.sl_ton)::float AS sl_ton,
-                 coalesce(max(s.dt), 0)::float AS dt,
-                 coalesce(max(s.sl), 0)::float AS sl,
-                 coalesce(max(s.don), 0)::float AS don
+                 coalesce(sum(s.dt), 0)::float AS dt,
+                 coalesce(sum(s.sl), 0)::float AS sl,
+                 coalesce(sum(s.don), 0)::float AS don
           FROM base b
-          LEFT JOIN sale s ON s.spu_key = b.spu_key
+          LEFT JOIN sale s ON s.spu_key = b.spu_key AND s.kho = b.kho
           WHERE coalesce(b.sl_30, 0) = 0
           GROUP BY b.spu_key, b.spunew, b.ten_san_pham
           ORDER BY gt DESC NULLS LAST
