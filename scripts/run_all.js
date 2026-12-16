@@ -13,12 +13,15 @@
  * Env cần có trên service Railway:
  *   SUPABASE_DB_URL, PANCAKE_API_KEY, PANCAKE_SHOP_ID,
  *   SAPO_STORE_URL, SAPO_API_KEY, SAPO_API_SECRET, FX_USD, FX_JPY, FX_THB
- *   (tùy chọn) DB_SCHEMA=global, SYNC_LOOKBACK_DAYS=7
+ *   (tùy chọn) DB_SCHEMA=global, SYNC_LOOKBACK_DAYS=7, SYNC_END_OFFSET_DAYS=0
  */
 const { spawnSync } = require('child_process');
 const path = require('path');
 
 const LOOKBACK = Math.max(0, Number(process.env.SYNC_LOOKBACK_DAYS || 7));
+// Lùi mốc CUỐI cửa sổ: 0 = kéo tới hôm nay; 1 = kéo tới hôm qua (ngày đã đóng,
+// dữ liệu đủ). Ví dụ chạy 12h ngày 17/12 với offset=1 -> TO = 16/12.
+const END_OFFSET = Math.max(0, Number(process.env.SYNC_END_OFFSET_DAYS || 0));
 
 function vnToday() {
   return new Date()
@@ -31,7 +34,7 @@ function shiftYmd(ymd, days) {
   return d.toISOString().slice(0, 10);
 }
 
-const TO = vnToday();
+const TO = shiftYmd(vnToday(), -END_OFFSET);
 const FROM = shiftYmd(TO, -LOOKBACK);
 
 // args: [] = script tự xác định khoảng (snapshot hôm nay); [FROM, TO] = truyền cửa sổ ngày.
