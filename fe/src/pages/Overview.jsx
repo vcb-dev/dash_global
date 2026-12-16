@@ -374,7 +374,18 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       : `${compareHint} · tồn ${data.ton_as_of_prev} → ${data.ton_as_of || data.to}`;
   return (
     <div className="page-stack overview-page">
-      <div className="kpi-row kpi-row-7 overview-kpi-exec">
+      <div className="kpi-row kpi-row-8 overview-kpi-exec">
+        <SparkKpi
+          label="Tổng SPU"
+          tip="Sản phẩm có bán hoặc tồn trong kỳ (theo phân khúc bảng SPU bên dưới)."
+          icon={Ico.tag}
+          value={fmt.num(k.so_spu)}
+          color="#5b4cdb"
+          delta={trend.so_spu?.delta}
+          deltaSuffix="SPU"
+          spark={trend.so_spu?.spark || []}
+          compareHint={compareHint}
+        />
         <SparkKpi
           label="DT chốt"
           tip="Trang sức + Xi vàng + mã trung gian (gồm SP mới chưa gắn SPU). KPI bên cạnh chỉ cảnh báo phần mã trung gian."
