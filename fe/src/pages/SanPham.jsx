@@ -8,6 +8,7 @@ import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import SparkKpi from '../components/SparkKpi';
+import PageLoading from '../components/PageLoading';
 
 const PK_COLORS = {
   'Tồn xấu': '#ef4444',
@@ -190,7 +191,7 @@ function SanPham({ filters }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
@@ -212,7 +213,7 @@ function SanPham({ filters }) {
   const pkTotal = pkIn.reduce((s, r) => s + (Number(r.so_ma) || 0), 0);
 
   return (
-    <div className={`sp-page page-stack${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack sp-page">
       <div className="kpi-row kpi-row-5">
         <SparkKpi
           label="Doanh thu kỳ"
@@ -355,7 +356,9 @@ function SanPham({ filters }) {
             </h2>
           </div>
           {pkError ? <div className="error">{pkError}</div> : null}
-          {pkLoading && !pkDetail ? <div className="loading">Đang tải danh sách SPU…</div> : null}
+          {pkLoading && !pkDetail ? (
+            <PageLoading inline>Đang tải danh sách SPU…</PageLoading>
+          ) : null}
           {pkDetail ? (
             <DataTable
               searchPlaceholder="Tìm SPU…"

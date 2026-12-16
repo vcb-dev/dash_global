@@ -4,6 +4,7 @@ import { ChartFilterContext, toFullKho } from './lib/chartFilter';
 import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
 import DateRangeField from './components/DateRangeField';
+import PageLoading from './components/PageLoading';
 
 // Code-split từng trang dash — chỉ tải JS (gồm chart.js) khi mở trang đó,
 // giảm bundle lần đầu. Login giữ eager cho màn đăng nhập.
@@ -92,8 +93,8 @@ const PAGES = [
 
 const KHOS = [
   { id: 'All', label: 'Tất cả' },
-  { id: 'KHO NHẬT BẢN', label: 'Nhật' },
-  { id: 'KHO NHẬT BẢN KHÔNG VAT', label: 'Nhật K.VAT' },
+  { id: 'KHO NHẬT BẢN', label: 'Nhật có VAT' },
+  { id: 'KHO NHẬT BẢN KHÔNG VAT', label: 'Nhật không VAT' },
   { id: 'KHO THÁI LAN', label: 'Thái' },
 ];
 
@@ -768,7 +769,17 @@ export default function App() {
   };
   const BUOC_LABEL = { chot: 'Chốt', xuat: 'Xuất', thanh_cong: 'Thành công' };
   const chips = [];
-  if (applied.kho !== 'All') chips.push({ key: 'kho', label: `Kho: ${applied.kho.replace('KHO ', '')}` });
+  if (applied.kho !== 'All') {
+    const khoChip =
+      applied.kho === 'KHO NHẬT BẢN'
+        ? 'Nhật có VAT'
+        : applied.kho === 'KHO NHẬT BẢN KHÔNG VAT'
+          ? 'Nhật không VAT'
+          : applied.kho === 'KHO THÁI LAN'
+            ? 'Thái'
+            : applied.kho.replace('KHO ', '');
+    chips.push({ key: 'kho', label: `Kho: ${khoChip}` });
+  }
   if (applied.phan_khuc !== 'All') chips.push({ key: 'phan_khuc', label: `PK: ${applied.phan_khuc}` });
   if (applied.phan_nhom !== 'All') chips.push({ key: 'phan_nhom', label: `Nhóm: ${applied.phan_nhom}` });
   if (applied.ma_cu_moi !== 'All') chips.push({ key: 'ma_cu_moi', label: applied.ma_cu_moi });
@@ -999,8 +1010,8 @@ export default function App() {
                 ? filterOpts.kho
                 : KHOS.slice(1).map((k) => k.id);
               const labelFor = (id) =>
-                id === 'KHO NHẬT BẢN' ? 'Nhật'
-                : id === 'KHO NHẬT BẢN KHÔNG VAT' ? 'Nhật K.VAT'
+                id === 'KHO NHẬT BẢN' ? 'Nhật có VAT'
+                : id === 'KHO NHẬT BẢN KHÔNG VAT' ? 'Nhật không VAT'
                 : id === 'KHO THÁI LAN' ? 'Thái'
                 : id;
               if (khoList.length <= 2) {
@@ -1089,10 +1100,18 @@ export default function App() {
 
         <div className="content">
           {!rangeReady ? (
-            <div className="loading">Đang tải…</div>
+            <PageLoading />
           ) : (
-            <Suspense fallback={<div className="loading">Đang tải…</div>}>
-              {page === 'overview' ? <Overview filters={filters} /> : null}
+            <Suspense fallback={<PageLoading />}>
+              {page === 'overview' ? (
+                <Overview
+                  filters={filters}
+                  onOpenHangDangVeQuaHan={() => {
+                    applyPatchNow({ flag_eta: 'Quá hạn' });
+                    setPage('hang-dang-ve');
+                  }}
+                />
+              ) : null}
               {page === 'hanh-dong' ? (
                 <HanhDong filters={filters} onSnapChange={setSnapNow} />
               ) : null}

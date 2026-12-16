@@ -5,6 +5,7 @@ import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
 import SparkKpi from '../components/SparkKpi';
+import PageLoading from '../components/PageLoading';
 
 const PK_ORDER = ['Bán chạy', 'Bán thường', 'Bán chậm', 'Tồn xấu'];
 
@@ -109,7 +110,7 @@ function TonKho({ filters }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
@@ -124,7 +125,7 @@ function TonKho({ filters }) {
   const pctMaXau = pctVsPrev(k.so_ma_xau, k.so_ma_xau_truoc);
 
   return (
-    <div className={`tk-page page-stack${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack tk-page">
       {k.ton_dau_ky != null ? (
         <div className="kpi-row kpi-row-3">
           <SparkKpi
@@ -269,7 +270,9 @@ function TonKho({ filters }) {
             </h2>
           </div>
           {cellError ? <div className="error">{cellError}</div> : null}
-          {cellLoading && !cellDetail ? <div className="loading">Đang tải danh sách SPU…</div> : null}
+          {cellLoading && !cellDetail ? (
+            <PageLoading inline>Đang tải danh sách SPU…</PageLoading>
+          ) : null}
           {cellDetail ? (
             <DataTable
               searchPlaceholder="Tìm SPU…"

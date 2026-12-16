@@ -736,11 +736,12 @@ export function line(canvas, labels, values, benchmark, opts = {}) {
       borderWidth: 2.5,
       datalabels: {
         display(ctx) {
-          if (!dense) return true;
           const i = ctx.dataIndex;
           return i === maxI || i === minI;
         },
-        align: 'top',
+        align(ctx) {
+          return ctx.dataIndex === minI ? 'bottom' : 'top';
+        },
         anchor: 'end',
         offset: 4,
         color: '#0f766e',

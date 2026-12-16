@@ -1,3 +1,3 @@
-/** Tooltip chung — TB/đơn = DT / lượt mã chốt (Product-level). */
+/** Tooltip Overview — TB/đơn = DT chốt / Số đơn (đơn gồm cả chỉ DV/hộp). */
 export const TIP_TB_DON =
-  'Doanh thu / lượt mã chốt (1 đơn nhiều mã tính nhiều lượt)';
+  'DT chốt ÷ Số đơn trên KPI (đơn gồm cả chỉ dịch vụ/hộp — TB có thể thấp hơn thực tế)';

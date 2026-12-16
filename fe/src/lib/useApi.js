@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, filtersKey, peekApi } from './api';
+import { api, filtersKey, getCurrentProject, peekApi } from './api';
 
 export function useApi(path, filters, opts = {}) {
-  const key = `${path}?${filtersKey(filters)}|skip=${opts.skipCache ? 1 : 0}`;
+  const key = `${path}?${filtersKey(filters)}|project=${getCurrentProject()}|skip=${opts.skipCache ? 1 : 0}`;
   const cached = !opts.skipCache ? peekApi(path, filters) : null;
   const [data, setData] = useState(cached);
   const [error, setError] = useState('');

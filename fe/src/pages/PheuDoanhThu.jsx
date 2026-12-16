@@ -8,6 +8,7 @@ import DataTable from '../components/DataTable';
 import FunnelVisual from '../components/FunnelVisual';
 import PheuBridgeWaterfall, { PheuBridgeOrders } from '../components/PheuBridgeWaterfall';
 import SparkKpi from '../components/SparkKpi';
+import PageLoading from '../components/PageLoading';
 
 const TUOI_LABEL = {
   '0-3': '0–3 ngày',
@@ -177,7 +178,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
   const k = data.kpi || {};
@@ -385,7 +386,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   ];
 
   return (
-    <div className={`page-stack pheo-page${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack pheo-page">
       <div className="kpi-row kpi-row-3">
         <SparkKpi
           label="DT chốt"

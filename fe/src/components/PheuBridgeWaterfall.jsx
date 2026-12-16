@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { fmt } from '../lib/format';
 import { useChartFilter } from '../lib/chartFilter';
 import DataTable from './DataTable';
+import PageLoading from './PageLoading';
 
 const ROWS = [
   { key: 'xuat_trong_ky', tone: 'base' },
@@ -110,7 +111,7 @@ export function PheuBridgeOrders({ filters }) {
         </h2>
       </div>
       {error ? <div className="error">{error}</div> : null}
-      {loading && !orders ? <div className="loading">Đang tải đơn…</div> : null}
+      {loading && !orders ? <PageLoading inline>Đang tải đơn…</PageLoading> : null}
       {orders ? (
         <DataTable
           searchPlaceholder="Tìm SPU…"

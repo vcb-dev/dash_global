@@ -5,6 +5,7 @@ import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import SmartbiSection from '../components/SmartbiSection';
+import PageLoading from '../components/PageLoading';
 
 function withNvRank(rows) {
   const list = rows || [];
@@ -116,16 +117,10 @@ function BridgeTable({ rows, keyLabel }) {
   );
 }
 
-const NV_BY_COLS = (soDonLabel) => [
+const NV_BY_COLS = [
   { key: 'nv', label: 'NV chăm sóc', search: true },
-  {
-    key: 'so_don',
-    label: soDonLabel,
-    className: 'num',
-    sort: true,
-    sortValue: (r) => r.so_don,
-    render: (r) => fmt.num(r.so_don),
-  },
+  { key: 'huy', label: 'Đơn hủy', className: 'num', sort: true, sortValue: (r) => r.huy, render: (r) => fmt.num(r.huy) },
+  { key: 'hoan', label: 'Đơn hoàn', className: 'num', sort: true, sortValue: (r) => r.hoan, render: (r) => fmt.num(r.hoan) },
   {
     key: 'tong_tien',
     label: 'Tổng tiền phiếu',
@@ -136,7 +131,34 @@ const NV_BY_COLS = (soDonLabel) => [
   },
 ];
 
-function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, soDonLabel, kpiProps }) {
+function mergeHuyHoan(huy, hoan) {
+  const byNv = new Map();
+  const add = (rows, field) =>
+    (rows || []).forEach((r) => {
+      const m = byNv.get(r.nv) || { nv: r.nv, huy: 0, hoan: 0, tong_tien: 0 };
+      m[field] += Number(r.so_don) || 0;
+      m.tong_tien += Number(r.tong_tien) || 0;
+      byNv.set(r.nv, m);
+    });
+  add(huy, 'huy');
+  add(hoan, 'hoan');
+  return [...byNv.values()].sort((a, b) => b.huy + b.hoan - (a.huy + a.hoan) || b.tong_tien - a.tong_tien);
+}
+
+/** ΔDT = phần do số đơn + phần do TB đơn → phần lớn hơn là nguyên nhân chính. */
+function dtDriver(k) {
+  const n0 = Number(k.so_don_truoc);
+  const n1 = Number(k.so_don);
+  const a0 = Number(k.tb_don_truoc);
+  const a1 = Number(k.tb_don);
+  if (!n0 || !n1 || !a0 || !a1) return null;
+  const byDon = (n1 - n0) * a0;
+  const byTb = n1 * (a1 - a0);
+  if (!byDon && !byTb) return null;
+  return Math.abs(byDon) >= Math.abs(byTb) ? 'số đơn' : 'TB đơn';
+}
+
+function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, kpiProps }) {
   const wrapRef = useRef(null);
   const isOpen = open === id;
 
@@ -169,7 +191,7 @@ function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, soDonLabel,
             searchPlaceholder="Tìm NV…"
             wrapClassName="kpi-pop-table"
             rows={rows || []}
-            columns={NV_BY_COLS(soDonLabel)}
+            columns={NV_BY_COLS}
           />
         </div>
       ) : null}
@@ -304,73 +326,56 @@ function PhanTichDt({ filters, project }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
   const k = data.kpi || {};
-  const kh = data.khach || {};
   const vh = data.van_hanh || {};
   const tra = vh.tra_hang || {};
   const days = data.days;
   const topKh = kh.top || [];
   const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
   const pctDon = pctVsPrev(k.so_don, k.so_don_truoc);
-  const pctSp = pctVsPrev(k.so_san_pham, k.so_san_pham_truoc);
+  const pctTb = pctVsPrev(k.tb_don, k.tb_don_truoc);
+  const driver = dtDriver(k);
   const compareLabel = tra.compare_hint || 'cùng kỳ tháng trước';
   const nvStarRows = withNvRank(vh.nv);
 
   return (
-    <div className={`pt-page page-stack${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack pt-page">
       <div className="kpi-row">
-        <Kpi label="Doanh thu kỳ" value={fmt.money(k.dt)} sub={<CompareHint pct={pctDt} days={days} />} />
-        <Kpi label="Số đơn" value={fmt.num(k.so_don)} sub={<CompareHint pct={pctDon} days={days} />} />
-        <Kpi label="Số sản phẩm" value={fmt.num(k.so_san_pham)} sub={<CompareHint pct={pctSp} days={days} />} />
-        <KpiNvPop
-          id="huy"
-          open={nvPop}
-          setOpen={setNvPop}
-          title="NV chăm sóc — đơn hủy"
-          rows={vh.don_huy_by_nv}
-          soDonLabel="Số đơn hủy"
-          kpiProps={{
-            label: 'Đơn hủy',
-            value: fmt.num(tra.don_huy),
-            tone: 'danger',
-            sub: (
-              <CountCompareHint
-                cur={tra.don_huy}
-                prior={tra.don_huy_truoc}
-                label={compareLabel}
-              />
-            ),
-          }}
+        <Kpi
+          label="Doanh thu kỳ"
+          value={fmt.money(k.dt)}
+          sub={
+            <>
+              <CompareHint pct={pctDt} days={days} />
+              {driver ? <div className="muted">Chủ yếu do {driver}</div> : null}
+            </>
+          }
         />
+        <Kpi label="Số đơn" value={fmt.num(k.so_don)} sub={<CompareHint pct={pctDon} days={days} />} />
+        <Kpi label="TB đơn" value={fmt.money(k.tb_don)} sub={<CompareHint pct={pctTb} days={days} />} />
         <KpiNvPop
-          id="hoan"
+          id="huy-hoan"
           open={nvPop}
           setOpen={setNvPop}
           align="end"
-          title="NV chăm sóc — đơn hoàn"
-          rows={vh.don_hoan_by_nv}
-          soDonLabel="Số đơn hoàn"
+          title="NV chăm sóc — đơn hủy / hoàn"
+          rows={mergeHuyHoan(vh.don_huy_by_nv, vh.don_hoan_by_nv)}
           kpiProps={{
-            label: 'Đơn hoàn',
-            value: fmt.num(tra.don_hoan),
-            tone: 'warn',
+            label: 'Đơn hủy / hoàn',
+            value: `${fmt.num(tra.don_huy)} / ${fmt.num(tra.don_hoan)}`,
+            tone: 'danger',
             sub: (
               <CountCompareHint
-                cur={tra.don_hoan}
-                prior={tra.don_hoan_truoc}
+                cur={Number(tra.don_huy) + Number(tra.don_hoan)}
+                prior={Number(tra.don_huy_truoc) + Number(tra.don_hoan_truoc)}
                 label={compareLabel}
               />
             ),
           }}
-        />
-        <Kpi
-          label="Retention (KH ≥2 đơn)"
-          value={fmt.pct(kh.ty_le_retention)}
-          sub={`${fmt.num(kh.kh_quay_lai)} / ${fmt.num(kh.so_kh)} KH`}
         />
       </div>
 

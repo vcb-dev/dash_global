@@ -7,6 +7,7 @@ import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import PageLoading from '../components/PageLoading';
 
 const Ico = {
   po: (
@@ -136,7 +137,7 @@ function HangDangVe({ filters }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
@@ -149,7 +150,7 @@ function HangDangVe({ filters }) {
   ];
 
   return (
-    <div className={`hdv-page page-stack${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack hdv-page">
       <div className="hdv-topline">
         <Kpi label="Số PO" icon={Ico.po} value={fmt.num(k.so_po)} tip="PO còn thiếu hàng (đang về > 0)." />
         <Kpi

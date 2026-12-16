@@ -3,6 +3,7 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
+import PageLoading from '../components/PageLoading';
 
 const CANH_BAO_CLASS = {
   'Thiếu hàng': 'stock-thieu',
@@ -213,7 +214,7 @@ function HanhDong({ filters, onSnapChange }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
@@ -223,7 +224,7 @@ function HanhDong({ filters, onSnapChange }) {
   const xaTon = packStats(data.tonXau);
 
   return (
-    <div className={`page-stack hanh-dong-page${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack hanh-dong-page">
       <div className="card hd-ky-bar">
         <label className="hd-ky-field">
           Kỳ chốt

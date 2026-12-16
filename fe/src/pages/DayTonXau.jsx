@@ -3,6 +3,7 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import PageLoading from '../components/PageLoading';
 
 const Ico = {
   tag: (
@@ -120,7 +121,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
-    if (loading) return <div className="loading">Đang tải…</div>;
+    if (loading) return <PageLoading />;
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
@@ -173,7 +174,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   }
 
   return (
-    <div className={`dtx-page page-stack${loading ? ' is-loading' : ''}`}>
+    <div className="page-stack dtx-page">
       <div className="dtx-toolbar">
         <label className="dtx-field">
           <span>Kỳ chốt</span>
