@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { api, peekApi } from '../lib/api';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -118,10 +118,12 @@ function SanPham({ filters }) {
       return undefined;
     }
     let cancelled = false;
-    setPkLoading(true);
+    const q = { ...filters, phan_khuc: pkFocus };
+    const cached = peekApi('/api/spu-by-pk', q);
+    setPkDetail(cached);
+    setPkLoading(!cached);
     setPkError('');
-    setPkDetail(null);
-    api('/api/spu-by-pk', { ...filters, phan_khuc: pkFocus }, { skipCache: true })
+    api('/api/spu-by-pk', q)
       .then((res) => {
         if (cancelled) return;
         setPkDetail(res);

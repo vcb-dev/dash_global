@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { api, getCurrentProject } from '../lib/api';
+import { api, getCurrentProject, peekApi } from '../lib/api';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -180,10 +180,12 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       return;
     }
     let cancelled = false;
-    setPkLoading(true);
+    const q = { ...filters, phan_khuc: pkFocus };
+    const cached = peekApi('/api/spu-by-pk', q);
+    setPkDetail(cached);
+    setPkLoading(!cached);
     setPkError('');
-    setPkDetail(null);
-    api('/api/spu-by-pk', { ...filters, phan_khuc: pkFocus }, { skipCache: true })
+    api('/api/spu-by-pk', q)
       .then((res) => {
         if (cancelled) return;
         setPkDetail(res);
@@ -357,9 +359,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
     const slowHint =
       filters?.spu && filters.spu !== 'All'
         ? ''
-        : getCurrentProject() === 'vietnam'
-          ? ' (lần đầu có thể ~30–60s)'
-          : '';
+        : '';
     return <PageLoading>Đang tải…{slowHint}</PageLoading>;
   }
 

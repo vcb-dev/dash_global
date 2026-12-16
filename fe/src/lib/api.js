@@ -55,7 +55,47 @@ export function filtersKey(filters = {}) {
     filters.pheu_buoc,
     filters.do_theo,
     filters.bucket,
+    filters.kh_key,
+    filters.key,
   ].join('|');
+}
+
+const STORE_MAX = 36;
+
+function rememberApi(url, json) {
+  try {
+    localStorage.setItem(`dash.api.${url}`, JSON.stringify(json));
+    let idx = [];
+    try { idx = JSON.parse(localStorage.getItem('dash.api.index') || '[]'); } catch { idx = []; }
+    idx = idx.filter((x) => x !== url);
+    idx.push(url);
+    while (idx.length > STORE_MAX) {
+      const old = idx.shift();
+      localStorage.removeItem(`dash.api.${old}`);
+      localStorage.removeItem(`dash.ov.${old}`);
+    }
+    localStorage.setItem('dash.api.index', JSON.stringify(idx));
+  } catch {
+    try {
+      const idx = JSON.parse(localStorage.getItem('dash.api.index') || '[]');
+      idx.splice(0, Math.ceil(idx.length / 2) || 1).forEach((old) => {
+        localStorage.removeItem(`dash.api.${old}`);
+        localStorage.removeItem(`dash.ov.${old}`);
+      });
+      localStorage.setItem('dash.api.index', JSON.stringify(idx));
+    } catch { /* bộ nhớ trình duyệt đầy */ }
+  }
+}
+
+function readStored(url) {
+  try {
+    const raw = localStorage.getItem(`dash.api.${url}`) || localStorage.getItem(`dash.ov.${url}`);
+    if (!raw) return null;
+    const json = JSON.parse(raw);
+    return json && typeof json === 'object' ? json : null;
+  } catch {
+    return null;
+  }
 }
 
 function bumpUnauthorized() {
@@ -121,7 +161,7 @@ export async function api(path, filters = {}, opts = {}) {
   // Không gắn AbortSignal vào fetch dùng chung — StrictMode/unmount abort
   // trước đây hủy luôn request → lần sau nhận promise đã abort → kẹt "Đang tải…".
   const req = (async () => {
-    const retries = path === '/api/overview' || path === '/api/pheu-doanh-thu' ? 2 : 0;
+    const retries = path === '/api/overview' || path === '/api/pheu-doanh-thu' ? 2 : 1;
     let res;
     for (let attempt = 0; attempt <= retries; attempt++) {
       res = await fetch(key, { credentials: 'include' });
@@ -146,6 +186,7 @@ export async function api(path, filters = {}, opts = {}) {
     const json = await res.json();
     memory.set(key, { at: Date.now(), value: json });
     if (memory.size > 40) memory.delete(memory.keys().next().value);
+    rememberApi(key, json);
     return json;
   })();
 
@@ -208,18 +249,34 @@ export function peekApi(path, filters = {}) {
   if (filters.pheu_buoc && filters.pheu_buoc !== 'All') u.searchParams.set('pheu_buoc', filters.pheu_buoc);
   if (filters.do_theo) u.searchParams.set('do_theo', filters.do_theo);
   if (filters.bucket) u.searchParams.set('bucket', filters.bucket);
+  if (filters.kh_key) u.searchParams.set('kh_key', filters.kh_key);
+  if (filters.key) u.searchParams.set('key', filters.key);
   if (path.includes('?')) {
     const [base, qs] = path.split('?');
     u.pathname = new URL(base, apiOrigin() + '/').pathname;
     new URLSearchParams(qs).forEach((v, k) => u.searchParams.set(k, v));
   }
   applyProject(u);
-  const hit = memory.get(u.toString());
+  const url = u.toString();
+  const hit = memory.get(url);
   if (hit && Date.now() - hit.at < MEMORY_TTL_MS) return hit.value;
-  return null;
+  return readStored(url);
 }
 
-export function clearApiCache() {
+export function clearApiCache(opts = {}) {
   memory.clear();
   inflight.clear();
+  if (!opts.persisted) return;
+  try {
+    const idx = JSON.parse(localStorage.getItem('dash.api.index') || '[]');
+    idx.forEach((url) => {
+      localStorage.removeItem(`dash.api.${url}`);
+      localStorage.removeItem(`dash.ov.${url}`);
+    });
+    localStorage.removeItem('dash.api.index');
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('dash.api.') || k.startsWith('dash.ov.'))) localStorage.removeItem(k);
+    }
+  } catch { /* ignore */ }
 }

@@ -19,6 +19,7 @@ tools/node/
 
 # data exports / local caches
 output/
+be/.cache/
 *.log
 .DS_Store
 Thumbs.db

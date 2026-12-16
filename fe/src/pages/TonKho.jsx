@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { api } from '../lib/api';
+import { api, peekApi } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
@@ -85,14 +85,12 @@ function TonKho({ filters }) {
       return undefined;
     }
     let cancelled = false;
-    setCellLoading(true);
+    const q = { ...filters, kho: cellFocus.kho, phan_khuc: cellFocus.phan_khuc };
+    const cached = peekApi('/api/ton-kho-chitiet', q);
+    setCellDetail(cached);
+    setCellLoading(!cached);
     setCellError('');
-    setCellDetail(null);
-    api(
-      '/api/ton-kho-chitiet',
-      { ...filters, kho: cellFocus.kho, phan_khuc: cellFocus.phan_khuc },
-      { skipCache: true }
-    )
+    api('/api/ton-kho-chitiet', q)
       .then((res) => {
         if (cancelled) return;
         setCellDetail(res);

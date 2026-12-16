@@ -633,6 +633,91 @@ function sqlOrderDtClean(orderAlias = 'o') {
                ELSE ${orderAlias}.tong_sau_giam END`;
 }
 
+/** Một lần quét đơn VN: chốt kỳ này/kỳ trước, chart ngày, donut mã, xuất và thành công. */
+function sqlOverviewVnRollup(q, params) {
+  const lineRev =
+    'greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0)';
+  let extra = '';
+  if (q.kho && q.kho !== 'All') extra += ` AND o.kho = ${pushParams(params, q.kho)}`;
+  extra += sqlOverviewOrderScope(q, params, 'o');
+  const dAge = maMoiProductDays();
+  const maLbl = `CASE
+    WHEN cr.ngay_tao IS NOT NULL AND cr.ngay_tao >= o.ngay - INTERVAL '${dAge} days'
+    THEN 'Mã mới' ELSE 'Mã cũ' END`;
+  const clean = `CASE WHEN coalesce(r.rev_all,0) > 0 THEN o.tong_sau_giam * (r.rev_ok / r.rev_all) ELSE o.tong_sau_giam END`;
+  const chot = `o.trang_thai_ten NOT IN ('canceled','returned','part_returned')`;
+  const tcStatus = `o.trang_thai_ten IN ('delivered','shipped','received_money')`;
+  return `
+    WITH base AS (
+      SELECT o.order_id, o.ngay, o.tong_sau_giam, o.ngay_xuat, o.ngay_thanh_cong, o.trang_thai_ten
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      WHERE o.trang_thai_ten NOT IN ('canceled','returned')
+        AND (
+          (o.ngay BETWEEN $1::date AND $2::date OR o.ngay BETWEEN $3::date AND $4::date)
+          OR (o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $2::date)
+          OR (o.ngay_thanh_cong BETWEEN $3::date AND $2::date)
+        )
+        ${extra}
+    ),
+    ratios AS (
+      SELECT ct.order_id,
+             sum(${lineRev})::float AS rev_all,
+             sum(${lineRev}) FILTER (WHERE ${DV_LINE_OK})::float AS rev_ok
+      FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
+      LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+      WHERE ct.order_id IN (SELECT order_id FROM base)
+      GROUP BY ct.order_id
+    ),
+    ord AS (
+      SELECT o.*, ${clean} AS dt_clean, coalesce(r.rev_all,0) AS rev_all
+      FROM base o
+      LEFT JOIN ratios r ON r.order_id = o.order_id
+    ),
+    ma AS (
+      SELECT ma_cu_moi, coalesce(sum(amt),0)::float AS dt
+      FROM (
+        SELECT ${maLbl} AS ma_cu_moi,
+               CASE WHEN o.rev_all > 0 AND (${DV_LINE_OK})
+                    THEN o.tong_sau_giam * (${lineRev} / o.rev_all) ELSE 0 END AS amt
+        FROM ord o
+        JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
+        LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+        LEFT JOIN (
+          SELECT p.spu AS spu_key, min(p.created_at)::date AS ngay_tao
+          FROM ${fq('dim_product')} p GROUP BY 1
+        ) cr ON cr.spu_key = ct.spu_key
+        WHERE ${chot} AND o.ngay BETWEEN $1::date AND $2::date
+          AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
+        UNION ALL
+        SELECT 'Mã cũ', o.tong_sau_giam
+        FROM ord o
+        WHERE ${chot} AND o.ngay BETWEEN $1::date AND $2::date AND o.rev_all <= 0
+      ) z
+      GROUP BY 1
+    )
+    SELECT
+      coalesce(sum(dt_clean) FILTER (WHERE ${chot} AND o.ngay BETWEEN $1::date AND $2::date),0)::float AS dt_cur,
+      coalesce(sum(dt_clean) FILTER (WHERE ${chot} AND o.ngay BETWEEN $3::date AND $4::date),0)::float AS dt_prev,
+      coalesce(sum(dt_clean) FILTER (WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $1::date AND $2::date),0)::float AS dt_xuat,
+      coalesce(sum(dt_clean) FILTER (WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $3::date AND $4::date),0)::float AS dt_xuat_prev,
+      coalesce(sum(dt_clean) FILTER (WHERE o.ngay_thanh_cong BETWEEN $1::date AND $2::date AND ${tcStatus}),0)::float AS dt_tc,
+      coalesce(sum(dt_clean) FILTER (WHERE o.ngay_thanh_cong BETWEEN $3::date AND $4::date AND ${tcStatus}),0)::float AS dt_tc_prev,
+      coalesce((
+        SELECT json_agg(json_build_object('ngay', d.ngay, 'dt', d.dt) ORDER BY d.ngay)
+        FROM (
+          SELECT o.ngay::text AS ngay, sum(o.dt_clean)::float AS dt
+          FROM ord o
+          WHERE ${chot} AND o.ngay BETWEEN $3::date AND $2::date
+          GROUP BY o.ngay
+        ) d
+      ), '[]'::json) AS daily,
+      coalesce((
+        SELECT json_agg(json_build_object('ma_cu_moi', m.ma_cu_moi, 'dt', m.dt) ORDER BY m.dt DESC)
+        FROM ma m
+      ), '[]'::json) AS by_ma
+    FROM ord o`;
+}
+
 /**
  * DT thành công: đã giao + khách nhận — theo ngày giao TC (ngay_thanh_cong), không theo ngày tạo đơn.
  */
@@ -854,20 +939,112 @@ async function filterOptions(q = {}) {
   }
 }
 
-async function overview(q) {
-  try {
-    return await overviewImpl(q);
-  } catch (e) {
-    console.error('[overview] FAILED with filters:', {
-      schema: currentSchema(),
-      from: q.from, to: q.to,
-      kho: q.kho, phan_khuc: q.phan_khuc, phan_nhom: q.phan_nhom,
-      ma_cu_moi: q.ma_cu_moi, spu: q.spu,
-    });
-    console.error('[overview] error:', e.message);
-    console.error('[overview] stack:', e.stack);
-    throw e;
+function asJsonArr(v) {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string') {
+    try {
+      const p = JSON.parse(v);
+      return Array.isArray(p) ? p : [];
+    } catch {
+      return [];
+    }
   }
+  return [];
+}
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const overviewCache = new Map();
+const OVERVIEW_CACHE_MS = Math.max(0, Number(process.env.OVERVIEW_CACHE_MS ?? 600000));
+const OVERVIEW_CACHE_DIR = path.join(__dirname, '..', '.cache', 'overview');
+
+function overviewCacheKey(q) {
+  return [
+    currentSchema(),
+    q.from || '',
+    q.to || '',
+    q.kho || 'All',
+    q.phan_khuc || '',
+    q.phan_nhom || '',
+    q.ma_cu_moi || '',
+    q.spu || '',
+  ].join('|');
+}
+
+function overviewDiskFile(key) {
+  const name = crypto.createHash('sha1').update(key).digest('hex');
+  return path.join(OVERVIEW_CACHE_DIR, `${name}.json`);
+}
+
+function readOverviewDisk(key) {
+  try {
+    const j = JSON.parse(fs.readFileSync(overviewDiskFile(key), 'utf8'));
+    if (j && j.value && j.at) return { at: Number(j.at), value: j.value };
+  } catch { /* chưa có bản lưu */ }
+  return null;
+}
+
+function writeOverviewDisk(key, at, value) {
+  try {
+    fs.mkdirSync(OVERVIEW_CACHE_DIR, { recursive: true });
+    fs.writeFileSync(overviewDiskFile(key), JSON.stringify({ at, value }));
+  } catch (e) {
+    console.warn('[overview] cache write:', e.message);
+  }
+}
+
+function stampOverview(entry) {
+  return { ...entry.value, _cached_at: entry.at };
+}
+
+function refreshOverview(key, q) {
+  const cur = overviewCache.get(key) || {};
+  if (cur.inflight) return cur.inflight;
+  const inflight = (async () => {
+    try {
+      const value = await overviewImpl(q);
+      const at = Date.now();
+      const next = { at, value };
+      overviewCache.set(key, next);
+      writeOverviewDisk(key, at, value);
+      return value;
+    } catch (e) {
+      const kept = overviewCache.get(key);
+      if (kept) delete kept.inflight;
+      else overviewCache.delete(key);
+      console.error('[overview] FAILED with filters:', {
+        schema: currentSchema(),
+        from: q.from, to: q.to,
+        kho: q.kho, phan_khuc: q.phan_khuc, phan_nhom: q.phan_nhom,
+        ma_cu_moi: q.ma_cu_moi, spu: q.spu,
+      });
+      console.error('[overview] error:', e.message);
+      throw e;
+    }
+  })();
+  overviewCache.set(key, { ...cur, inflight });
+  return inflight;
+}
+
+async function overview(q) {
+  const key = overviewCacheKey(q);
+  let hit = overviewCache.get(key);
+  if (!hit?.value) {
+    const disk = readOverviewDisk(key);
+    if (disk) {
+      hit = { ...(hit || {}), at: disk.at, value: disk.value };
+      overviewCache.set(key, hit);
+    }
+  }
+  if (hit?.value) {
+    if (Date.now() - hit.at >= OVERVIEW_CACHE_MS) refreshOverview(key, q);
+    return stampOverview(hit);
+  }
+  const value = await refreshOverview(key, q);
+  const saved = overviewCache.get(key);
+  return saved?.value ? stampOverview(saved) : value;
 }
 async function overviewQueryParallel(fns) {
   const width = Math.max(2, Math.min(4, Number(ENV.OVERVIEW_PARALLEL || 2)));
@@ -1507,6 +1684,7 @@ async function overviewImpl(q) {
       );
     };
 
+    let vnRollup = null;
     const [
       kpiRes,
       spuBreakRes,
@@ -1525,7 +1703,11 @@ async function overviewImpl(q) {
       () => {
         const pChot = [from, to];
         if (overviewDtChotKpiFromOrders(q)) {
-          return dbQuery(sqlOverviewDtChotOrderAgg(q, pChot), pChot);
+          const pRoll = [from, to, prevFrom, prevTo];
+          return dbQuery(sqlOverviewVnRollup(q, pRoll), pRoll).then((r) => {
+            vnRollup = r.rows[0] || {};
+            return { rows: [{ dt: Number(vnRollup.dt_cur) || 0 }] };
+          });
         }
         const ffChot = factFilters(q, pChot, 'f');
         const dimChot = ensureDimJoin(ffChot);
@@ -1649,7 +1831,7 @@ async function overviewImpl(q) {
       },
       () => {
         if (overviewDtChotKpiFromOrders(q)) {
-          return dbQuery(sqlOverviewByMaOrderAgg(q, pMa), pMa);
+          return Promise.resolve({ rows: [] });
         }
         const maJoin =
           currentSchema() === 'vietnam'
@@ -1707,7 +1889,7 @@ async function overviewImpl(q) {
       () => {
         const pChotPrev = [prevFrom, prevTo];
         if (overviewDtChotKpiFromOrders(q)) {
-          return dbQuery(sqlOverviewDtChotOrderAgg(q, pChotPrev), pChotPrev);
+          return Promise.resolve({ rows: [{ dt: 0 }] });
         }
         const ffChotPrev = factFilters(q, pChotPrev, 'f');
         const dimChotPrev = ensureDimJoin(ffChotPrev);
@@ -1772,15 +1954,14 @@ async function overviewImpl(q) {
     const spuBo = spuBoRes.rows;
     const spuBanKy = spuBanKyRes.rows[0];
     const byKho = byKhoRes.rows;
-    const byMa = byMaRes.rows;
+    const kpiPrev = kpiPrevRes.rows[0];
+    if (vnRollup) kpiPrev.dt = Number(vnRollup.dt_prev) || 0;
+    const byMa = vnRollup
+      ? asJsonArr(vnRollup.by_ma)
+      : byMaRes.rows;
     const dailyExt = dailyExtRes.rows;
-    if (overviewDtChotKpiFromOrders(q)) {
-      const pOrdDtDaily = [prevFrom, to];
-      const ordDailyRes = await dbQuery(
-        sqlOverviewDtChotOrderDaily(q, pOrdDtDaily),
-        pOrdDtDaily
-      );
-      const dtByDay = new Map(ordDailyRes.rows.map((r) => [r.ngay, Number(r.dt) || 0]));
+    if (vnRollup && Array.isArray(asJsonArr(vnRollup.daily))) {
+      const dtByDay = new Map(asJsonArr(vnRollup.daily).map((r) => [r.ngay, Number(r.dt) || 0]));
       for (const row of dailyExt) {
         if (dtByDay.has(row.ngay)) row.dt = dtByDay.get(row.ngay);
       }
@@ -1789,7 +1970,6 @@ async function overviewImpl(q) {
       .filter((r) => r.ngay >= from && r.ngay <= to)
       .map((r) => ({ ngay: r.ngay, dt: r.dt }));
     const trungGian = trungGianRes.rows[0];
-    const kpiPrev = kpiPrevRes.rows[0];
     const tgPrev = tgPrevRes.rows[0];
     const spuPrev = spuPrevRes.rows[0];
     const po = poRes.rows[0];
@@ -1845,7 +2025,16 @@ async function overviewImpl(q) {
       ORDER BY o.ngay`,
         pDailyDon
       ),
-      dbQuery(
+      vnRollup
+        ? Promise.resolve({
+            rows: [{
+              dt_xuat: Number(vnRollup.dt_xuat) || 0,
+              dt_xuat_prev: Number(vnRollup.dt_xuat_prev) || 0,
+              dt_tc: Number(vnRollup.dt_tc) || 0,
+              dt_tc_prev: Number(vnRollup.dt_tc_prev) || 0,
+            }],
+          })
+        : dbQuery(
         `
       SELECT
         coalesce(sum((${sqlOrderDtClean('o')})) FILTER (

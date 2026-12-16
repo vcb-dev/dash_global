@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useApi } from '../lib/useApi';
-import { api } from '../lib/api';
+import { api, peekApi } from '../lib/api';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
@@ -301,9 +301,12 @@ function PhanTichDt({ filters, project }) {
     const key = rowKhId(khFocus);
     if (!key || loading) return undefined;
     let cancelled = false;
-    setKhLoad(true);
+    const q = { ...filters, kh_key: key };
+    const cached = peekApi('/api/phan-tich-dt-kh', q);
+    if (cached) setKhDetail(cached);
+    setKhLoad(!cached);
     setKhDetailError(false);
-    api('/api/phan-tich-dt-kh', { ...filters, kh_key: key }, { skipCache: true })
+    api('/api/phan-tich-dt-kh', q)
       .then((d) => {
         if (!cancelled) {
           setKhDetail(d);

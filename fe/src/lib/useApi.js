@@ -11,6 +11,7 @@ export function useApi(path, filters, opts = {}) {
   useEffect(() => {
     const ac = new AbortController();
     let live = true;
+    const timers = [];
     const hit = !opts.skipCache ? peekApi(path, filters) : null;
     if (hit) {
       setData(hit);
@@ -24,6 +25,17 @@ export function useApi(path, filters, opts = {}) {
         if (!live) return;
         setData(d);
         setError('');
+        const stamp = Number(d?._cached_at) || 0;
+        const stale = !!(d && d.__stale);
+        if ((stale || (stamp && Date.now() - stamp > 20000))) {
+          for (const delay of [8000, 20000, 45000]) {
+            timers.push(setTimeout(() => {
+              api(path, filters, { skipCache: true })
+                .then((n) => { if (live && n) setData(n); })
+                .catch(() => {});
+            }, delay));
+          }
+        }
       })
       .catch((e) => {
         if (!live || e.name === 'AbortError') return;
@@ -34,6 +46,7 @@ export function useApi(path, filters, opts = {}) {
       });
     return () => {
       live = false;
+      timers.forEach(clearTimeout);
       ac.abort();
     };
   }, [key]);

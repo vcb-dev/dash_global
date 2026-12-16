@@ -68,12 +68,7 @@ export class ApiService {
     const project = resolveProject(query, user);
     const q = { ...query, __project: project };
     const run = () => runWithSchema(project, () => this.dispatch(pathname, q));
-    const noCache =
-      pathname === '/api/spu-check' ||
-      pathname === '/api/spu-by-pk' ||
-      pathname === '/api/pheu-orders' ||
-      pathname === '/api/phan-tich-dt-kh';
-    const body = noCache ? await run() : await this.cache.cachedJson(pathname, q, run);
+    const body = await this.cache.cachedJson(pathname, q, run);
     const maxAge = pathname === '/api/filters' ? 60 : 30;
     return { body, maxAge };
   }

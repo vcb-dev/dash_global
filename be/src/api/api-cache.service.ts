@@ -1,4 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
 import { ENV } from '../../lib/db';
 
 const API_CACHE_TTL = 600_000;
@@ -17,7 +20,7 @@ const HEAVY_PATHS = new Set([
 const KEY_FIELDS = [
   'from', 'to', 'kho', 'phan_khuc', 'phan_nhom', 'ma_cu_moi', 'spu', 'ngay_snapshot',
   'trang_thai_day', 'flag_eta', 'trang_thai', 'tuoi_cho', 'lead_bucket', 'cau_noi',
-  'pheu_buoc', 'do_theo', 'bucket', 'key',
+  'pheu_buoc', 'do_theo', 'bucket', 'key', 'kh_key',
 ];
 const FILTERS_KEY_FIELDS = ['ma_cu_moi', 'kho', 'phan_khuc'];
 
@@ -32,6 +35,7 @@ class ApiDeadline extends Error {
 export class ApiCacheService {
   private readonly store = new Map<string, { at: number; value: unknown }>();
   private readonly inflight = new Map<string, Promise<unknown>>();
+  private readonly diskDir = path.join(process.cwd(), '.cache', 'api');
 
   private cacheTtl(pathname: string) {
     if (pathname === '/api/filters') return FILTERS_CACHE_TTL;
@@ -70,9 +74,36 @@ export class ApiCacheService {
     return best?.value ?? null;
   }
 
+  private diskFile(key: string) {
+    const name = crypto.createHash('sha1').update(key).digest('hex');
+    return path.join(this.diskDir, `${name}.json`);
+  }
+
+  private readDisk(key: string): { at: number; value: unknown } | null {
+    try {
+      const j = JSON.parse(fs.readFileSync(this.diskFile(key), 'utf8'));
+      if (j && j.value != null && j.at) return { at: Number(j.at), value: j.value };
+    } catch { /* chưa có */ }
+    return null;
+  }
+
+  private writeDisk(key: string, at: number, value: unknown) {
+    try {
+      fs.mkdirSync(this.diskDir, { recursive: true });
+      fs.writeFile(this.diskFile(key), JSON.stringify({ at, value }), () => {});
+    } catch { /* bỏ qua */ }
+  }
+
+  private stamp(value: unknown, at: number) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return { ...(value as object), _cached_at: at };
+    }
+    return value;
+  }
+
   private stampStale(value: unknown, reason: string) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      return { ...value, __stale: true, __stale_reason: reason };
+      return { ...(value as object), __stale: true, __stale_reason: reason, _cached_at: Date.now() - this.maxStale('/api/overview') };
     }
     return value;
   }
@@ -99,8 +130,10 @@ export class ApiCacheService {
     if (running) return running as Promise<T>;
     const req = (async () => {
       const value = await fn();
+      const at = Date.now();
       this.store.delete(key);
-      this.store.set(key, { at: Date.now(), value });
+      this.store.set(key, { at, value });
+      this.writeDisk(key, at, value);
       if (this.store.size > MAX_ENTRIES) this.store.delete(this.store.keys().next().value);
       return value;
     })().finally(() => this.inflight.delete(key));
@@ -141,13 +174,20 @@ export class ApiCacheService {
     const key = this.apiCacheKey(pathname, query);
     const ttl = this.cacheTtl(pathname);
     const maxStale = this.maxStale(pathname);
-    const hit = this.store.get(key);
+    let hit = this.store.get(key);
+    if (!hit) {
+      const disk = this.readDisk(key);
+      if (disk && Date.now() - disk.at < maxStale) {
+        hit = disk;
+        this.store.set(key, disk);
+      }
+    }
     if (hit) {
       const age = Date.now() - hit.at;
-      if (age < ttl) return hit.value as T;
+      if (age < ttl) return this.stamp(hit.value, hit.at) as T;
       if (age < maxStale) {
         this.load(key, fn).catch((e) => console.warn('cache refresh:', pathname, e?.message || e));
-        return hit.value as T;
+        return this.stamp(hit.value, hit.at) as T;
       }
     }
 

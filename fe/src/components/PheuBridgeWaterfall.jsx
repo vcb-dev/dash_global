@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, peekApi } from '../lib/api';
 import { fmt } from '../lib/format';
 import { useChartFilter } from '../lib/chartFilter';
 import DataTable from './DataTable';
@@ -80,9 +80,12 @@ export function PheuBridgeOrders({ filters }) {
       return;
     }
     let cancelled = false;
-    setLoading(true);
+    const q = { ...filters, bucket };
+    const cached = peekApi('/api/pheu-orders', q);
+    setOrders(cached);
+    setLoading(!cached);
     setError('');
-    api('/api/pheu-orders', { ...filters, bucket }, { skipCache: true })
+    api('/api/pheu-orders', q)
       .then((res) => {
         if (cancelled) return;
         setOrders(res);

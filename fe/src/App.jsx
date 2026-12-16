@@ -303,7 +303,7 @@ export default function App() {
 
   useEffect(() => {
     const onUnauth = () => {
-      clearApiCache();
+      clearApiCache({ persisted: true });
       setUser(null);
     };
     window.addEventListener('auth:unauthorized', onUnauth);
@@ -423,7 +423,7 @@ export default function App() {
     } catch {
       /* ignore */
     }
-    clearApiCache();
+    clearApiCache({ persisted: true });
     setUser(null);
   }
 
@@ -593,7 +593,6 @@ export default function App() {
     setCauNoi(nextCau);
     setPheuBuoc(nextBuoc);
     setRangeBackup(nextBackup);
-    clearApiCache();
     clearTimeout(debounceRef.current);
     setApplied({
       from: nextFrom,
@@ -836,7 +835,7 @@ export default function App() {
     return (
       <Login
         onSuccess={(u) => {
-          clearApiCache();
+          clearApiCache({ persisted: true });
           setUser(u);
         }}
       />
