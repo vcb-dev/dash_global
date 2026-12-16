@@ -374,11 +374,11 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       : `${compareHint} · tồn ${data.ton_as_of_prev} → ${data.ton_as_of || data.to}`;
   return (
     <div className="page-stack overview-page">
-      <div className="kpi-row kpi-row-9 overview-kpi-exec">
+      <div className="kpi-row kpi-row-8 overview-kpi-exec">
         <SparkKpi
           label="Tổng SPU"
           tip="Sản phẩm có bán hoặc tồn trong kỳ (theo phân khúc bảng SPU bên dưới)."
-          icon={Ico.box}
+          icon={Ico.tag}
           value={fmt.num(k.so_spu)}
           color="#5b4cdb"
           delta={trend.so_spu?.delta}
@@ -387,28 +387,8 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Tổng tồn kho"
-          tip={`Tồn trang sức cuối kỳ (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni.`}
-          icon={Ico.box}
-          value={fmt.num(tonSl)}
-          color="#6366f1"
-          pct={trend.sl_ton?.pct}
-          spark={trend.sl_ton?.spark || []}
-          compareHint={tonCompareHint}
-        />
-        <SparkKpi
-          label="Giá trị tồn"
-          tip={`GT tồn cuối kỳ (ngày ${data.ton_as_of || data.to}).`}
-          icon={Ico.money}
-          value={fmt.money(gtTon)}
-          color="#7c3aed"
-          pct={trend.gt_ton?.pct}
-          spark={trend.gt_ton?.spark || []}
-          compareHint={tonCompareHint}
-        />
-        <SparkKpi
           label="DT chốt"
-          tip="Trang sức + Xi vàng + mã trung gian (gồm SP mới chưa gắn SPU)."
+          tip="Trang sức + Xi vàng + mã trung gian (gồm SP mới chưa gắn SPU). KPI bên cạnh chỉ cảnh báo phần mã trung gian."
           icon={Ico.money}
           value={fmt.money(k.dt)}
           color="#5b4cdb"
@@ -426,27 +406,42 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Số sản phẩm"
-          tip="Tổng số lượng SP bán trong kỳ (theo dòng đơn)."
-          icon={Ico.tag}
-          value={fmt.num(k.sl)}
-          color="#0f766e"
-          pct={trend.sl?.pct}
-          spark={trend.sl?.spark || []}
+          label="TB/đơn"
+          tip={TIP_TB_DON}
+          icon={Ico.money}
+          value={fmt.money(k.tb_don)}
+          color="#0d9488"
+          pct={trend.tb_don?.pct}
+          spark={trend.tb_don?.spark || []}
           compareHint={compareHint}
+        />
+        <Kpi
+          label="DT mã trung gian"
+          tip="Cảnh báo: doanh thu qua mã trung gian (SP mới / traffic, chưa gắn SPU) — đã nằm trong DT chốt."
+          icon={Ico.money}
+          value={fmt.money(k.dt_trung_gian)}
+          tone="warn"
         />
         <SparkKpi
-          label="DT mã trung gian"
-          tip="Cảnh báo: doanh thu mã trung gian (SP mới / traffic) — đã nằm trong DT chốt."
-          icon={Ico.warn}
-          tone="warn"
-          value={fmt.money(k.dt_trung_gian)}
-          color="#ea580c"
-          pct={trend.dt_trung_gian?.pct}
-          spark={trend.dt_trung_gian?.spark || []}
-          compareHint={compareHint}
+          label="Tổng SL tồn"
+          tip={`Tồn trang sức (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni. «Nhật có VAT» = POS «NHẬT BẢN CÓ VAT».`}
+          icon={Ico.box}
+          value={fmt.num(tonSl)}
+          color="#6366f1"
+          pct={trend.sl_ton?.pct}
+          spark={trend.sl_ton?.spark || []}
+          compareHint={tonCompareHint}
         />
-        <Kpi label="SL quá hạn" value={fmt.num(k.sl_qua_han)} tone="danger" icon={Ico.warn} />
+        <SparkKpi
+          label="Giá trị tồn"
+          tip={`Tồn trang sức (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni.`}
+          icon={Ico.box}
+          value={fmt.money(gtTon)}
+          color="#7c3aed"
+          pct={trend.gt_ton?.pct}
+          spark={trend.gt_ton?.spark || []}
+          compareHint={tonCompareHint}
+        />
         <Kpi
           label="Hàng đang về"
           tip="Bấm để mở Hàng đang về — chỉ PO quá hạn."
