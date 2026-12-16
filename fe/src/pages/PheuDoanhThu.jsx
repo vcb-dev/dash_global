@@ -401,7 +401,11 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
         />
         <SparkKpi
           label="DT xuất"
-          tip={isPhatSinh ? TIP_PHAT_SINH : undefined}
+          tip={
+            isPhatSinh
+              ? `${TIP_PHAT_SINH} Ngày xuất kho — hàng đi.`
+              : 'Ngày xuất kho (Sapo) — hàng đã rời kho.'
+          }
           icon="↗"
           value={fmt.money(k.dt_xuat)}
           color={C.xuat}
@@ -411,7 +415,11 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
         />
         <SparkKpi
           label="DT thành công"
-          tip={isPhatSinh ? TIP_PHAT_SINH : undefined}
+          tip={
+            isPhatSinh
+              ? `${TIP_PHAT_SINH} Ngày giao TC — đã giao, khách đã nhận.`
+              : 'Ngày giao thành công (ngay_thanh_cong) — đã giao, khách đã nhận.'
+          }
           icon="✓"
           tone="ok"
           value={fmt.money(k.dt_thanh_cong)}

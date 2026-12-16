@@ -389,7 +389,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="DT chốt"
-          tip="Trang sức + Xi vàng + mã trung gian (gồm SP mới chưa gắn SPU). KPI bên cạnh chỉ cảnh báo phần mã trung gian."
+          tip="Chốt sale: ngày tạo đơn. Thành công = đã giao, khách nhận; Xuất = hàng đi kho — xem Phễu DT."
           icon={Ico.money}
           value={fmt.money(k.dt)}
           color="#5b4cdb"
@@ -469,6 +469,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         </div>
         <div className="card overview-ma-card">
           <h2>Tỷ trọng mã cũ và mã mới</h2>
+          <p className="section-hint muted">Cùng nguồn DT chốt (đơn Sapo), không cộng fact dòng SKU thô.</p>
           <ChartCanvas draw={drawMa} />
         </div>
         <div className="card">
