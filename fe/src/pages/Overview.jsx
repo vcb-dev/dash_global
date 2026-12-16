@@ -374,7 +374,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       : `${compareHint} · tồn ${data.ton_as_of_prev} → ${data.ton_as_of || data.to}`;
   return (
     <div className="page-stack overview-page">
-      <div className="kpi-row kpi-row-8 overview-kpi-exec">
+      <div className="kpi-row kpi-row-9 overview-kpi-exec">
         <SparkKpi
           label="Tổng SPU"
           tip="Sản phẩm có bán hoặc tồn trong kỳ (theo phân khúc bảng SPU bên dưới)."
@@ -403,6 +403,16 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           color="#3b82f6"
           pct={trend.don?.pct}
           spark={trend.don?.spark || []}
+          compareHint={compareHint}
+        />
+        <SparkKpi
+          label="Số sản phẩm"
+          tip="Tổng số lượng SP bán trong kỳ (theo dòng đơn)."
+          icon={Ico.tag}
+          value={fmt.num(k.sl)}
+          color="#0f766e"
+          pct={trend.sl?.pct}
+          spark={trend.sl?.spark || []}
           compareHint={compareHint}
         />
         <SparkKpi
