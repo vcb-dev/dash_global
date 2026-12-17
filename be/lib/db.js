@@ -60,7 +60,7 @@ const prisma = getPrisma();
 
 const TRANSIENT_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const DB_MAX_CONCURRENT = Math.max(2, Number(ENV.DB_MAX_CONCURRENT || 5));
+const DB_MAX_CONCURRENT = Math.max(2, Number(ENV.DB_MAX_CONCURRENT || 12));
 let dbActive = 0;
 const dbWaitQueue = [];
 

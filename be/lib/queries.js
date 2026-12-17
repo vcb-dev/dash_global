@@ -880,32 +880,33 @@ async function filterOptions(q = {}) {
             ORDER BY n DESC`,
           [syncRangeMin()]
         );
-  // Tuần tự — tránh 4 handshake pooler cùng lúc (Supabase auth timeout 15s).
-  const pkRes = await dbQuery(
-    `SELECT DISTINCT d.phan_khuc AS v FROM ${fq('dim_spu')} d
-     WHERE d.phan_khuc IS NOT NULL AND btrim(d.phan_khuc) <> '' ${pkBuilt.w}
-     ORDER BY 1`,
-    pkBuilt.params
-  );
-  const nhomRes = await dbQuery(
-    `SELECT DISTINCT d.chung_loai AS v FROM ${fq('dim_spu')} d
-     WHERE d.chung_loai IS NOT NULL AND btrim(d.chung_loai) <> '' ${nhomBuilt.w}
-     ORDER BY 1`,
-    nhomBuilt.params
-  );
-  const rangeRes = await dbQuery(
-    `
-    SELECT
-      (SELECT min(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')} WHERE ngay >= $1::date) AS min_dt,
-      (SELECT max(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')}) AS max_dt,
-      (SELECT min(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')} WHERE ngay >= $1::date) AS min_ton,
-      (SELECT max(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')}) AS max_ton,
-      (SELECT max(ngay_xuat)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_xuat,
-      (SELECT max(ngay_thanh_cong)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_tc,
-      (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po`,
-    [syncRangeMin()]
-  );
-  const khoRes = await khoListPromise;
+  const [pkRes, nhomRes, rangeRes, khoRes] = await Promise.all([
+    dbQuery(
+      `SELECT DISTINCT d.phan_khuc AS v FROM ${fq('dim_spu')} d
+       WHERE d.phan_khuc IS NOT NULL AND btrim(d.phan_khuc) <> '' ${pkBuilt.w}
+       ORDER BY 1`,
+      pkBuilt.params
+    ),
+    dbQuery(
+      `SELECT DISTINCT d.chung_loai AS v FROM ${fq('dim_spu')} d
+       WHERE d.chung_loai IS NOT NULL AND btrim(d.chung_loai) <> '' ${nhomBuilt.w}
+       ORDER BY 1`,
+      nhomBuilt.params
+    ),
+    dbQuery(
+      `
+      SELECT
+        (SELECT min(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')} WHERE ngay >= $1::date) AS min_dt,
+        (SELECT max(ngay)::text FROM ${fq('fact_doanh_thu_moi_nhat')}) AS max_dt,
+        (SELECT min(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')} WHERE ngay >= $1::date) AS min_ton,
+        (SELECT max(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')}) AS max_ton,
+        (SELECT max(ngay_xuat)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_xuat,
+        (SELECT max(ngay_thanh_cong)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_tc,
+        (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po`,
+      [syncRangeMin()]
+    ),
+    khoListPromise,
+  ]);
 
   const pk = pkRes.rows.map((r) => r.v);
   const nhom = nhomRes.rows.map((r) => r.v);
@@ -1063,9 +1064,9 @@ async function overview(q) {
   return saved?.value ? stampOverview(saved) : value;
 }
 async function overviewQueryParallel(fns) {
-  // Chạy nhiều query độc lập cùng lúc hơn (mặc định 6). Bộ giới hạn DB_MAX_CONCURRENT
+  // Chạy nhiều query độc lập cùng lúc hơn (mặc định 12). Bộ giới hạn DB_MAX_CONCURRENT
   // vẫn chặn quá tải, nên width cao chỉ rút ngắn chờ cho 1 request, không làm sập pool.
-  const width = Math.max(2, Math.min(6, Number(ENV.OVERVIEW_PARALLEL || 6)));
+  const width = Math.max(2, Math.min(12, Number(ENV.OVERVIEW_PARALLEL || 12)));
   const out = [];
   for (let i = 0; i < fns.length; i += width) {
     out.push(...(await Promise.all(fns.slice(i, i + width).map((fn) => fn()))));
@@ -3572,9 +3573,9 @@ async function spuByPhanKhuc(q) {
 async function phanTichDoanhThu(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days } = prevRange(from, to);
-  // ~18 query độc lập — chạy theo lô, không vượt slot pool (DB_MAX_CONCURRENT = 5).
+  // ~18 query độc lập — chạy theo lô, không vượt slot pool (DB_MAX_CONCURRENT = 12).
   {
-    const ptDtWidth = Math.max(1, Math.min(5, Number(ENV.PT_DT_PARALLEL || 5)));
+    const ptDtWidth = Math.max(1, Math.min(12, Number(ENV.PT_DT_PARALLEL || 12)));
     const ptDtAll = async (tasks) => {
       const out = [];
       for (let i = 0; i < tasks.length; i += ptDtWidth) {
@@ -4589,6 +4590,66 @@ async function pheoDoanhThu(q) {
       return where;
     }
 
+    function shiftYmd(ymd, days) {
+      const d = new Date(`${ymd}T12:00:00+07:00`);
+      d.setDate(d.getDate() + days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+    const periodDaysEarly =
+      Math.round(
+        (new Date(`${to}T12:00:00+07:00`) - new Date(`${from}T12:00:00+07:00`)) / 86400000
+      ) + 1;
+    const priorToEarly = shiftYmd(from, -1);
+    let priorFromEarly = shiftYmd(from, -periodDaysEarly);
+    if (priorFromEarly < SYNC_RANGE_MIN) priorFromEarly = SYNC_RANGE_MIN;
+    const dailyFromEarly = priorFromEarly < from ? priorFromEarly : from;
+    const pDailyChot = [dailyFromEarly, to];
+    const whereDailyChot = orderExtraWhere(pDailyChot);
+    const pDailyXuat = [dailyFromEarly, to];
+    const whereDailyXuat = orderExtraWhere(pDailyXuat);
+    const pDailyTc = [dailyFromEarly, to];
+    const whereDailyTc = orderExtraWhere(pDailyTc);
+    const dailyChotFact = pheuDtChotFromFact(q, doTheo, hasSlice);
+    const dailyChotP = dailyChotFact
+      ? dbQuery(sqlOverviewDtChotFactDaily(q, pDailyChot), pDailyChot)
+      : dbQuery(
+          `
+      SELECT o.ngay::text AS ngay,
+             coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt_chot
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${sqlJoinOrderDtClean('o')}
+      WHERE o.ngay BETWEEN $1::date AND $2::date
+        AND ${sqlOrderChotDtPred('o')}
+        ${whereDailyChot}
+      GROUP BY o.ngay ORDER BY o.ngay`,
+          pDailyChot
+        );
+    const dailyXuatP = dbQuery(
+      `
+      SELECT o.ngay_xuat::text AS ngay,
+             coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt_xuat
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${sqlJoinOrderDtClean('o')}
+      WHERE o.ngay_xuat IS NOT NULL
+        AND o.ngay_xuat BETWEEN $1::date AND $2::date ${whereDailyXuat}
+      GROUP BY o.ngay_xuat ORDER BY o.ngay_xuat`,
+      pDailyXuat
+    );
+    const dailyTcP = dbQuery(
+      `
+      SELECT o.ngay_thanh_cong::text AS ngay,
+             coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt_thanh_cong
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${sqlJoinOrderDtClean('o')}
+      WHERE o.ngay_thanh_cong IS NOT NULL
+        AND ${sqlTcEventPred('o')} ${whereDailyTc}
+      GROUP BY o.ngay_thanh_cong ORDER BY o.ngay_thanh_cong`,
+      pDailyTc
+    );
+
     let dtChot = 0;
     let donChot = 0;
     let dtXuat = 0;
@@ -4820,69 +4881,13 @@ async function pheoDoanhThu(q) {
       },
     ];
 
-    // Daily chart = [from,to]; trend/spark cần thêm 15 ngày trước `to` để so realtime
-    function shiftYmd(ymd, days) {
-      const d = new Date(`${ymd}T12:00:00+07:00`);
-      d.setDate(d.getDate() + days);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    }
-    // Độ dài kỳ lọc (inclusive) → kỳ trước liền kề cùng số ngày
-    const periodDays =
-      Math.round(
-        (new Date(`${to}T12:00:00+07:00`) - new Date(`${from}T12:00:00+07:00`)) / 86400000
-      ) + 1;
-    const priorTo = shiftYmd(from, -1);
-    let priorFrom = shiftYmd(from, -periodDays);
-    if (priorFrom < SYNC_RANGE_MIN) priorFrom = SYNC_RANGE_MIN;
-    const dailyFrom = priorFrom < from ? priorFrom : from;
-
-    const pDailyChot = [dailyFrom, to];
-    const whereDailyChot = orderExtraWhere(pDailyChot);
-    const pDailyXuat = [dailyFrom, to];
-    const whereDailyXuat = orderExtraWhere(pDailyXuat);
-    const pDailyTc = [dailyFrom, to];
-    const whereDailyTc = orderExtraWhere(pDailyTc);
-    const dailyChotFact = pheuDtChotFromFact(q, doTheo, hasSlice);
+    const periodDays = periodDaysEarly;
+    const priorTo = priorToEarly;
+    const priorFrom = priorFromEarly;
     const [dailyChotRes, dailyXuatRes, dailyTcRes] = await Promise.all([
-      dailyChotFact
-        ? dbQuery(sqlOverviewDtChotFactDaily(q, pDailyChot), pDailyChot)
-        : dbQuery(
-            `
-      SELECT o.ngay::text AS ngay,
-             coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt_chot
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      ${sqlJoinOrderDtClean('o')}
-      WHERE o.ngay BETWEEN $1::date AND $2::date
-        AND ${sqlOrderChotDtPred('o')}
-        ${whereDailyChot}
-      GROUP BY o.ngay ORDER BY o.ngay`,
-            pDailyChot
-          ),
-      dbQuery(
-        `
-      SELECT o.ngay_xuat::text AS ngay,
-             coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt_xuat
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      ${sqlJoinOrderDtClean('o')}
-      WHERE o.ngay_xuat IS NOT NULL
-        AND o.ngay_xuat BETWEEN $1::date AND $2::date ${whereDailyXuat}
-      GROUP BY o.ngay_xuat ORDER BY o.ngay_xuat`,
-        pDailyXuat
-      ),
-      dbQuery(
-        `
-      SELECT o.ngay_thanh_cong::text AS ngay,
-             coalesce(sum(${sqlOrderDtClean('o')}),0)::float AS dt_thanh_cong
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      ${sqlJoinOrderDtClean('o')}
-      WHERE o.ngay_thanh_cong IS NOT NULL
-        AND ${sqlTcEventPred('o')} ${whereDailyTc}
-      GROUP BY o.ngay_thanh_cong ORDER BY o.ngay_thanh_cong`,
-        pDailyTc
-      ),
+      dailyChotP,
+      dailyXuatP,
+      dailyTcP,
     ]);
     const dailyChot = dailyChotRes.rows;
     const dailyXuat = dailyXuatRes.rows;
