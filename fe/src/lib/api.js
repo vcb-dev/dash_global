@@ -105,7 +105,9 @@ function bumpUnauthorized() {
 }
 
 export async function getJson(path, opts = {}) {
-  const res = await fetch(`${apiOrigin()}${path}`, { credentials: 'include', signal: opts.signal });
+  // no-store: getJson chỉ dùng cho /api/me (kiểm tra đăng nhập) — không được
+  // để trình duyệt trả bản cache cũ sau khi vừa login (gây lỗi "không lưu phiên").
+  const res = await fetch(`${apiOrigin()}${path}`, { credentials: 'include', cache: 'no-store', signal: opts.signal });
   if (res.status === 401) {
     if (!String(path).includes('/api/me')) bumpUnauthorized();
     const err = new Error('unauthorized');

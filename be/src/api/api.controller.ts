@@ -19,7 +19,10 @@ export class ApiController {
 
   @Get('me')
   me(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
-    reply.header('Cache-Control', 'private, max-age=30');
+    // KHÔNG cache trạng thái đăng nhập: SPA gọi /api/me sau khi login trong 30s
+    // sẽ bị trình duyệt trả bản cache cũ (authenticated:false) -> tưởng "không
+    // lưu phiên". no-store buộc luôn hỏi lại server.
+    reply.header('Cache-Control', 'no-store');
     return this.api.me(req);
   }
 
