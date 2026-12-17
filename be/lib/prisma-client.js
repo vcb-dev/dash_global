@@ -10,7 +10,7 @@ function withParam(url, k, v) {
 
 function withPgbouncerParam(url) {
   let u = withParam(url, 'pgbouncer', 'true');
-  u = withParam(u, 'connection_limit', '3');
+  u = withParam(u, 'connection_limit', '5');
   u = withParam(u, 'pool_timeout', '30');
   return u;
 }

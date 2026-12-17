@@ -3574,9 +3574,9 @@ async function spuByPhanKhuc(q) {
 async function phanTichDoanhThu(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days } = prevRange(from, to);
-  // ~18 query độc lập — chạy theo lô (mặc định 3/lần) để không timeout pool Supabase.
+  // ~18 query độc lập — chạy theo lô, không vượt slot pool (DB_MAX_CONCURRENT = 5).
   {
-    const ptDtWidth = Math.max(1, Math.min(3, Number(ENV.PT_DT_PARALLEL || 2)));
+    const ptDtWidth = Math.max(1, Math.min(5, Number(ENV.PT_DT_PARALLEL || 5)));
     const ptDtAll = async (tasks) => {
       const out = [];
       for (let i = 0; i < tasks.length; i += ptDtWidth) {

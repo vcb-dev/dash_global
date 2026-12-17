@@ -337,7 +337,7 @@ function PhanTichDt({ filters, project }) {
   const vh = data.van_hanh || {};
   const tra = vh.tra_hang || {};
   const days = data.days;
-  const topKh = kh.top || [];
+  const topKh = data.khach?.top || [];
   const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
   const pctDon = pctVsPrev(k.so_don, k.so_don_truoc);
   const pctTb = pctVsPrev(k.tb_don, k.tb_don_truoc);
