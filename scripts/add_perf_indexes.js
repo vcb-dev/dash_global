@@ -31,11 +31,15 @@ function loadEnv() {
   return env;
 }
 
-// [tên index, schema, relation, cột, unique?]
+// [tên index, schema, relation, cột/biểu-thức, unique?]
 const INDEXES = [
   ['vn_dim_spu_spu', 'vietnam', 'dim_spu', 'spu_key', true],
   ['vn_mv_fdh_order', 'vietnam', 'mv_fact_don_hang', 'order_id', false],
   ['vn_mv_fdh_ngay', 'vietnam', 'mv_fact_don_hang', 'ngay', false],
+  // index hàm cho JOIN dim_customer theo OR (customer_key::text / btrim(phone))
+  // — bỏ qua quét 74k dòng ở màn Phân tích DT (101s -> ~5s).
+  ['vn_dim_cust_phone_trim', 'vietnam', 'dim_customer', 'btrim(phone)', false],
+  ['vn_dim_cust_ckey_text', 'vietnam', 'dim_customer', '(customer_key::text)', false],
 ];
 
 async function relExists(c, schema, rel) {
@@ -71,8 +75,10 @@ async function relExists(c, schema, rel) {
       console.log(`[idx] OK ${name} ON ${schema}.${rel}(${col}) (${Date.now() - t}ms)`);
     }
     // cập nhật thống kê cho planner
-    for (const rel of ['dim_spu', 'mv_fact_don_hang']) {
-      if (await relExists(c, 'vietnam', rel)) await c.query(`ANALYZE "vietnam".${rel === 'mv_fact_don_hang' ? 'mv_fact_don_hang' : 'dim_spu'}`);
+    const rels = [...new Set(INDEXES.map((x) => `${x[1]}.${x[2]}`))];
+    for (const r of rels) {
+      const [schema, rel] = r.split('.');
+      if (await relExists(c, schema, rel)) await c.query(`ANALYZE "${schema}"."${rel}"`);
     }
     console.log('[idx] xong');
   } finally {

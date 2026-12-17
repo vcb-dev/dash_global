@@ -80,6 +80,8 @@ export class ApiService {
       ['/api/pheu-doanh-thu', { from, to, do_theo: 'phat_sinh' }],
       ['/api/ton-kho', { from, to }],
       ['/api/day-ton-xau', { from, to }],
+      ['/api/san-pham', { from, to }],
+      ['/api/phan-tich-dt', { from, to }],
     ];
   }
 

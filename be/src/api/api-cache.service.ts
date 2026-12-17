@@ -15,6 +15,7 @@ const HEAVY_PATHS = new Set([
   '/api/ton-kho',
   '/api/day-ton-xau',
   '/api/san-pham',
+  '/api/phan-tich-dt',
 ]);
 
 const KEY_FIELDS = [
