@@ -39,6 +39,8 @@ const FROM = shiftYmd(TO, -LOOKBACK);
 
 // args: [] = script tự xác định khoảng (snapshot hôm nay); [FROM, TO] = truyền cửa sổ ngày.
 const STEPS = [
+  // ---- Đảm bảo index tốc độ (idempotent, no-op nếu đã có) ----
+  { file: 'add_perf_indexes.js', args: [] },
   // ---- GLOBAL (Pancake POS) ----
   { file: 'sync_dt_ton.js', args: [FROM, TO] },
   { file: 'sync_orders_funnel.js', args: [FROM, TO] },

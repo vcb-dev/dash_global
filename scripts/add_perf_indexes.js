@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+/**
+ * Index tối ưu tốc độ render (idempotent, CREATE ... IF NOT EXISTS).
+ *
+ * AN TOÀN: chỉ THÊM index — không đổi dữ liệu, không đổi số liệu. Index sống qua
+ * REFRESH MATERIALIZED VIEW, chỉ mất nếu matview bị DROP/tạo lại; vì vậy script
+ * này chạy đầu run_all.js để luôn đảm bảo có index.
+ *
+ * Vấn đề gốc: vietnam.dim_spu (matview, 11.5k dòng) KHÔNG có index spu_key, mà bị
+ * JOIN ở hầu hết query -> mỗi request hash/quét toàn bộ dim_spu. Nhiều người vào
+ * cùng lúc -> CPU nghẽn chồng -> trang đợi rất lâu. Thêm index -> join rẻ.
+ *
+ * Chạy tay: node scripts/add_perf_indexes.js
+ */
+const fs = require('fs');
+const path = require('path');
+const { Client } = require(path.join(__dirname, '..', 'be', 'node_modules', 'pg'));
+
+function loadEnv() {
+  const env = { ...process.env };
+  if (!env.SUPABASE_DB_URL) {
+    try {
+      fs.readFileSync(path.join(__dirname, '..', 'be', '.env'), 'utf8')
+        .split(/\r?\n/)
+        .forEach((l) => {
+          const m = l.match(/^\s*([^#=]+)=(.*)$/);
+          if (m && !env[m[1].trim()]) env[m[1].trim()] = m[2].trim();
+        });
+    } catch (_) {}
+  }
+  return env;
+}
+
+// [tên index, schema, relation, cột, unique?]
+const INDEXES = [
+  ['vn_dim_spu_spu', 'vietnam', 'dim_spu', 'spu_key', true],
+  ['vn_mv_fdh_order', 'vietnam', 'mv_fact_don_hang', 'order_id', false],
+  ['vn_mv_fdh_ngay', 'vietnam', 'mv_fact_don_hang', 'ngay', false],
+];
+
+async function relExists(c, schema, rel) {
+  const r = await c.query(
+    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'm')`,
+    [schema, rel]
+  );
+  return r.rowCount > 0;
+}
+
+(async () => {
+  const env = loadEnv();
+  if (!env.SUPABASE_DB_URL) { console.error('[idx] thiếu SUPABASE_DB_URL'); process.exit(1); }
+  const c = new Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
+  await c.connect();
+  try {
+    await c.query("SET statement_timeout = '600000'");
+    for (const [name, schema, rel, col, uniq] of INDEXES) {
+      if (!(await relExists(c, schema, rel))) {
+        console.warn(`[idx] ⚠ ${schema}.${rel} chưa có — bỏ qua ${name}`);
+        continue;
+      }
+      const target = `"${schema}"."${rel}" (${col})`;
+      const t = Date.now();
+      try {
+        await c.query(`CREATE ${uniq ? 'UNIQUE ' : ''}INDEX IF NOT EXISTS ${name} ON ${target}`);
+      } catch (e) {
+        // UNIQUE thất bại (trùng) -> tạo index thường
+        if (uniq) await c.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${target}`);
+        else throw e;
+      }
+      console.log(`[idx] OK ${name} ON ${schema}.${rel}(${col}) (${Date.now() - t}ms)`);
+    }
+    // cập nhật thống kê cho planner
+    for (const rel of ['dim_spu', 'mv_fact_don_hang']) {
+      if (await relExists(c, 'vietnam', rel)) await c.query(`ANALYZE "vietnam".${rel === 'mv_fact_don_hang' ? 'mv_fact_don_hang' : 'dim_spu'}`);
+    }
+    console.log('[idx] xong');
+  } finally {
+    await c.end();
+  }
+})().catch((e) => { console.error('[idx]', e.message || e); process.exit(1); });
