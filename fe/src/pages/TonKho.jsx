@@ -115,12 +115,22 @@ function TonKho({ filters }) {
   const k = data.kpi || {};
   const trend = data.trend || {};
   const days = data.days;
-  const compareHint = days != null ? `${days} ngày trước` : 'kỳ trước';
+  const hasPrev = Boolean(data.asOfPrev);
+  const compareHint =
+    data.ton_compare_mode === 'in_period'
+      ? `đầu → cuối kỳ tồn (${data.asOfPrev} → ${data.asOf})`
+      : hasPrev
+        ? days != null
+          ? `${days} ngày trước`
+          : 'kỳ trước'
+        : null;
   const cell = (kho, pk) => data.matrix.find((r) => r.kho === kho && r.phan_khuc === pk);
-  const pctGt = pctVsPrev(k.gt, k.gt_truoc);
-  const pctSl = pctVsPrev(k.sl, k.sl_truoc);
-  const pctXauShare = pctVsPrev(k.pct_gt_xau, k.gt_truoc > 0 ? k.gt_xau_truoc / k.gt_truoc : 0);
-  const pctMaXau = pctVsPrev(k.so_ma_xau, k.so_ma_xau_truoc);
+  const pctGt = hasPrev ? pctVsPrev(k.gt, k.gt_truoc) : null;
+  const pctSl = hasPrev ? pctVsPrev(k.sl, k.sl_truoc) : null;
+  const pctXauShare = hasPrev
+    ? pctVsPrev(k.pct_gt_xau, k.gt_truoc > 0 ? k.gt_xau_truoc / k.gt_truoc : 0)
+    : null;
+  const pctMaXau = hasPrev ? pctVsPrev(k.so_ma_xau, k.so_ma_xau_truoc) : null;
 
   return (
     <div className="page-stack tk-page page-refetch-host">
@@ -129,7 +139,7 @@ function TonKho({ filters }) {
         <div className="kpi-row kpi-row-3">
           <SparkKpi
             label="Tồn đầu kỳ"
-            tip="Ngày đầu kỳ filter · lọc dim Sản phẩm (bỏ TG/DV/Hàng mới/hộp)."
+            tip="Tồn đầu ngày snapshot đầu tiên trong kỳ · lọc dim Sản phẩm (bỏ TG/DV/Hàng mới/hộp)."
             icon={Ico.box}
             value={fmt.num(k.ton_dau_ky)}
             color="#64748b"

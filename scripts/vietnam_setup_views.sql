@@ -582,19 +582,35 @@ LEFT JOIN ban b ON b.ngay_snapshot = s.ngay_snapshot AND b.spu_key = s.spu_key A
 LEFT JOIN don_sau ds ON ds.ngay_snapshot = s.ngay_snapshot AND ds.spu_key = s.spu_key AND ds.kho = s.kho
 LEFT JOIN ton_hien th ON th.spu_key = s.spu_key AND th.kho = s.kho;
 
--- 2.8 dim_ky_snapshot — sinh từ các ngày có doanh thu (giống global, nhưng Vietnam chỉ cần đủ cột)
+-- 2.8 dim_ky_snapshot — 3 kỳ/tháng (1, 15, cuối tháng) tới ngày DT mới nhất, giống lịch global.
 CREATE OR REPLACE VIEW vietnam.dim_ky_snapshot AS
+WITH bounds AS (
+  SELECT date_trunc('month', min(ngay))::date AS tu, max(ngay)::date AS den
+  FROM vietnam.fact_doanh_thu_moi_nhat
+  WHERE ngay IS NOT NULL
+),
+months AS (
+  SELECT generate_series(tu, den, interval '1 month')::date AS thang
+  FROM bounds
+),
+cands AS (
+  SELECT thang AS d FROM months
+  UNION ALL
+  SELECT (thang + 14) FROM months
+  UNION ALL
+  SELECT (thang + interval '1 month' - interval '1 day')::date FROM months
+)
 SELECT
-  d::date                                         AS ngay_snapshot,
-  date_trunc('month', d)::date                    AS thang,
-  vietnam.ten_ky_trong_thang(d::date)             AS ky_trong_thang,
-  to_char(d, 'YYYY-MM')||' '||vietnam.ten_ky_trong_thang(d::date) AS ky_label,
-  (d - INTERVAL '29 day')::date                   AS tu_ngay_30,
-  d::date                                         AS den_ngay_30,
-  now()                                           AS created_at
-FROM (
-  SELECT DISTINCT ngay AS d FROM vietnam.fact_doanh_thu_moi_nhat WHERE ngay IS NOT NULL
-) x;
+  c.d                                               AS ngay_snapshot,
+  date_trunc('month', c.d)::date                    AS thang,
+  vietnam.ten_ky_trong_thang(c.d)                   AS ky_trong_thang,
+  to_char(c.d, 'MM/YYYY') || ' - ' || vietnam.ten_ky_trong_thang(c.d) AS ky_label,
+  (c.d - INTERVAL '29 day')::date                   AS tu_ngay_30,
+  c.d                                               AS den_ngay_30,
+  now()                                             AS created_at
+FROM cands c
+CROSS JOIN bounds b
+WHERE c.d BETWEEN b.tu AND b.den;
 
 -- 2.9 fact_po_moi_nhat — giữ dữ liệu fact_po đã nạp từ import_po.js --team=vietnam
 CREATE TABLE IF NOT EXISTS vietnam.fact_po (

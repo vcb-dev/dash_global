@@ -87,7 +87,7 @@ function ActionCard({ targetId, tone, title, icon, stats, showAlert }) {
   );
 }
 
-function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
+function ActionTable({ id, title, pack, showStockAlert = true, showKho = true, compact }) {
   const t = pack.total || {};
   const rows = pack.rows || [];
   const soMa = t.so_ma != null ? t.so_ma : rows.length;
@@ -97,7 +97,9 @@ function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
       { key: 'spu_key', label: 'SPU', search: true },
       { key: 'ten_san_pham', label: 'Tên sản phẩm' },
       { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
-      { key: 'kho', label: 'Kho' },
+    ];
+    if (showKho) cols.push({ key: 'kho', label: 'Kho' });
+    cols.push(
       {
         key: 'ton_sl',
         label: 'Tồn hiện',
@@ -138,7 +140,7 @@ function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
         sortValue: (r) => (r.sl_30 != null ? r.sl_30 : r.don_30),
         render: (r) => fmt.num(r.sl_30 != null ? r.sl_30 : r.don_30),
       },
-    ];
+    );
     if (showStockAlert) {
       cols.push({
         key: 'canh_bao',
@@ -174,10 +176,10 @@ function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
       { key: 'goi_y', label: 'Gợi ý' }
     );
     return cols;
-  }, [showStockAlert]);
+  }, [showStockAlert, showKho]);
 
   const footer = [
-    { content: `Tổng ${fmt.num(soMa)} mã`, colSpan: 4 },
+    { content: `Tổng ${fmt.num(soMa)} mã`, colSpan: showKho ? 4 : 3 },
     { content: fmt.num(t.ton_sl), className: 'num' },
     { content: fmt.moneyFull(t.ton_gt), className: 'num' },
     { content: fmt.moneyFull(t.dt), className: 'num' },
@@ -205,7 +207,7 @@ function ActionTable({ id, title, pack, showStockAlert = true, compact }) {
   );
 }
 
-function HanhDong({ filters, onSnapChange }) {
+function HanhDong({ filters, onSnapChange, project }) {
   const { data, error, loading, refreshing } = useApi('/api/hanh-dong', filters);
 
   useEffect(() => {
@@ -218,6 +220,7 @@ function HanhDong({ filters, onSnapChange }) {
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
+  const isVn = project === 'vietnam';
   const ky = data.ky || {};
   const uuTien = packStats(data.banChay);
   const theoDoi = packStats(data.banCham);
@@ -290,6 +293,7 @@ function HanhDong({ filters, onSnapChange }) {
         id="hd-uu-tien"
         title="Ưu tiên về hàng / giữ stock (Bán chạy + Bán thường tại chốt)"
         pack={data.banChay || { rows: [] }}
+        showKho={!isVn}
       />
 
       <div className="grid-2 hd-bottom-grid">
@@ -297,6 +301,7 @@ function HanhDong({ filters, onSnapChange }) {
           id="hd-theo-doi"
           title="Theo dõi (Bán chậm tại chốt)"
           pack={data.banCham || { rows: [] }}
+          showKho={!isVn}
           compact
         />
         <ActionTable
@@ -304,6 +309,7 @@ function HanhDong({ filters, onSnapChange }) {
           title="Xả tồn / cắt đặt (Tồn xấu tại chốt)"
           pack={data.tonXau || { rows: [] }}
           showStockAlert={false}
+          showKho={!isVn}
           compact
         />
       </div>

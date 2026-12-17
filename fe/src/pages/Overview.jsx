@@ -469,7 +469,6 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         </div>
         <div className="card overview-ma-card">
           <h2>Tỷ trọng mã cũ và mã mới</h2>
-          <p className="section-hint muted">Cùng nguồn DT chốt (đơn Sapo), không cộng fact dòng SKU thô.</p>
           <ChartCanvas draw={drawMa} />
         </div>
         <div className="card">

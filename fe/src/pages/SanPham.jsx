@@ -7,6 +7,7 @@ import { barLineShare, doughnut } from '../lib/charts';
 import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
+import Kpi from '../components/Kpi';
 import SparkKpi from '../components/SparkKpi';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
@@ -203,10 +204,6 @@ function SanPham({ filters }) {
   const compareHint = days != null ? `${days} ngày trước` : 'kỳ trước';
   const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
   const pctSpu = pctVsPrev(k.so_spu, k.so_spu_truoc);
-  const pctTg =
-    trend.dt_trung_gian?.pct != null
-      ? Number(trend.dt_trung_gian.pct)
-      : pctVsPrev(k.dt_trung_gian, k.dt_trung_gian_truoc);
   const pctXivang =
     trend.dt_xivang?.pct != null
       ? Number(trend.dt_xivang.pct)
@@ -237,16 +234,12 @@ function SanPham({ filters }) {
           spark={trend.so_spu?.spark || []}
           compareHint={compareHint}
         />
-        <SparkKpi
+        <Kpi
           label="DT mã trung gian"
           tip="Không nằm trong Doanh thu kỳ (đã loại khỏi KPI DT)."
           icon={Ico.tag}
           tone="warn"
           value={fmt.money(k.dt_trung_gian)}
-          color="#ea580c"
-          pct={pctTg}
-          spark={trend.dt_trung_gian?.spark || []}
-          compareHint={compareHint}
         />
         <SparkKpi
           label="DT XIVANGVANG"
@@ -461,9 +454,6 @@ function SanPham({ filters }) {
         </div>
         <div className="card">
           <h2>Top SPU có giá trị tồn xấu cao nhất</h2>
-          <p className="muted table-note">
-            Tồn xấu = không bán (SL 30n) tại đúng kho đang giữ tồn; DT kỳ chỉ tính bán ở các kho đó (không cộng DT kho khác).
-          </p>
           <DataTable
             searchPlaceholder="Tìm SPU…"
             wrapClassName="sp-top-table"

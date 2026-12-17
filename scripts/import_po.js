@@ -3,7 +3,6 @@
 // Cách dùng: node import_po.js "d:\GLOBAL\Danh_Sach_PO_85_PO_2026-11-18.xlsx"
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const XLSX = require('xlsx');
 
 // Usage: node scripts/import_po.js <excel> [--team=all|global|vietnam]
@@ -249,24 +248,65 @@ async function loadVietnamPo(vnRows) {
   }
 }
 
-function loadGlobalPo() {
-  const load = spawnSync(process.execPath, [path.join(__dirname, 'load_supabase.js'), OUT_DIR], {
-    stdio: 'inherit',
-  });
-  return load.status || 0;
+async function loadGlobalPo(poRows) {
+  if (!poRows.length) {
+    console.log('[global] fact_po: 0 dòng, bỏ qua nạp DB');
+    return;
+  }
+  const be = path.join(__dirname, '..', 'be');
+  const env = Object.fromEntries(
+    fs.readFileSync(path.join(be, '.env'), 'utf8').split(/\r?\n/)
+      .filter((l) => /^\s*[^#=]+=/.test(l))
+      .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
+  );
+  const URL = process.env.SUPABASE_DB_URL || env.SUPABASE_DB_URL ||
+    (env.SUPABASE_POOL_URL || '').replace(':6543/', ':5432/');
+  const { Client } = require(path.join(be, 'node_modules', 'pg'));
+  const c = new Client({ connectionString: URL, ssl: { rejectUnauthorized: false } });
+  await c.connect();
+  const lanTai = new Date().toISOString();
+  try {
+    await c.query('BEGIN');
+    await c.query("SET LOCAL statement_timeout = '120000'");
+    const colsIns = ['lan_tai', ...cols];
+    for (const row of poRows) {
+      const vals = [lanTai, ...cols.map((k) => (row[k] === '' ? null : row[k]))];
+      const ph = vals.map((_, i) => `$${i + 1}`).join(',');
+      await c.query(`INSERT INTO global.fact_po (${colsIns.join(',')}) VALUES (${ph})`, vals);
+    }
+    const dates = poRows.map((r) => r.ngay).filter(Boolean).sort();
+    await c.query(
+      `INSERT INTO global.lich_su_nap (lan_tai, bang, tu_ngay, den_ngay, file, so_dong)
+       VALUES ($1, 'fact_po', $2, $3, $4, $5)`,
+      [lanTai, dates[0], dates[dates.length - 1], path.basename(excelPath), poRows.length]
+    );
+    await c.query(`CREATE OR REPLACE VIEW global.fact_po_moi_nhat AS
+      SELECT f.* FROM global.fact_po f
+      WHERE f.lan_tai = (
+        SELECT max(l.lan_tai) FROM global.lich_su_nap l WHERE l.bang = 'fact_po'
+      )`);
+    await c.query('COMMIT');
+    console.log(`[global] fact_po: nạp ${poRows.length} dòng @ lan_tai=${lanTai}`);
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    console.error('[global] FAIL:', e.message);
+    throw e;
+  } finally {
+    await c.end();
+  }
 }
 
 (async () => {
   try {
     if (teamArg === 'global') {
-      process.exit(loadGlobalPo());
+      await loadGlobalPo(rowsGlobal);
+      return;
     }
     if (teamArg === 'vietnam') {
       await loadVietnamPo(rowsVietnam);
       return;
     }
-    const code = loadGlobalPo();
-    if (code !== 0) process.exit(code);
+    await loadGlobalPo(rowsGlobal);
     await loadVietnamPo(rowsVietnam);
   } catch {
     process.exit(1);

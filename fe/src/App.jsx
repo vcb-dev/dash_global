@@ -1129,7 +1129,7 @@ export default function App() {
                 />
               ) : null}
               {page === 'hanh-dong' ? (
-                <HanhDong filters={filters} onSnapChange={setSnapNow} />
+                <HanhDong filters={filters} project={project} onSnapChange={setSnapNow} />
               ) : null}
               {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} project={project} /> : null}
               {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
