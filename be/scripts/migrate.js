@@ -26,8 +26,25 @@ function loadEnv() {
 
 const ENV = loadEnv();
 const SCHEMA = ENV.DB_SCHEMA || 'global';
-const URL = ENV.DATABASE_DIRECT || ENV.SUPABASE_DB_URL;
+const URL = migrateUrl(ENV.DATABASE_DIRECT || ENV.SUPABASE_DB_URL);
 const MIGRATIONS_DIR = path.join(__dirname, '..', 'migrations');
+
+// Pooler cổng 6543 bọc mỗi câu trong transaction read-only → CREATE SCHEMA fail.
+// DDL dùng session pooler :5432 và bỏ param của Prisma.
+function migrateUrl(raw) {
+  if (!raw) return raw;
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return raw;
+  }
+  if (u.port === '6543') u.port = '5432';
+  for (const k of ['pgbouncer', 'connection_limit', 'pool_timeout', 'schema']) {
+    u.searchParams.delete(k);
+  }
+  return u.toString();
+}
 
 if (!URL) {
   console.error('Missing DATABASE_DIRECT or SUPABASE_DB_URL');
@@ -40,8 +57,18 @@ async function main() {
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();
+  const host = (() => {
+    try {
+      const u = new URL(URL);
+      return `${u.hostname}:${u.port || '5432'}`;
+    } catch {
+      return 'db';
+    }
+  })();
+  console.log(`migrate ${SCHEMA} via ${host}`);
 
   try {
+    await client.query('SET default_transaction_read_only = off');
     await client.query(`CREATE SCHEMA IF NOT EXISTS "${SCHEMA}"`);
     await client.query(`
       CREATE TABLE IF NOT EXISTS "${SCHEMA}"."_migrations" (
