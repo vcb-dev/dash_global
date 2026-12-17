@@ -1047,7 +1047,9 @@ async function overview(q) {
   return saved?.value ? stampOverview(saved) : value;
 }
 async function overviewQueryParallel(fns) {
-  const width = Math.max(2, Math.min(4, Number(ENV.OVERVIEW_PARALLEL || 2)));
+  // Chạy nhiều query độc lập cùng lúc hơn (mặc định 4). Bộ giới hạn DB_MAX_CONCURRENT
+  // vẫn chặn quá tải, nên width cao chỉ rút ngắn chờ cho 1 request, không làm sập pool.
+  const width = Math.max(2, Math.min(6, Number(ENV.OVERVIEW_PARALLEL || 4)));
   const out = [];
   for (let i = 0; i < fns.length; i += width) {
     out.push(...(await Promise.all(fns.slice(i, i + width).map((fn) => fn()))));
