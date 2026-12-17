@@ -680,13 +680,9 @@ function sqlOverviewVnRollup(q, params) {
         ${extra}
     ),
     ratios AS (
-      SELECT ct.order_id,
-             sum(${lineRev})::float AS rev_all,
-             sum(${lineRev}) FILTER (WHERE ${DV_LINE_OK})::float AS rev_ok
-      FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
-      LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
-      WHERE ct.order_id IN (SELECT order_id FROM base)
-      GROUP BY ct.order_id
+      SELECT m.order_id, m.rev_all::float AS rev_all, m.rev_ok::float AS rev_ok
+      FROM ${fq('mv_order_dt_clean')} m
+      WHERE m.order_id IN (SELECT order_id FROM base)
     ),
     ord AS (
       SELECT o.*, ${clean} AS dt_clean, coalesce(r.rev_all,0) AS rev_all
@@ -1067,9 +1063,9 @@ async function overview(q) {
   return saved?.value ? stampOverview(saved) : value;
 }
 async function overviewQueryParallel(fns) {
-  // Chạy nhiều query độc lập cùng lúc hơn (mặc định 4). Bộ giới hạn DB_MAX_CONCURRENT
+  // Chạy nhiều query độc lập cùng lúc hơn (mặc định 6). Bộ giới hạn DB_MAX_CONCURRENT
   // vẫn chặn quá tải, nên width cao chỉ rút ngắn chờ cho 1 request, không làm sập pool.
-  const width = Math.max(2, Math.min(6, Number(ENV.OVERVIEW_PARALLEL || 4)));
+  const width = Math.max(2, Math.min(6, Number(ENV.OVERVIEW_PARALLEL || 6)));
   const out = [];
   for (let i = 0; i < fns.length; i += width) {
     out.push(...(await Promise.all(fns.slice(i, i + width).map((fn) => fn()))));
@@ -1490,10 +1486,11 @@ async function overviewResolveTonAsOf(from, to, fallbackYmd, opts = {}) {
 
 /** Chốt tồn hiện tại + mốc so sánh: kỳ trước (≤ prevTo), hoặc snapshot đầu kỳ trong filter nếu chưa có tồn kỳ trước. */
 async function overviewResolveTonCompare(from, to, prevFrom, prevTo) {
-  const tonAsOf = await overviewResolveTonAsOf(from, to, to, { allowGlobalLatest: true });
-  let tonAsOfPrev = await overviewResolveTonAsOf(prevFrom, prevTo, null, {
-    allowGlobalLatest: false,
-  });
+  const [tonAsOf, tonAsOfPrevFirst] = await Promise.all([
+    overviewResolveTonAsOf(from, to, to, { allowGlobalLatest: true }),
+    overviewResolveTonAsOf(prevFrom, prevTo, null, { allowGlobalLatest: false }),
+  ]);
+  let tonAsOfPrev = tonAsOfPrevFirst;
   let tonCompareMode = tonAsOfPrev ? 'prior_period' : null;
 
   if (!tonAsOfPrev && tonAsOf) {
@@ -1705,6 +1702,50 @@ async function overviewImpl(q) {
         pPk
       );
     };
+
+    const pDailyDon = [prevFrom, to];
+    let khoDailyDon = '';
+    if (q.kho && q.kho !== 'All') khoDailyDon = ` AND o.kho = ${pushParams(pDailyDon, q.kho)}`;
+    let ctJoinDailyDon = `LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id`;
+    if (q.spu && q.spu !== 'All') {
+      const ps = pushParams(pDailyDon, q.spu);
+      ctJoinDailyDon = `INNER JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id AND ct.spu_key = ${ps}`;
+    }
+    async function tonKpiAtSnapshot(asOfYmd) {
+      if (!asOfYmd) return null;
+      const pSnap = [asOfYmd];
+      let wTon = sqlTonKhoScope('t');
+      if (q.kho && q.kho !== 'All') wTon += ` AND t.kho = ${pushParams(pSnap, q.kho)}`;
+      wTon += dimWhere(q, pSnap, 'd');
+      return (
+        await dbQuery(
+          `
+        SELECT coalesce(sum(t.inventory_qty),0)::float AS sl,
+               coalesce(sum(t.inventory_value),0)::float AS gt
+        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
+        WHERE t.ngay = $1::date
+          ${sqlTonKhoDimIn('d', 't', { q, excludeHangMoi: false, requireInventoryQty: true })}
+          ${wTon}`,
+          pSnap
+        )
+      ).rows[0];
+    }
+    const dailyDonP = dbQuery(
+      `
+      SELECT o.ngay::text AS ngay,
+             count(DISTINCT o.order_id)::int AS don,
+             coalesce(sum(ct.so_luong),0)::float AS sl
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      ${ctJoinDailyDon}
+      WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
+        AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+      GROUP BY o.ngay
+      ORDER BY o.ngay`,
+      pDailyDon
+    );
+    const tonKpiP = tonKpiAtSnapshot(tonAsOf);
+    const tonKpiPrevP = tonKpiAtSnapshot(tonAsOfPrev);
 
     let vnRollup = null;
     const [
@@ -1997,56 +2038,13 @@ async function overviewImpl(q) {
     const po = poRes.rows[0];
     const tc = tcRes.rows[0];
 
-    // Đơn / SP từ đơn hàng — POS «Loại trừ đã hoàn / đã hủy».
-    // 1 query daily từ prevFrom → to rồi cộng theo ngày (mỗi order_id chỉ thuộc 1 ngày o.ngay) → tránh 3 lần join 108k×190k.
-    const pDailyDon = [prevFrom, to];
-    let khoDailyDon = '';
-    if (q.kho && q.kho !== 'All') khoDailyDon = ` AND o.kho = ${pushParams(pDailyDon, q.kho)}`;
-    let ctJoinDailyDon = `LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id`;
-    if (q.spu && q.spu !== 'All') {
-      const ps = pushParams(pDailyDon, q.spu);
-      ctJoinDailyDon = `INNER JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id AND ct.spu_key = ${ps}`;
-    }
-    async function tonKpiAtSnapshot(asOfYmd) {
-      if (!asOfYmd) return null;
-      const pSnap = [asOfYmd];
-      let wTon = sqlTonKhoScope('t');
-      if (q.kho && q.kho !== 'All') wTon += ` AND t.kho = ${pushParams(pSnap, q.kho)}`;
-      wTon += dimWhere(q, pSnap, 'd');
-      return (
-        await dbQuery(
-          `
-        SELECT coalesce(sum(t.inventory_qty),0)::float AS sl,
-               coalesce(sum(t.inventory_value),0)::float AS gt
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
-        JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-        WHERE t.ngay = $1::date
-          ${sqlTonKhoDimIn('d', 't', { q, excludeHangMoi: false, requireInventoryQty: true })}
-          ${wTon}`,
-          pSnap
-        )
-      ).rows[0];
-    }
-
     const pOrdDt = [from, to, prevFrom, prevTo];
     let khoOrd = '';
     if (q.kho && q.kho !== 'All') khoOrd = ` AND o.kho = ${pushParams(pOrdDt, q.kho)}`;
     const scopeOrd = sqlOverviewOrderScope(q, pOrdDt);
 
     const [dailyDonSpRes, ordDtRes, tonKpiRow, tonKpiPrevRow] = await Promise.all([
-      dbQuery(
-        `
-      SELECT o.ngay::text AS ngay,
-             count(DISTINCT o.order_id)::int AS don,
-             coalesce(sum(ct.so_luong),0)::float AS sl
-      FROM ${fq('fact_don_hang_moi_nhat')} o
-      ${ctJoinDailyDon}
-      WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
-        AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
-      GROUP BY o.ngay
-      ORDER BY o.ngay`,
-        pDailyDon
-      ),
+      dailyDonP,
       vnRollup
         ? Promise.resolve({
             rows: [{
@@ -2081,8 +2079,8 @@ async function overviewImpl(q) {
         ${khoOrd}${scopeOrd}`,
         pOrdDt
       ),
-      tonKpiAtSnapshot(tonAsOf),
-      tonKpiAtSnapshot(tonAsOfPrev),
+      tonKpiP,
+      tonKpiPrevP,
     ]);
     const dailyDonSp = dailyDonSpRes.rows;
     const sumDonSp = (fromD, toD) =>
