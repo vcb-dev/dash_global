@@ -200,8 +200,7 @@ function SanPham({ filters }) {
 
   const k = data.kpi || {};
   const trend = data.trend || {};
-  const days = data.days;
-  const compareHint = days != null ? `${days} ngày trước` : 'kỳ trước';
+  const compareHint = data.compare_label || trend.label || 'cùng kỳ tháng trước';
   const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
   const pctSpu = pctVsPrev(k.so_spu, k.so_spu_truoc);
   const pctXivang =

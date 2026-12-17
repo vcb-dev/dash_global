@@ -336,7 +336,7 @@ function PhanTichDt({ filters, project }) {
   const k = data.kpi || {};
   const vh = data.van_hanh || {};
   const tra = vh.tra_hang || {};
-  const days = data.days;
+  const compareKpiLabel = data.compare_hint || 'cùng kỳ tháng trước';
   const topKh = data.khach?.top || [];
   const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
   const pctDon = pctVsPrev(k.so_don, k.so_don_truoc);
@@ -354,13 +354,13 @@ function PhanTichDt({ filters, project }) {
           value={fmt.money(k.dt)}
           sub={
             <>
-              <CompareHint pct={pctDt} days={days} />
+              <CompareHint pct={pctDt} label={compareKpiLabel} />
               {driver ? <div className="muted">Chủ yếu do {driver}</div> : null}
             </>
           }
         />
-        <Kpi label="Số đơn" value={fmt.num(k.so_don)} sub={<CompareHint pct={pctDon} days={days} />} />
-        <Kpi label="TB đơn" value={fmt.money(k.tb_don)} sub={<CompareHint pct={pctTb} days={days} />} />
+        <Kpi label="Số đơn" value={fmt.num(k.so_don)} sub={<CompareHint pct={pctDon} label={compareKpiLabel} />} />
+        <Kpi label="TB đơn" value={fmt.money(k.tb_don)} sub={<CompareHint pct={pctTb} label={compareKpiLabel} />} />
         <KpiNvPop
           id="huy-hoan"
           open={nvPop}

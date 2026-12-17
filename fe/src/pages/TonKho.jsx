@@ -114,15 +114,12 @@ function TonKho({ filters }) {
 
   const k = data.kpi || {};
   const trend = data.trend || {};
-  const days = data.days;
   const hasPrev = Boolean(data.asOfPrev);
   const compareHint =
     data.ton_compare_mode === 'in_period'
       ? `đầu → cuối kỳ tồn (${data.asOfPrev} → ${data.asOf})`
       : hasPrev
-        ? days != null
-          ? `${days} ngày trước`
-          : 'kỳ trước'
+        ? data.compare_label || trend.label || 'cùng kỳ tháng trước'
         : null;
   const cell = (kho, pk) => data.matrix.find((r) => r.kho === kho && r.phan_khuc === pk);
   const pctGt = hasPrev ? pctVsPrev(k.gt, k.gt_truoc) : null;

@@ -828,23 +828,16 @@ function periodDaysInclusive(from, to) {
   return Math.round((b - a) / 86400000) + 1;
 }
 
-/** Kỳ so sánh KPI Overview.
- * VN: cùng ngày tháng trước (01–16/12 so 01–16/11) → nhãn «cùng kỳ».
- * Global: cửa sổ liền trước cùng số ngày (01–16/12 so 15–30/11) → nhãn «N ngày trước».
- */
+/** Kỳ so sánh KPI — cùng ngày tháng trước (01–17/12 so 01–17/11), cả Global và VN. */
 function overviewTrendPriorRange(from, to) {
   const periodDays = periodDaysInclusive(from, to);
-  if (currentSchema() === 'vietnam') {
-    const { prevFrom, prevTo } = prevMonthAlign(from, to);
-    return {
-      prevFrom,
-      prevTo,
-      days: periodDays,
-      label: 'cùng kỳ tháng trước',
-    };
-  }
-  const { prevFrom, prevTo } = prevRange(from, to);
-  return { prevFrom, prevTo, days: periodDays, label: `vs ${periodDays} ngày trước` };
+  const { prevFrom, prevTo } = prevMonthAlign(from, to);
+  return {
+    prevFrom,
+    prevTo,
+    days: periodDays,
+    label: 'cùng kỳ tháng trước',
+  };
 }
 
 async function filterOptions(q = {}) {
@@ -906,7 +899,8 @@ async function filterOptions(q = {}) {
         (SELECT max(ngay)::text FROM ${fq('fact_ton_kho_moi_nhat')}) AS max_ton,
         (SELECT max(ngay_xuat)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_xuat,
         (SELECT max(ngay_thanh_cong)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_tc,
-        (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po`,
+        (SELECT max(ngay)::text FROM ${fq('fact_po_moi_nhat')}) AS max_po,
+        (SELECT max(ngay)::text FROM ${fq('fact_don_hang_moi_nhat')}) AS max_don`,
       [syncRangeMin()]
     ),
     khoListPromise,
@@ -952,10 +946,12 @@ async function filterOptions(q = {}) {
       data_days: dataDays,
       axis_max: {
         dt: rangeRow?.max_dt || null,
+        don: rangeRow?.max_don || null,
         ton: rangeRow?.max_ton || null,
         xuat: rangeRow?.max_xuat || null,
         thanh_cong: rangeRow?.max_tc || null,
       },
+      data_as_of_chot: rangeRow?.max_don || rangeRow?.max_dt || null,
     };
   }
 }
@@ -1103,6 +1099,7 @@ async function overviewImplSpuOnly(q, ctx) {
     tonAsOf,
     tonAsOfPrev,
     tonCompareMode,
+    coverage,
   } = ctx;
   const sk = String(q.spu).trim().toUpperCase();
   let khoF = '';
@@ -1310,6 +1307,7 @@ async function overviewImplSpuOnly(q, ctx) {
     return {
       from,
       to,
+      coverage,
       ton_as_of: tonAsOf,
       ton_as_of_prev: tonAsOfPrev,
       ton_compare_mode: tonCompareMode,
@@ -1433,6 +1431,7 @@ async function overviewImplSpuOnly(q, ctx) {
   return {
     from,
     to,
+    coverage,
     ton_as_of: tonAsOf,
     ton_as_of_prev: tonAsOfPrev,
     ton_compare_mode: tonCompareMode,
@@ -1541,8 +1540,39 @@ async function overviewResolveTonCompare(from, to, prevFrom, prevTo) {
   return { tonAsOf, tonAsOfPrev: tonAsOfPrev || null, tonCompareMode };
 }
 
+/** KPI đơn/DT chốt — không tính ngày chưa có đơn trên DB (tồn có thể mới hơn). */
+async function overviewResolveChotCap(requestedFrom, requestedTo) {
+  const r = await dbQuery(`SELECT max(ngay)::text AS max_ngay FROM ${fq('fact_don_hang_moi_nhat')}`);
+  const donAsOf = r.rows[0]?.max_ngay || null;
+  if (!donAsOf || requestedTo <= donAsOf) {
+    return {
+      from: requestedFrom,
+      to: requestedTo,
+      requestedTo,
+      donAsOf,
+      partial: false,
+    };
+  }
+  return {
+    from: requestedFrom,
+    to: donAsOf,
+    requestedTo,
+    donAsOf,
+    partial: true,
+  };
+}
+
 async function overviewImpl(q) {
-  const { from, to } = parseRange(q);
+  const parsed = parseRange(q);
+  const cap = await overviewResolveChotCap(parsed.from, parsed.to);
+  const from = cap.from;
+  const to = cap.to;
+  const coverage = {
+    filter_to: cap.requestedTo,
+    kpi_to: cap.to,
+    don_as_of: cap.donAsOf,
+    kpi_partial: cap.partial,
+  };
   const {
     prevFrom,
     prevTo,
@@ -1567,6 +1597,7 @@ async function overviewImpl(q) {
     return overviewImplSpuOnly(q, {
       from,
       to,
+      coverage,
       prevFrom,
       prevTo,
       periodDays,
@@ -2210,6 +2241,7 @@ async function overviewImpl(q) {
     return {
       from,
       to,
+      coverage,
       ton_as_of: tonAsOf,
       ton_as_of_prev: tonAsOfPrev,
       ton_compare_mode: tonCompareMode,
@@ -2249,7 +2281,7 @@ async function overviewImpl(q) {
 
 async function sanPham(q) {
   const { from, to } = parseRange(q);
-  const { prevFrom, prevTo, days } = prevRange(from, to);
+  const { prevFrom, prevTo, days, label: compareLabel } = overviewTrendPriorRange(from, to);
     {
     const asOfP = tonCuoiKyNgay(from, to, q.kho);
     const excludePk = `AND coalesce(d.phan_khuc,'') NOT IN ('Mã trung gian','Dịch vụ/Đặt hàng')`;
@@ -2585,6 +2617,7 @@ async function sanPham(q) {
       prevFrom,
       prevTo,
       days,
+      compare_label: compareLabel,
       asOf,
       kpi: {
         dt,
@@ -2760,7 +2793,7 @@ async function tonKhoLuongKyDim(q, from, to, asOf) {
 
 async function tonKho(q) {
   const { from, to } = parseRange(q);
-  const { prevFrom, prevTo, days } = prevRange(from, to);
+  const { prevFrom, prevTo, days, label: compareLabel } = overviewTrendPriorRange(from, to);
   const [asOf, asOfPrevRaw] = await Promise.all([
     tonCuoiKyNgay(from, to, q.kho),
     tonCuoiKyNgay(prevFrom, prevTo, q.kho),
@@ -2954,6 +2987,7 @@ async function tonKho(q) {
       prevFrom,
       prevTo,
       days,
+      compare_label: compareLabel,
       asOf,
       asOfPrev,
       ton_compare_mode: tonCompareMode,
@@ -3635,8 +3669,17 @@ async function spuByPhanKhuc(q) {
  * Doanh thu tổng đã loại Dịch vụ/Đặt hàng; Mã trung gian vẫn giữ.
  */
 async function phanTichDoanhThu(q) {
-  const { from, to } = parseRange(q);
-  const { prevFrom, prevTo, days } = prevRange(from, to);
+  const parsed = parseRange(q);
+  const cap = await overviewResolveChotCap(parsed.from, parsed.to);
+  const from = cap.from;
+  const to = cap.to;
+  const coverage = {
+    filter_to: cap.requestedTo,
+    kpi_to: cap.to,
+    don_as_of: cap.donAsOf,
+    kpi_partial: cap.partial,
+  };
+  const { prevFrom, prevTo, days, label: compareLabel } = overviewTrendPriorRange(from, to);
   // ~18 query độc lập — chạy theo lô, không vượt slot pool (DB_MAX_CONCURRENT = 12).
   {
     const ptDtWidth = Math.max(1, Math.min(12, Number(ENV.PT_DT_PARALLEL || 12)));
@@ -4056,6 +4099,8 @@ async function phanTichDoanhThu(q) {
       prevFrom,
       prevTo,
       days,
+      coverage,
+      compare_hint: compareLabel,
       kpi: {
         dt,
         so_don: donSpCur.so_don,
@@ -4663,12 +4708,12 @@ async function pheoDoanhThu(q) {
       const day = String(d.getDate()).padStart(2, '0');
       return `${y}-${m}-${day}`;
     }
-    const periodDaysEarly =
-      Math.round(
-        (new Date(`${to}T12:00:00+07:00`) - new Date(`${from}T12:00:00+07:00`)) / 86400000
-      ) + 1;
-    const priorToEarly = shiftYmd(from, -1);
-    let priorFromEarly = shiftYmd(from, -periodDaysEarly);
+    const {
+      prevFrom: priorFromEarly,
+      prevTo: priorToEarly,
+      days: periodDaysEarly,
+      label: trendCompareLabel,
+    } = overviewTrendPriorRange(from, to);
     if (priorFromEarly < SYNC_RANGE_MIN) priorFromEarly = SYNC_RANGE_MIN;
     const dailyFromEarly = priorFromEarly < from ? priorFromEarly : from;
     const pDailyChot = [dailyFromEarly, to];
@@ -5005,7 +5050,7 @@ async function pheoDoanhThu(q) {
       chot: trendVsPrior('dt_chot'),
       xuat: trendVsPrior('dt_xuat'),
       thanh_cong: trendVsPrior('dt_thanh_cong'),
-      label: `vs ${periodDays} ngày trước`,
+      label: trendCompareLabel,
       period_days: periodDays,
       prior_from: priorFrom,
       prior_to: priorTo,
