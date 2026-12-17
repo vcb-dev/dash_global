@@ -956,6 +956,19 @@ async function filterOptions(q = {}) {
   }
 }
 
+function asJsonObj(v) {
+  if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+  if (typeof v === 'string') {
+    try {
+      const p = JSON.parse(v);
+      return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
 function asJsonArr(v) {
   if (Array.isArray(v)) return v;
   if (typeof v === 'string') {
@@ -2234,7 +2247,7 @@ async function sanPham(q) {
   const { from, to } = parseRange(q);
   const { prevFrom, prevTo, days } = prevRange(from, to);
   {
-    const asOf = await tonCuoiKyNgay(from, to, q.kho);
+    const asOfP = tonCuoiKyNgay(from, to, q.kho);
     const excludePk = `AND coalesce(d.phan_khuc,'') NOT IN ('Mã trung gian','Dịch vụ/Đặt hàng')`;
 
     function buildSaleWhere(params) {
@@ -2243,14 +2256,6 @@ async function sanPham(q) {
       where += dimWhere(q, params, 'd');
       return where;
     }
-
-    // Phân khúc SPU = cùng logic Overview (số mã active trong kỳ).
-    const spuP = [];
-    const spuDim = dimWhere(q, spuP, 'd');
-    const spuActive = spuActiveTrongKy(spuP, from, to, 'd', q.kho, asOf);
-    const boKeys = SPU_BO_THU_CONG.map((k) => k.toUpperCase());
-    const boIn = sqlInList(spuP, boKeys);
-    const notBo = boIn ? `AND upper(d.spu_key) NOT IN (${boIn})` : '';
 
     const pCur = [from, to];
     const wCur = buildSaleWhere(pCur);
@@ -2267,22 +2272,7 @@ async function sanPham(q) {
     wBothCur += dimWhere(q, pBoth, 'd');
     wBothPrev += dimWhere(q, pBoth, 'd');
 
-    const [byPkRes, byNhomRes, byNhomPrevRes, topDtRes, kpiCurRes, kpiPrevRes, extraDtRes, extraDtPrevRes, dailyRes] =
-      await Promise.all([
-      dbQuery(
-        `
-        SELECT coalesce(d.phan_khuc,'(trống)') AS phan_khuc,
-               count(*)::int AS so_ma,
-               CASE
-                 WHEN coalesce(d.phan_khuc,'') IN ('Mã trung gian','Dịch vụ/Đặt hàng','Xi') THEN false
-                 ELSE true
-               END AS tinh_vao_tong
-        FROM ${fq('dim_spu')} d
-        WHERE 1=1 ${spuDim} ${spuActive} ${notBo}
-        GROUP BY d.phan_khuc
-        ORDER BY tinh_vao_tong DESC, so_ma DESC`,
-        spuP
-      ),
+    const saleP = Promise.all([
       dbQuery(
         `
         WITH cur AS (
@@ -2429,7 +2419,31 @@ async function sanPham(q) {
       ),
     ]);
 
-    let topTon = [];
+    const asOf = await asOfP;
+    const spuP = [];
+    const spuDim = dimWhere(q, spuP, 'd');
+    const spuActiveCte = sqlSpuActiveCte(spuP, from, to, q.kho, asOf);
+    const boKeys = SPU_BO_THU_CONG.map((k) => k.toUpperCase());
+    const boIn = sqlInList(spuP, boKeys);
+    const notBo = boIn ? `AND upper(d.spu_key) NOT IN (${boIn})` : '';
+    const byPkP = dbQuery(
+      `
+      WITH ${spuActiveCte}
+      SELECT coalesce(d.phan_khuc,'(trống)') AS phan_khuc,
+             count(*)::int AS so_ma,
+             CASE
+               WHEN coalesce(d.phan_khuc,'') IN ('Mã trung gian','Dịch vụ/Đặt hàng','Xi') THEN false
+               ELSE true
+             END AS tinh_vao_tong
+      FROM ${fq('dim_spu')} d
+      INNER JOIN spu_active sa ON sa.spu_key = d.spu_key
+      WHERE 1=1 ${spuDim} ${notBo}
+      GROUP BY d.phan_khuc
+      ORDER BY tinh_vao_tong DESC, so_ma DESC`,
+      spuP
+    );
+
+    let topTonP = Promise.resolve({ rows: [] });
     if (asOf) {
       // Phân khúc tồn = SL 30n theo kho (giống tonKho) — chỉ lấy Tồn xấu (sl_30 = 0).
       const pTon = [asOf, from, to];
@@ -2444,8 +2458,7 @@ async function sanPham(q) {
       const qNoPk = { ...q, phan_khuc: 'All' };
       wTon += dimWhere(qNoPk, pTon, 'd');
       wSale += dimWhere(qNoPk, pTon, 'd');
-      topTon = (
-        await dbQuery(
+      topTonP = dbQuery(
           `
           WITH metric AS (
             SELECT f.spu_key, f.kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
@@ -2493,10 +2506,12 @@ async function sanPham(q) {
           ORDER BY gt DESC NULLS LAST
           LIMIT 50`,
           pTon
-        )
-      ).rows;
+        );
     }
 
+    const [byPkRes, topTonRes, saleRows] = await Promise.all([byPkP, topTonP, saleP]);
+    const topTon = topTonRes.rows || [];
+    const [byNhomRes, byNhomPrevRes, topDtRes, kpiCurRes, kpiPrevRes, extraDtRes, extraDtPrevRes, dailyRes] = saleRows;
     const byPk = byPkRes.rows;
     const byNhom = byNhomRes.rows;
     const topDt = topDtRes.rows;
@@ -2757,61 +2772,50 @@ async function tonKho(q) {
     }
 
     const { p, baseCte } = tonKhoCte(q, asOf);
-
-    const [kpiRes, xauRes, byKhoRes, matrixRes, tonXauRes, dailyRes, kpiPrevPack, luongKy] = await Promise.all([
-      dbQuery(
-        `
-        ${baseCte}
-        SELECT coalesce(sum(sl),0)::float AS sl, coalesce(sum(gt),0)::float AS gt
-        FROM filtered`,
-        p
-      ),
-      dbQuery(
-        `
-        ${baseCte}
-        SELECT count(*)::int AS so_ma_xau,
-               coalesce(sum(sl),0)::float AS sl_xau,
-               coalesce(sum(gt),0)::float AS gt_xau
-        FROM filtered
-        WHERE phan_khuc = 'Tồn xấu'`,
-        p
-      ),
-      dbQuery(
-        `
-        ${baseCte}
-        SELECT kho, sum(sl)::float AS sl, sum(gt)::float AS gt
-        FROM filtered
-        GROUP BY kho ORDER BY gt DESC`,
-        p
-      ),
-      dbQuery(
-        `
-        ${baseCte}
-        SELECT kho, phan_khuc, sum(sl)::float AS sl, sum(gt)::float AS gt
-        FROM filtered
-        GROUP BY kho, phan_khuc
-        ORDER BY kho, phan_khuc`,
-        p
-      ),
-      dbQuery(
-        `
-        ${baseCte},
+    const cteOnce = baseCte.replace('filtered AS (', 'filtered AS MATERIALIZED (');
+    const tonPackSql = `
+        ${cteOnce},
         po AS (
           SELECT po.spu_key, sum(po.so_luong_con_thieu)::float AS dang_ve
           FROM ${fq('fact_po_moi_nhat')} po
           WHERE coalesce(po.so_luong_con_thieu, 0) > 0
           GROUP BY po.spu_key
         )
-        SELECT f.spu_key, f.spunew, f.ten_san_pham, f.phan_khuc, f.chung_loai, f.kho, f.sl, f.gt,
-               coalesce(po.dang_ve, 0)::float AS dang_ve,
-               (f.sl + coalesce(po.dang_ve, 0))::float AS ton_du_kien
-        FROM filtered f
-        LEFT JOIN po ON po.spu_key = f.spu_key
-        WHERE f.phan_khuc = 'Tồn xấu'
-        ORDER BY f.gt DESC NULLS LAST, f.sl DESC
-        LIMIT 400`,
-        p
-      ),
+        SELECT
+          (SELECT json_build_object(
+             'sl', coalesce(sum(sl),0)::float,
+             'gt', coalesce(sum(gt),0)::float
+           ) FROM filtered) AS kpi,
+          (SELECT json_build_object(
+             'so_ma_xau', count(*)::int,
+             'sl_xau', coalesce(sum(sl),0)::float,
+             'gt_xau', coalesce(sum(gt),0)::float
+           ) FROM filtered WHERE phan_khuc = 'Tồn xấu') AS xau,
+          (SELECT coalesce(json_agg(to_jsonb(s) ORDER BY s.gt DESC), '[]'::json)
+           FROM (
+             SELECT kho, sum(sl)::float AS sl, sum(gt)::float AS gt
+             FROM filtered GROUP BY kho
+           ) s) AS by_kho,
+          (SELECT coalesce(json_agg(to_jsonb(s) ORDER BY s.kho, s.phan_khuc), '[]'::json)
+           FROM (
+             SELECT kho, phan_khuc, sum(sl)::float AS sl, sum(gt)::float AS gt
+             FROM filtered GROUP BY kho, phan_khuc
+           ) s) AS matrix,
+          (SELECT coalesce(json_agg(to_jsonb(s)), '[]'::json)
+           FROM (
+             SELECT f.spu_key, f.spunew, f.ten_san_pham, f.phan_khuc, f.chung_loai, f.kho,
+                    f.sl, f.gt,
+                    coalesce(po.dang_ve, 0)::float AS dang_ve,
+                    (f.sl + coalesce(po.dang_ve, 0))::float AS ton_du_kien
+             FROM filtered f
+             LEFT JOIN po ON po.spu_key = f.spu_key
+             WHERE f.phan_khuc = 'Tồn xấu'
+             ORDER BY f.gt DESC NULLS LAST, f.sl DESC
+             LIMIT 400
+           ) s) AS ton_xau`;
+
+    const [packRes, dailyRes, kpiPrevPack, luongKy] = await Promise.all([
+      dbQuery(tonPackSql, p),
       (() => {
         const pDaily = [from, to];
         let wDaily = sqlTonKhoScope('t');
@@ -2832,42 +2836,42 @@ async function tonKho(q) {
         );
       })(),
       asOfPrev
-        ? (async () => {
-            const prev = tonKhoCte(q, asOfPrev);
-            const [k, x] = await Promise.all([
-              dbQuery(
-                `
-                ${prev.baseCte}
-                SELECT coalesce(sum(sl),0)::float AS sl, coalesce(sum(gt),0)::float AS gt
-                FROM filtered`,
-                prev.p
-              ),
-              dbQuery(
-                `
-                ${prev.baseCte}
-                SELECT count(*)::int AS so_ma_xau,
-                       coalesce(sum(gt),0)::float AS gt_xau
-                FROM filtered
-                WHERE phan_khuc = 'Tồn xấu'`,
-                prev.p
-              ),
-            ]);
+        ? dbQuery(
+            `
+            ${tonKhoCte(q, asOfPrev).baseCte.replace('filtered AS (', 'filtered AS MATERIALIZED (')}
+            SELECT
+              (SELECT json_build_object(
+                 'sl', coalesce(sum(sl),0)::float,
+                 'gt', coalesce(sum(gt),0)::float
+               ) FROM filtered) AS kpi,
+              (SELECT json_build_object(
+                 'so_ma_xau', count(*)::int,
+                 'gt_xau', coalesce(sum(gt),0)::float
+               ) FROM filtered WHERE phan_khuc = 'Tồn xấu') AS xau`,
+            tonKhoCte(q, asOfPrev).p
+          ).then((r) => {
+            const row = r.rows[0] || {};
+            const k = asJsonObj(row.kpi);
+            const x = asJsonObj(row.xau);
             return {
-              sl: Number(k.rows[0]?.sl) || 0,
-              gt: Number(k.rows[0]?.gt) || 0,
-              gt_xau: Number(x.rows[0]?.gt_xau) || 0,
-              so_ma_xau: Number(x.rows[0]?.so_ma_xau) || 0,
+              sl: Number(k.sl) || 0,
+              gt: Number(k.gt) || 0,
+              gt_xau: Number(x.gt_xau) || 0,
+              so_ma_xau: Number(x.so_ma_xau) || 0,
             };
-          })()
+          })
         : Promise.resolve({ sl: 0, gt: 0, gt_xau: 0, so_ma_xau: 0 }),
       tonKhoLuongKyDim(q, from, to, asOf),
     ]);
 
-    const kpiRow = kpiRes.rows[0] || { sl: 0, gt: 0 };
-    const xauRow = xauRes.rows[0] || { so_ma_xau: 0, sl_xau: 0, gt_xau: 0 };
+    const pack = packRes.rows[0] || {};
+    const kpiRow = asJsonObj(pack.kpi);
+    const xauRow = asJsonObj(pack.xau);
     const gt = Number(kpiRow.gt) || 0;
     const gtXau = Number(xauRow.gt_xau) || 0;
-    const tonXau = tonXauRes.rows;
+    const tonXau = asJsonArr(pack.ton_xau);
+    const byKho = asJsonArr(pack.by_kho);
+    const matrix = asJsonArr(pack.matrix);
 
     const tonXauByKho = [];
     {
@@ -2926,8 +2930,8 @@ async function tonKho(q) {
         gt: { spark: sparkSeries(daily, 'gt') },
         sl: { spark: sparkSeries(daily, 'sl') },
       },
-      byKho: byKhoRes.rows,
-      matrix: matrixRes.rows,
+      byKho,
+      matrix,
       tonXau,
       tonXauByKho,
     };
