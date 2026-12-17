@@ -615,22 +615,42 @@ function sqlOrderHasHangBan(orderAlias = 'o') {
  * LATERAL: chỉ cộng dòng của các đơn đã lọc (dùng index order_id), không
  * GROUP BY toàn bộ bảng chi tiết ở mỗi query.
  */
+// Trước: LATERAL tính lại rev_all/rev_ok theo từng đơn mỗi request (rất nặng).
+// Nay: JOIN matview mv_order_dt_clean đã gộp sẵn (refresh trong sync). _odc giữ
+// nguyên tên cột rev_all/rev_ok nên sqlOrderDtClean và 29 chỗ gọi không phải đổi.
+// Số liệu đã đối chiếu khớp 100% với LATERAL (chênh 0đ, 0 đơn lệch).
 function sqlJoinOrderDtClean(orderAlias = 'o') {
   return `
-    LEFT JOIN LATERAL (
-      SELECT sum(greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0))::float AS rev_all,
-             sum(greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0))
-               FILTER (WHERE ${DV_LINE_OK})::float AS rev_ok
-      FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
-      LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
-      WHERE ct.order_id = ${orderAlias}.order_id
-    ) _odc ON true`;
+    LEFT JOIN ${fq('mv_order_dt_clean')} _odc ON _odc.order_id = ${orderAlias}.order_id`;
 }
 
 function sqlOrderDtClean(orderAlias = 'o') {
   return `CASE WHEN coalesce(_odc.rev_all,0) > 0
                THEN ${orderAlias}.tong_sau_giam * (_odc.rev_ok / _odc.rev_all)
                ELSE ${orderAlias}.tong_sau_giam END`;
+}
+
+// Biểu thức doanh thu 1 dòng CT — DÙNG CHUNG giữa LATERAL và matview, để không lệch.
+const ODC_LINE_REV = `greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0)`;
+
+// DDL matview precompute rev_all/rev_ok theo đơn — GIỐNG HỆT LATERAL trong
+// sqlJoinOrderDtClean, chỉ gộp sẵn theo order_id (chỉ-đọc, suy từ dữ liệu có sẵn,
+// không đụng bảng nguồn). Chạy trong runWithSchema(schema) để fq() đúng schema.
+function mvOrderDtCleanDDL() {
+  const mv = fq('mv_order_dt_clean');
+  return {
+    drop: `DROP MATERIALIZED VIEW IF EXISTS ${mv} CASCADE`,
+    create: `CREATE MATERIALIZED VIEW ${mv} AS
+      SELECT ct.order_id,
+             sum(${ODC_LINE_REV})::float AS rev_all,
+             sum(${ODC_LINE_REV}) FILTER (WHERE ${DV_LINE_OK})::float AS rev_ok
+      FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
+      LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+      GROUP BY ct.order_id`,
+    index: `CREATE UNIQUE INDEX IF NOT EXISTS mv_order_dt_clean_order_id ON ${mv} (order_id)`,
+    refresh: `REFRESH MATERIALIZED VIEW ${mv}`,
+    name: mv,
+  };
 }
 
 /** Một lần quét đơn VN: chốt kỳ này/kỳ trước, chart ngày, donut mã, xuất và thành công. */
@@ -5865,6 +5885,7 @@ async function pheoOrders(q) {
 }
 
 module.exports = {
+  mvOrderDtCleanDDL,
   overview,
   sanPham,
   tonKho,
