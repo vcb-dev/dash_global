@@ -4127,3 +4127,23 @@ table.data tr.row-more button {
   padding: 4px 12px;
   cursor: pointer;
 }
+
+/* ---- Dự kiến nhập hàng (VN) ---- */
+.dkn-page .dkn-note { margin: 0; }
+.dkn-page .dkn-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.dkn-page .dkn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dkn-page .chip {
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  cursor: pointer;
+  color: inherit;
+}
+.dkn-page .chip:hover { background: #eef3fa; }
+.dkn-page .chip.is-active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; }
+.dkn-page .table-card-head .chip { margin-left: 8px; }
+.dkn-page .dkn-table td.num,
+.dkn-page .dkn-table th.num { text-align: right; white-space: nowrap; }
+.dkn-page .dkn-table td.dkn-ten { min-width: 220px; }

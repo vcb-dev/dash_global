@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/co
 import { runWithSchema, ALLOWED_SCHEMAS, ENV, dbActiveLevel } from '../../lib/db';
 import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
+import { duKienNhap } from '../../lib/duKienNhap';
 import { ApiCacheService } from './api-cache.service';
 import { resolveProject } from './project.util';
 
@@ -53,6 +54,7 @@ export class ApiService {
       '/api/spu-check': (q) => queries.spuCheck(q),
       '/api/spu-by-pk': (q) => queries.spuByPhanKhuc(q),
       '/api/filters': (q) => queries.filterOptions(q),
+      '/api/du-kien-nhap': () => duKienNhap(),
     };
     const fn = map[pathname];
     if (!fn) throw new NotFoundException({ error: 'not found' });

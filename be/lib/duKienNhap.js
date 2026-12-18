@@ -1,0 +1,425 @@
+/**
+ * Dự kiến nhập hàng (chỉ Việt Nam) — dựng lại tab "Ke_hoach_nhap" của sheet KH ĐẶT HÀNG.
+ *
+ * Chỉ ĐỌC dữ liệu Sapo đã có trong schema vietnam (không tạo/sửa bảng):
+ *  - Bán 7/15/30 ngày: fact_order_line + fact_order (bỏ đơn hủy), trừ hàng trả lại.
+ *  - Hàng trả lại: Sapo Admin API /order_returns (DB chưa đủ); thiếu key Sapo → ước từ fact_order.ngay_hoan.
+ *  - Tồn kho: fact_inventory snapshot mới nhất, cộng 6 chi nhánh như Tham_so (tồn âm = 0).
+ *  - Đang về + ETA: fact_po_moi_nhat (Đã đặt hàng / Nhận một phần, cột còn thiếu).
+ *  - Đơn khách chưa có tồn (tab Don_dat nhập tay): chưa có nguồn → 0.
+ *
+ * Công thức (đã đối chiếu với sheet):
+ *  - Mã gốc: SKU dạng ^[A-Z]\d{4}-\d{2} → 5 ký tự đầu ("Chuẩn"); còn lại mỗi SKU là một mã gốc ("Ngoài QƯ").
+ *  - Nhóm bán theo bán 30 ngày mã gốc; ISR = tồn / bán 30 ngày.
+ *  - Tốc độ = 20%·b7/7 + 40%·b15/15 + 40%·b30/30; Dự báo = tốc độ × thời gian SX × mùa vụ.
+ *  - SKU: dự báo SKU = tỷ trọng bán 30 ngày × dự báo mã gốc; tồn mục tiêu = ISR mục tiêu × dự báo SKU;
+ *    cần đặt = ROUNDUP(tồn mục tiêu + đơn khách − tồn − đang về), tối thiểu 0.
+ *  - MOQ: dòng có size (N, K, L) ≥ 15/SKU; dòng khác ≥ 30/mã gốc (phần thiếu dồn vào SKU cần nhiều nhất).
+ */
+const fs = require('fs');
+const path = require('path');
+const { dbQuery, currentSchema } = require('./db');
+
+const THAM_SO = {
+  thoi_gian_sx: 30,
+  w7: 0.2,
+  w15: 0.4,
+  w30: 0.4,
+  mua_vu: 1,
+  ban_chay_tu: 60,
+  ban_thuong_tu: 20,
+  ban_cham_tu: 1,
+  bc_ton_it_duoi: 1,
+  bc_ton_nhieu_tu: 2,
+  bt_ton_it_duoi: 1,
+  bt_ton_nhieu_tren: 1.5,
+  bcham_ton_nhieu_tren: 1,
+  isr_mt_ban_chay: 1.5,
+  isr_mt_ban_thuong: 1,
+  moq_size: 15,
+  moq_khac: 30,
+  dong_size: ['N', 'K', 'L'],
+  dot_bien_x: 2,
+  dot_bien_tu_b30: 10,
+  chi_nhanh: [
+    'Kho trung tâm (SSC)',
+    'STORE Cũ',
+    'Trung tâm VAT (Mới)',
+    'STORE VAT',
+    'TMDT VAT (Mới)',
+    'Kho Website VAT (Mới)',
+  ],
+  loai_tru_sku: ['HANGBAOHANH'],
+  loai_tru_prefix: ['MATRUNGGIAN'], // mã trung gian — không phải hàng nhập
+  po_trang_thai: ['Đã đặt hàng', 'Nhận một phần'],
+};
+
+const UU_TIEN = {
+  'Bán chạy tồn ít': 1,
+  'Bán chạy tồn tốt': 2,
+  'Bán chạy tồn nhiều': 3,
+  'Bán thường tồn ít': 4,
+  'Bán thường tồn tốt': 5,
+  'Bán thường tồn nhiều': 6,
+};
+
+const ymd = (d) => d.toISOString().slice(0, 10);
+function addDays(ymdStr, n) {
+  const d = new Date(`${ymdStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return ymd(d);
+}
+const ceilQty = (x) => Math.max(0, Math.ceil(x - 1e-9));
+
+function maGoc(sku) {
+  // Chuẩn: B0049-50-S-WH (chữ + 4 số + '-' + 2 số). Mã chế tác D0001-C020, phụ kiện H002… = Ngoài QƯ.
+  return /^[A-Z]\d{4}-\d{2}(-|$)/.test(sku) ? { ma: sku.slice(0, 5), loai: 'Chuẩn' } : { ma: sku, loai: 'Ngoài QƯ' };
+}
+
+/* ---------- Sapo: hàng trả lại (order_returns) ---------- */
+function readEnvFile(p) {
+  const out = {};
+  try {
+    for (const l of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
+      const m = l.match(/^\s*([^#=]+)=(.*)$/);
+      if (m) out[m[1].trim()] = m[2].trim();
+    }
+  } catch {
+    /* không có file */
+  }
+  return out;
+}
+
+function sapoCreds() {
+  let env = process.env;
+  if (!(env.SAPO_STORE_URL && env.SAPO_API_KEY && env.SAPO_API_SECRET)) {
+    // Local: dùng chung file .env của project Việt Nam (như scripts/sapo_util.js).
+    for (const up of [3, 4]) {
+      const f = readEnvFile(path.join(__dirname, ...Array(up).fill('..'), 'Việt Nam', '.env'));
+      if (f.SAPO_STORE_URL && f.SAPO_API_KEY && f.SAPO_API_SECRET) {
+        env = f;
+        break;
+      }
+    }
+  }
+  if (!(env.SAPO_STORE_URL && env.SAPO_API_KEY && env.SAPO_API_SECRET)) return null;
+  return {
+    base: env.SAPO_STORE_URL.replace(/\/+$/, '') + '/admin',
+    auth: 'Basic ' + Buffer.from(`${env.SAPO_API_KEY}:${env.SAPO_API_SECRET}`).toString('base64'),
+  };
+}
+
+const RETURNS_TTL = 30 * 60 * 1000;
+let returnsCache = null; // { key, at, rows: [{ ngay, sku, qty }] }
+
+async function sapoReturns(fromYmd, toYmd) {
+  const key = `${fromYmd}|${toYmd}`;
+  if (returnsCache && returnsCache.key === key && Date.now() - returnsCache.at < RETURNS_TTL) {
+    return returnsCache.rows;
+  }
+  const c = sapoCreds();
+  if (!c) return null;
+  // Ngày VN → UTC
+  const minIso = `${addDays(fromYmd, -1)}T17:00:00Z`;
+  const maxIso = `${toYmd}T17:00:00Z`;
+  const rows = [];
+  for (let page = 1; page <= 40; page++) {
+    const u = `${c.base}/order_returns.json?limit=250&page=${page}&created_on_min=${minIso}&created_on_max=${maxIso}`;
+    const res = await fetch(u, { headers: { Authorization: c.auth } });
+    if (!res.ok) throw new Error(`Sapo order_returns ${res.status}`);
+    const list = (await res.json()).order_returns || [];
+    for (const r of list) {
+      if (String(r.status || '').startsWith('cancel')) continue;
+      const ngay = new Date(new Date(r.created_on).getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+      for (const li of r.line_items || []) {
+        const sku = String(li.sku || '').trim().toUpperCase();
+        const qty = Number(li.quantity) || 0;
+        if (sku && qty) rows.push({ ngay, sku, qty });
+      }
+    }
+    if (list.length < 250) break;
+  }
+  returnsCache = { key, at: Date.now(), rows };
+  return rows;
+}
+
+async function dbReturns(fromYmd, toYmd) {
+  const r = await dbQuery(
+    `SELECT coalesce(o.ngay_hoan, o.ngay_hoan_1p)::text AS ngay, upper(trim(ol.sku)) AS sku, sum(ol.quantity)::float AS qty
+       FROM vietnam.fact_order o
+       JOIN vietnam.fact_order_line ol ON ol.order_key = o.order_key
+      WHERE coalesce(o.ngay_hoan, o.ngay_hoan_1p) BETWEEN $1::date AND $2::date
+      GROUP BY 1, 2`,
+    [fromYmd, toYmd]
+  );
+  return r.rows;
+}
+
+/* ---------- Tính kế hoạch ---------- */
+async function duKienNhap() {
+  if (currentSchema() !== 'vietnam') {
+    return { supported: false, message: 'Dự kiến nhập hàng chỉ có cho Việt Nam.' };
+  }
+  const T = THAM_SO;
+
+  const endRes = await dbQuery(
+    `SELECT max((ordered_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::text AS d FROM vietnam.fact_order_line`
+  );
+  const den = endRes.rows[0]?.d;
+  if (!den) return { supported: true, rows: [], summary: { tong_sl_dat: 0, so_sku: 0 } };
+  const tu30 = addDays(den, -29);
+  const tu15 = addDays(den, -14);
+  const tu7 = addDays(den, -6);
+
+  const chiNhanh = T.chi_nhanh.map((s) => s.toLowerCase());
+  const [salesRes, invRes, poRes, nameRes, returnsRows] = await Promise.all([
+    dbQuery(
+      `SELECT upper(trim(ol.sku)) AS sku,
+              max(ol.title) AS title,
+              coalesce(sum(ol.quantity) FILTER (WHERE d >= $3::date), 0)::float AS b7,
+              coalesce(sum(ol.quantity) FILTER (WHERE d >= $2::date), 0)::float AS b15,
+              coalesce(sum(ol.quantity), 0)::float AS b30
+         FROM (SELECT ol.*, (ol.ordered_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS d
+                 FROM vietnam.fact_order_line ol) ol
+         JOIN vietnam.fact_order o ON o.order_key = ol.order_key
+        WHERE ol.d BETWEEN $1::date AND $4::date
+          AND o.cancelled_at IS NULL
+          AND coalesce(trim(ol.sku), '') <> ''
+        GROUP BY 1`,
+      [tu30, tu15, tu7, den]
+    ),
+    dbQuery(
+      `WITH s AS (SELECT max(snapshot_date) AS d FROM vietnam.fact_inventory)
+       SELECT upper(trim(coalesce(nullif(trim(i.sku), ''), v.sku))) AS sku,
+              sum(greatest(i.on_hand, 0))::float AS ton,
+              sum(CASE WHEN i.on_hand > 0 THEN i.inventory_value ELSE 0 END)::float AS gt_ton,
+              max(s.d)::text AS snapshot
+         FROM vietnam.fact_inventory i
+         JOIN s ON i.snapshot_date = s.d
+         JOIN vietnam.dim_location l ON l.location_key = i.location_key
+         LEFT JOIN vietnam.dim_variant v ON v.variant_key = i.variant_key
+        WHERE lower(trim(l.name)) = ANY($1::text[])
+          AND coalesce(nullif(trim(i.sku), ''), trim(v.sku), '') <> ''
+        GROUP BY 1`,
+      [chiNhanh]
+    ),
+    dbQuery(
+      `SELECT upper(trim(sku)) AS sku,
+              max(ten_san_pham) AS ten,
+              sum(so_luong_con_thieu)::float AS dang_ve,
+              min(han_giao) FILTER (WHERE so_luong_con_thieu > 0)::text AS eta,
+              max(lan_tai)::text AS lan_tai
+         FROM vietnam.fact_po_moi_nhat
+        WHERE trang_thai = ANY($1::text[])
+          AND coalesce(trim(sku), '') <> ''
+        GROUP BY 1`,
+      [T.po_trang_thai]
+    ),
+    dbQuery(
+      `SELECT DISTINCT ON (upper(trim(v.sku))) upper(trim(v.sku)) AS sku, p.name
+         FROM vietnam.dim_variant v
+         LEFT JOIN vietnam.dim_product p ON p.product_key = v.product_key
+        WHERE coalesce(trim(v.sku), '') <> ''
+        ORDER BY upper(trim(v.sku)), v.updated_at DESC NULLS LAST`
+    ),
+    (async () => {
+      try {
+        const r = await sapoReturns(tu30, den);
+        if (r) return { src: 'sapo_api', rows: r };
+      } catch (e) {
+        console.warn('[du-kien-nhap] Sapo order_returns lỗi, dùng DB:', e?.message || e);
+      }
+      return { src: 'db', rows: await dbReturns(tu30, den) };
+    })(),
+  ]);
+
+  const loaiTru = new Set(T.loai_tru_sku.map((s) => s.toUpperCase()));
+  const sku = new Map();
+  const get = (k) => {
+    if (!sku.has(k)) {
+      sku.set(k, { sku: k, ten: '', b7: 0, b15: 0, b30: 0, tra7: 0, tra15: 0, tra30: 0, ton: 0, gt_ton: 0, dang_ve: 0, eta: null, don_khach: 0 });
+    }
+    return sku.get(k);
+  };
+  for (const r of salesRes.rows) {
+    const x = get(r.sku);
+    x.b7 = r.b7;
+    x.b15 = r.b15;
+    x.b30 = r.b30;
+    if (!x.ten) x.ten = r.title || '';
+  }
+  for (const r of returnsRows.rows) {
+    if (!sku.has(r.sku)) continue;
+    const x = sku.get(r.sku);
+    const q = Number(r.qty) || 0;
+    x.tra30 += q;
+    if (r.ngay >= tu15) x.tra15 += q;
+    if (r.ngay >= tu7) x.tra7 += q;
+  }
+  for (const r of invRes.rows) {
+    const x = get(r.sku);
+    x.ton = r.ton;
+    x.gt_ton = r.gt_ton;
+  }
+  for (const r of poRes.rows) {
+    const x = get(r.sku);
+    x.dang_ve = r.dang_ve;
+    x.eta = r.eta;
+    if (!x.ten) x.ten = r.ten || '';
+  }
+  const tenBySku = new Map(nameRes.rows.map((r) => [r.sku, r.name]));
+
+  // Gom mã gốc
+  const goc = new Map();
+  for (const x of sku.values()) {
+    if (loaiTru.has(x.sku) || T.loai_tru_prefix.some((p) => x.sku.startsWith(p))) continue;
+    // Số lượng thực = bán − trả (âm tính bằng 0)
+    x.b7 = Math.max(0, x.b7 - x.tra7);
+    x.b15 = Math.max(0, x.b15 - x.tra15);
+    x.b30 = Math.max(0, x.b30 - x.tra30);
+    x.ten = tenBySku.get(x.sku) || x.ten;
+    const { ma, loai } = maGoc(x.sku);
+    x.ma_goc = ma;
+    x.loai_ma = loai;
+    if (!goc.has(ma)) goc.set(ma, { ma_goc: ma, loai_ma: loai, skus: [], b7: 0, b15: 0, b30: 0, ton: 0, gt_ton: 0, dang_ve: 0, don_khach: 0 });
+    const g = goc.get(ma);
+    g.skus.push(x);
+    for (const k of ['b7', 'b15', 'b30', 'ton', 'gt_ton', 'dang_ve', 'don_khach']) g[k] += x[k];
+  }
+
+  const rows = [];
+  const tongHopGoc = [];
+  for (const g of goc.values()) {
+    const nhom =
+      g.b30 >= T.ban_chay_tu
+        ? 'Bán chạy'
+        : g.b30 >= T.ban_thuong_tu
+          ? 'Bán thường'
+          : g.b30 >= T.ban_cham_tu
+            ? 'Bán chậm'
+            : g.ton > 0
+              ? 'Tồn xấu'
+              : 'Không bán, không tồn';
+    const isr = g.b30 > 0 ? g.ton / g.b30 : null;
+    let phanLoai = nhom;
+    if (nhom === 'Bán chạy') {
+      phanLoai = isr < T.bc_ton_it_duoi ? 'Bán chạy tồn ít' : isr >= T.bc_ton_nhieu_tu ? 'Bán chạy tồn nhiều' : 'Bán chạy tồn tốt';
+    } else if (nhom === 'Bán thường') {
+      phanLoai = isr < T.bt_ton_it_duoi ? 'Bán thường tồn ít' : isr > T.bt_ton_nhieu_tren ? 'Bán thường tồn nhiều' : 'Bán thường tồn tốt';
+    } else if (nhom === 'Bán chậm') {
+      phanLoai = isr > T.bcham_ton_nhieu_tren ? 'Bán chậm tồn nhiều' : 'Bán chậm tồn tốt';
+    }
+    const uuTien = UU_TIEN[phanLoai] || 9;
+    const tocDo = (T.w7 * g.b7) / 7 + (T.w15 * g.b15) / 15 + (T.w30 * g.b30) / 30;
+    const duBao = tocDo * T.thoi_gian_sx * T.mua_vu;
+    const isrMt = nhom === 'Bán chạy' ? T.isr_mt_ban_chay : nhom === 'Bán thường' ? T.isr_mt_ban_thuong : 0;
+    const dotBien = g.b30 >= T.dot_bien_tu_b30 && g.b7 / 7 >= T.dot_bien_x * (g.b30 / 30);
+    const canhBao = dotBien ? 'Bán đột biến 7 ngày' : '';
+    const coSize = g.loai_ma === 'Chuẩn' && T.dong_size.includes(g.ma_goc[0]);
+    const tenGoc = (g.skus.find((s) => s.ten) || {}).ten || '';
+
+    // Chia xuống SKU
+    for (const x of g.skus) {
+      const tyTrong = g.b30 > 0 ? x.b30 / g.b30 : 0;
+      x.du_bao = tyTrong * duBao;
+      x.ton_mt = isrMt * x.du_bao;
+      x.can_dat = isrMt > 0 ? ceilQty(x.ton_mt + x.don_khach - x.ton - x.dang_ve) : 0;
+      x.sl_dat = x.can_dat;
+    }
+    // MOQ
+    if (coSize) {
+      for (const x of g.skus) if (x.can_dat > 0) x.sl_dat = Math.max(x.can_dat, T.moq_size);
+    } else {
+      const tong = g.skus.reduce((s, x) => s + x.can_dat, 0);
+      if (tong > 0 && tong < T.moq_khac) {
+        const top = g.skus.reduce((a, b) => (b.can_dat > a.can_dat ? b : a));
+        top.sl_dat += T.moq_khac - tong;
+      }
+    }
+    const canDatGoc = isrMt > 0 ? ceilQty(isrMt * duBao + g.don_khach - g.ton - g.dang_ve) : 0;
+    const slDatGoc = g.skus.reduce((s, x) => s + x.sl_dat, 0);
+    tongHopGoc.push({
+      ma_goc: g.ma_goc,
+      ten: tenGoc,
+      loai_ma: g.loai_ma,
+      nhom,
+      phan_loai: phanLoai,
+      isr,
+      b7: g.b7,
+      b15: g.b15,
+      b30: g.b30,
+      ton: g.ton,
+      gt_ton: g.gt_ton,
+      dang_ve: g.dang_ve,
+      toc_do: tocDo,
+      du_bao: duBao,
+      can_dat: canDatGoc,
+      sl_dat: slDatGoc,
+      uu_tien: uuTien,
+      canh_bao: canhBao,
+    });
+
+    for (const x of g.skus) {
+      if (x.sl_dat <= 0) continue;
+      const ghiChu = [];
+      if (x.sl_dat > x.can_dat) ghiChu.push('Nâng theo MOQ.');
+      if (/\(BHDB\)/i.test(x.ten)) ghiChu.push('Tên SP có (BHDB).');
+      rows.push({
+        sku: x.sku,
+        ten: x.ten,
+        ma_goc: g.ma_goc,
+        phan_loai: phanLoai,
+        isr_goc: isr,
+        ton: x.ton,
+        dang_ve: x.dang_ve,
+        b30: x.b30,
+        du_bao: x.du_bao,
+        can_dat: x.can_dat,
+        sl_dat: x.sl_dat,
+        eta: x.eta,
+        ghi_chu: ghiChu.join(' '),
+        canh_bao: canhBao,
+        uu_tien: uuTien,
+      });
+    }
+  }
+
+  rows.sort((a, b) => a.uu_tien - b.uu_tien || b.sl_dat - a.sl_dat || a.sku.localeCompare(b.sku));
+  rows.forEach((r, i) => {
+    r.stt = i + 1;
+  });
+
+  const theoPhanLoai = {};
+  for (const r of rows) {
+    const k = r.phan_loai;
+    theoPhanLoai[k] = theoPhanLoai[k] || { phan_loai: k, so_sku: 0, sl_dat: 0 };
+    theoPhanLoai[k].so_sku += 1;
+    theoPhanLoai[k].sl_dat += r.sl_dat;
+  }
+  const phanLoaiGoc = {};
+  for (const g of tongHopGoc) phanLoaiGoc[g.phan_loai] = (phanLoaiGoc[g.phan_loai] || 0) + 1;
+
+  return {
+    supported: true,
+    ngay_ban_den: den,
+    ky_ban: { tu7, tu15, tu30, den },
+    ton_snapshot: invRes.rows[0]?.snapshot || null,
+    po_lan_tai: poRes.rows.reduce((m, r) => (r.lan_tai > m ? r.lan_tai : m), '') || null,
+    nguon_hang_tra: returnsRows.src,
+    tham_so: T,
+    summary: {
+      tong_sl_dat: rows.reduce((s, r) => s + r.sl_dat, 0),
+      so_sku: rows.length,
+      so_ma_goc: new Set(rows.map((r) => r.ma_goc)).size,
+      dang_ve: tongHopGoc.reduce((s, g) => s + g.dang_ve, 0),
+      ton: tongHopGoc.reduce((s, g) => s + g.ton, 0),
+      b30: tongHopGoc.reduce((s, g) => s + g.b30, 0),
+      dot_bien: tongHopGoc.filter((g) => g.canh_bao && g.sl_dat > 0).length,
+    },
+    theo_phan_loai: Object.values(theoPhanLoai).sort((a, b) => (UU_TIEN[a.phan_loai] || 9) - (UU_TIEN[b.phan_loai] || 9)),
+    phan_loai_ma_goc: phanLoaiGoc,
+    rows,
+  };
+}
+
+module.exports = { duKienNhap, THAM_SO };

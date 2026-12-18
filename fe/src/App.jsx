@@ -11,6 +11,7 @@ import PageLoading from './components/PageLoading';
 // Mỗi loader khai báo một lần, dùng cho cả lazy() và prefetch chunk khi hover.
 const IMPORT_PAGE = {
   'day-ton-xau': () => import('./pages/DayTonXau'),
+  'du-kien-nhap': () => import('./pages/DuKienNhap'),
   'hang-dang-ve': () => import('./pages/HangDangVe'),
   'hanh-dong': () => import('./pages/HanhDong'),
   overview: () => import('./pages/Overview'),
@@ -20,6 +21,7 @@ const IMPORT_PAGE = {
   'ton-kho': () => import('./pages/TonKho'),
 };
 const DayTonXau = lazy(IMPORT_PAGE['day-ton-xau']);
+const DuKienNhap = lazy(IMPORT_PAGE['du-kien-nhap']);
 const HangDangVe = lazy(IMPORT_PAGE['hang-dang-ve']);
 const HanhDong = lazy(IMPORT_PAGE['hanh-dong']);
 const Overview = lazy(IMPORT_PAGE.overview);
@@ -88,6 +90,15 @@ const PAGES = [
     group: 'Tồn kho & cung ứng',
     title: 'Hàng đang về & ETA',
     note: 'ETA: đỏ quá hạn · cam ≤7n · xanh còn hạn — Cảnh báo nhu cầu: SL chốt × tồn × hàng đang về (Global & VN)',
+  },
+  {
+    id: 'du-kien-nhap',
+    label: 'Dự kiến nhập hàng',
+    short: 'Nhập hàng',
+    group: 'Tồn kho & cung ứng',
+    title: 'Dự kiến nhập hàng',
+    project: 'vietnam',
+    note: 'Kế hoạch đặt hàng theo ISR: bán chạy tồn ít lên đầu. Dữ liệu Sapo, tự cập nhật.',
   },
 ];
 
@@ -1147,6 +1158,7 @@ export default function App() {
                 />
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
+              {page === 'du-kien-nhap' ? <DuKienNhap filters={filters} /> : null}
             </Suspense>
           )}
         </div>
