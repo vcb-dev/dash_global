@@ -4769,12 +4769,13 @@ async function pheoDoanhThu(q) {
       return `${y}-${m}-${day}`;
     }
     const {
-      prevFrom: priorFromEarly,
+      prevFrom: priorFromRaw,
       prevTo: priorToEarly,
       days: periodDaysEarly,
       label: trendCompareLabel,
     } = overviewTrendPriorRange(from, to);
-    if (priorFromEarly < SYNC_RANGE_MIN) priorFromEarly = SYNC_RANGE_MIN;
+    const rangeMinEarly = syncRangeMin();
+    const priorFromEarly = priorFromRaw < rangeMinEarly ? rangeMinEarly : priorFromRaw;
     const dailyFromEarly = priorFromEarly < from ? priorFromEarly : from;
     const pDailyChot = [dailyFromEarly, to];
     const whereDailyChot = orderExtraWhere(pDailyChot);
