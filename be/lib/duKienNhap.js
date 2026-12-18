@@ -192,6 +192,7 @@ async function duKienNhap() {
       `WITH s AS (SELECT max(snapshot_date) AS d FROM vietnam.fact_inventory)
        SELECT upper(trim(coalesce(nullif(trim(i.sku), ''), v.sku))) AS sku,
               sum(greatest(i.on_hand, 0))::float AS ton,
+              sum(coalesce(i.available, 0))::float AS co_the_ban,
               sum(CASE WHEN i.on_hand > 0 THEN i.inventory_value ELSE 0 END)::float AS gt_ton,
               max(s.d)::text AS snapshot
          FROM vietnam.fact_inventory i
@@ -237,7 +238,7 @@ async function duKienNhap() {
   const sku = new Map();
   const get = (k) => {
     if (!sku.has(k)) {
-      sku.set(k, { sku: k, ten: '', b7: 0, b15: 0, b30: 0, tra7: 0, tra15: 0, tra30: 0, ton: 0, gt_ton: 0, dang_ve: 0, eta: null, don_khach: 0 });
+      sku.set(k, { sku: k, ten: '', b7: 0, b15: 0, b30: 0, tra7: 0, tra15: 0, tra30: 0, ton: 0, co_the_ban: 0, gt_ton: 0, dang_ve: 0, eta: null, don_khach: 0 });
     }
     return sku.get(k);
   };
@@ -259,6 +260,7 @@ async function duKienNhap() {
   for (const r of invRes.rows) {
     const x = get(r.sku);
     x.ton = r.ton;
+    x.co_the_ban = r.co_the_ban;
     x.gt_ton = r.gt_ton;
   }
   for (const r of poRes.rows) {
@@ -321,6 +323,7 @@ async function duKienNhap() {
     // Chia xuống SKU
     for (const x of g.skus) {
       const tyTrong = g.b30 > 0 ? x.b30 / g.b30 : 0;
+      x.ty_trong = tyTrong;
       x.du_bao = tyTrong * duBao;
       x.ton_mt = isrMt * x.du_bao;
       x.can_dat = isrMt > 0 ? ceilQty(x.ton_mt + x.don_khach - x.ton - x.dang_ve) : 0;
@@ -371,12 +374,30 @@ async function duKienNhap() {
         phan_loai: phanLoai,
         isr_goc: isr,
         ton: x.ton,
+        co_the_ban: x.co_the_ban,
         dang_ve: x.dang_ve,
         b30: x.b30,
         du_bao: x.du_bao,
         can_dat: x.can_dat,
         sl_dat: x.sl_dat,
         eta: x.eta,
+        // Số trung gian để FE giải thích cách tính (tooltip)
+        b7: x.b7,
+        b15: x.b15,
+        don_khach: x.don_khach,
+        ty_trong: x.ty_trong,
+        ton_mt: x.ton_mt,
+        isr_mt: isrMt,
+        nhom,
+        goc_b7: g.b7,
+        goc_b15: g.b15,
+        goc_b30: g.b30,
+        goc_ton: g.ton,
+        goc_dang_ve: g.dang_ve,
+        goc_toc_do: tocDo,
+        goc_du_bao: duBao,
+        goc_can_dat_sku: g.skus.reduce((t, k) => t + k.can_dat, 0),
+        moq_loai: coSize ? 'size' : 'khac',
         ghi_chu: ghiChu.join(' '),
         canh_bao: canhBao,
         uu_tien: uuTien,

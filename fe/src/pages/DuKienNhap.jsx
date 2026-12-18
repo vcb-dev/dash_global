@@ -22,7 +22,7 @@ function viDate(ymd) {
 
 function toCsv(rows) {
   const head = [
-    'Thứ tự', 'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Đang về',
+    'Thứ tự', 'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Đang về',
     'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo mã gốc',
   ];
   const esc = (v) => {
@@ -31,7 +31,7 @@ function toCsv(rows) {
   };
   const lines = rows.map((r) =>
     [
-      r.stt, r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.dang_ve,
+      r.stt, r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.co_the_ban ?? '', r.dang_ve,
       r.b30, r.du_bao.toFixed(1), r.can_dat, r.sl_dat, r.eta ? viDate(r.eta) : '', r.ghi_chu, r.canh_bao,
     ].map(esc).join(',')
   );
@@ -47,12 +47,190 @@ function downloadCsv(rows, den) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+
+const n0 = (v) => fmt.num(v);
+const n1 = (v) => fmt.num(v, 1);
+const n2 = (v) => fmt.num(v, 2);
+
+/** Ô có giải thích cách tính khi rê chuột (title nhiều dòng). */
+function Why({ text, children, strong }) {
+  const body = strong ? <strong>{children}</strong> : children;
+  return (
+    <span className="dkn-why" title={text}>
+      {body}
+    </span>
+  );
+}
+
+function buildColumns(T) {
+  const w7 = Math.round((T.w7 ?? 0.2) * 100);
+  const w15 = Math.round((T.w15 ?? 0.4) * 100);
+  const w30 = Math.round((T.w30 ?? 0.4) * 100);
+  const sx = T.thoi_gian_sx ?? 30;
+  const mv = T.mua_vu ?? 1;
+  const moqSize = T.moq_size ?? 15;
+  const moqKhac = T.moq_khac ?? 30;
+  const isrText = (r) => {
+    const base = `ISR = Tồn mã gốc ÷ Bán 30 ngày mã gốc\n= ${n0(r.goc_ton)} ÷ ${n0(r.goc_b30)} = ${n2(r.isr_goc)}`;
+    const nguong =
+      r.nhom === 'Bán chạy'
+        ? `Bán chạy: < ${T.bc_ton_it_duoi} tồn ít · ≥ ${T.bc_ton_nhieu_tu} tồn nhiều · còn lại tồn tốt`
+        : `Bán thường: < ${T.bt_ton_it_duoi} tồn ít · > ${T.bt_ton_nhieu_tren} tồn nhiều · còn lại tồn tốt`;
+    return `${base}\n${nguong}`;
+  };
+  const duBaoText = (r) =>
+    [
+      `Tốc độ mã gốc = ${w7}%×${n0(r.goc_b7)}/7 + ${w15}%×${n0(r.goc_b15)}/15 + ${w30}%×${n0(r.goc_b30)}/30`,
+      `= ${n2(r.goc_toc_do)} SP/ngày`,
+      `Dự báo mã gốc = ${n2(r.goc_toc_do)} × ${sx} ngày SX${mv !== 1 ? ` × mùa vụ ${mv}` : ''} = ${n1(r.goc_du_bao)}`,
+      `Tỷ trọng SKU = bán 30N SKU ÷ mã gốc = ${n0(r.b30)} ÷ ${n0(r.goc_b30)} = ${fmt.pct(r.ty_trong)}`,
+      `Dự báo SKU = ${fmt.pct(r.ty_trong)} × ${n1(r.goc_du_bao)} = ${n1(r.du_bao)}`,
+    ].join('\n');
+  const canDatText = (r) =>
+    [
+      `Tồn mục tiêu khi hàng về = ISR mục tiêu ${n1(r.isr_mt)} × dự báo ${n1(r.du_bao)} = ${n1(r.ton_mt)}`,
+      `Cần đặt = làm tròn lên(${n1(r.ton_mt)} + đơn khách ${n0(r.don_khach)} − tồn ${n0(r.ton)} − đang về ${n0(r.dang_ve)})`,
+      `= ${n0(r.can_dat)}`,
+    ].join('\n');
+  const slDatText = (r) => {
+    if (r.moq_loai === 'size') {
+      return `Dòng có size (nhẫn N, kiềng K, lắc L): tối thiểu ${moqSize}/SKU\nSL đặt = max(${n0(r.can_dat)}, ${moqSize}) = ${n0(r.sl_dat)}`;
+    }
+    const tong = r.goc_can_dat_sku;
+    const lines = [
+      `Dòng không size: tối thiểu ${moqKhac}/mã gốc mỗi lần đặt`,
+      `Tổng cần đặt các SKU của ${r.ma_goc} = ${n0(tong)}`,
+    ];
+    if (r.sl_dat > r.can_dat) {
+      lines.push(`Thiếu ${n0(moqKhac - tong)} → dồn vào SKU cần nhiều nhất: ${n0(r.can_dat)} + ${n0(r.sl_dat - r.can_dat)} = ${n0(r.sl_dat)}`);
+    } else {
+      lines.push(`Đủ MOQ → SL đặt = cần đặt = ${n0(r.sl_dat)}`);
+    }
+    return lines.join('\n');
+  };
+
+  return [
+    { key: 'stt', label: 'TT', sort: true, className: 'num', tip: 'Thứ tự ưu tiên: bán chạy tồn ít lên đầu, cùng nhóm thì SL đặt lớn trước.' },
+    { key: 'sku', label: 'Mã SKU', sort: true, search: true },
+    { key: 'ten', label: 'Tên sản phẩm', search: true, className: 'dkn-ten' },
+    {
+      key: 'ma_goc',
+      label: 'Mã gốc',
+      sort: true,
+      search: true,
+      tip: 'SKU dạng B0049-50-S-WH → mã gốc B0049. Mã chế tác, phụ kiện: mỗi SKU là một mã gốc.',
+    },
+    {
+      key: 'phan_loai',
+      label: 'Phân loại mã gốc',
+      sort: true,
+      tip: `Nhóm bán theo bán 30 ngày mã gốc: ≥ ${T.ban_chay_tu} bán chạy · ${T.ban_thuong_tu}–${T.ban_chay_tu - 1} bán thường · ${T.ban_cham_tu}–${T.ban_thuong_tu - 1} bán chậm (không đặt).\nTồn ít / tốt / nhiều theo ISR.`,
+      render: (r) => (
+        <span className={`badge ${PL_TONE[r.phan_loai] || ''}`} title={`Bán 30 ngày mã gốc ${n0(r.goc_b30)} → ${r.nhom}\n${isrText(r)}`}>
+          {r.phan_loai}
+        </span>
+      ),
+    },
+    {
+      key: 'isr_goc',
+      label: 'ISR mã gốc',
+      sort: true,
+      className: 'num',
+      tip: 'ISR = Tồn kho mã gốc ÷ Bán 30 ngày mã gốc (số tháng bán được với tồn hiện có).',
+      render: (r) => <Why text={isrText(r)}>{n2(r.isr_goc)}</Why>,
+    },
+    {
+      key: 'ton',
+      label: 'Tồn SKU',
+      sort: true,
+      className: 'num',
+      tip: 'Tồn kho Sapo cộng 6 chi nhánh (Tham_so); tồn âm tính bằng 0.',
+      render: (r) => n0(r.ton),
+    },
+    {
+      key: 'co_the_ban',
+      label: 'Có thể bán',
+      tip: 'Sapo «Có thể bán» = tồn − hàng đang giữ cho đơn, cộng 6 chi nhánh. Chỉ để xem, SL đặt vẫn tính theo Tồn SKU.',
+      sort: true,
+      className: 'num',
+      render: (r) => (
+        <Why text={`Có thể bán ${n0(r.co_the_ban)} = tồn ${n0(r.ton)} − đang giữ cho đơn ${n0((r.ton ?? 0) - (r.co_the_ban ?? 0))}`}>
+          <span style={r.co_the_ban < 0 ? { color: 'var(--danger)' } : undefined}>{n0(r.co_the_ban)}</span>
+        </Why>
+      ),
+    },
+    {
+      key: 'dang_ve',
+      label: 'Đang về',
+      sort: true,
+      className: 'num',
+      tip: 'PO trạng thái Đã đặt hàng / Nhận một phần — cột Số lượng còn thiếu.',
+      render: (r) => n0(r.dang_ve),
+    },
+    {
+      key: 'b30',
+      label: 'Bán 30N',
+      sort: true,
+      className: 'num',
+      tip: 'Số lượng thực 30 ngày = bán − hàng trả lại (âm tính bằng 0), bỏ đơn hủy.',
+      render: (r) => <Why text={`Bán 7N ${n0(r.b7)} · 15N ${n0(r.b15)} · 30N ${n0(r.b30)} (đã trừ hàng trả)`}>{n0(r.b30)}</Why>,
+    },
+    {
+      key: 'du_bao',
+      label: 'Dự báo',
+      sort: true,
+      className: 'num',
+      tip: `Dự báo nhu cầu SKU trong ${sx} ngày sản xuất = tỷ trọng bán 30N của SKU × dự báo mã gốc.\nTốc độ = ${w7}% tốc độ 7N + ${w15}% tốc độ 15N + ${w30}% tốc độ 30N.`,
+      render: (r) => <Why text={duBaoText(r)}>{n1(r.du_bao)}</Why>,
+    },
+    {
+      key: 'can_dat',
+      label: 'Cần đặt',
+      sort: true,
+      className: 'num',
+      tip: `Cần đặt = làm tròn lên(tồn mục tiêu + đơn khách − tồn − đang về).\nTồn mục tiêu = ISR mục tiêu (bán chạy ${T.isr_mt_ban_chay}, bán thường ${T.isr_mt_ban_thuong}) × dự báo.`,
+      render: (r) => <Why text={canDatText(r)}>{n0(r.can_dat)}</Why>,
+    },
+    {
+      key: 'sl_dat',
+      label: 'SL ĐẶT',
+      sort: true,
+      className: 'num',
+      tip: `SL đặt sau MOQ: nhẫn/kiềng/lắc tối thiểu ${moqSize}/SKU; dòng khác tối thiểu ${moqKhac}/mã gốc.`,
+      render: (r) => (
+        <Why text={slDatText(r)} strong>
+          {n0(r.sl_dat)}
+        </Why>
+      ),
+    },
+    { key: 'eta', label: 'ETA PO', sort: true, tip: 'Hạn giao sớm nhất của PO còn thiếu hàng.', render: (r) => (r.eta ? viDate(r.eta) : '—') },
+    { key: 'ghi_chu', label: 'Ghi chú', render: (r) => r.ghi_chu || '' },
+    {
+      key: 'canh_bao',
+      label: 'Cảnh báo',
+      tip: `Bán đột biến: tốc độ 7N ≥ ${T.dot_bien_x} lần tốc độ 30N (mã gốc bán 30N ≥ ${T.dot_bien_tu_b30}).`,
+      render: (r) =>
+        r.canh_bao ? (
+          <span
+            className="badge badge-warn"
+            title={`Tốc độ 7N ${n2(r.goc_b7 / 7)}/ngày vs 30N ${n2(r.goc_b30 / 30)}/ngày (×${n1(r.goc_b30 ? (r.goc_b7 / 7) / (r.goc_b30 / 30) : 0)})`}
+          >
+            {r.canh_bao}
+          </span>
+        ) : (
+          ''
+        ),
+    },
+  ];
+}
+
 function DuKienNhap({ filters }) {
   const { data, error, loading, refreshing } = useApi('/api/du-kien-nhap', filters);
   const [pl, setPl] = useState('');
 
   const rows = data?.rows || [];
   const shown = useMemo(() => (pl ? rows.filter((r) => r.phan_loai === pl) : rows), [rows, pl]);
+  const columns = useMemo(() => buildColumns(data?.tham_so || {}), [data?.tham_so]);
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
@@ -123,38 +301,7 @@ function DuKienNhap({ filters }) {
           searchPlaceholder="Tìm SKU / mã gốc / tên…"
           wrapClassName="dkn-table"
           rows={shown}
-          columns={[
-            { key: 'stt', label: 'TT', sort: true, className: 'num' },
-            { key: 'sku', label: 'Mã SKU', sort: true, search: true },
-            { key: 'ten', label: 'Tên sản phẩm', search: true, className: 'dkn-ten' },
-            { key: 'ma_goc', label: 'Mã gốc', sort: true, search: true },
-            {
-              key: 'phan_loai',
-              label: 'Phân loại mã gốc',
-              sort: true,
-              render: (r) => <span className={`badge ${PL_TONE[r.phan_loai] || ''}`}>{r.phan_loai}</span>,
-            },
-            { key: 'isr_goc', label: 'ISR mã gốc', sort: true, className: 'num', render: (r) => fmt.num(r.isr_goc, 2) },
-            { key: 'ton', label: 'Tồn SKU', sort: true, className: 'num', render: (r) => fmt.num(r.ton) },
-            { key: 'dang_ve', label: 'Đang về', sort: true, className: 'num', render: (r) => fmt.num(r.dang_ve) },
-            { key: 'b30', label: 'Bán 30N', sort: true, className: 'num', render: (r) => fmt.num(r.b30) },
-            { key: 'du_bao', label: 'Dự báo', sort: true, className: 'num', render: (r) => fmt.num(r.du_bao, 1) },
-            { key: 'can_dat', label: 'Cần đặt', sort: true, className: 'num', render: (r) => fmt.num(r.can_dat) },
-            {
-              key: 'sl_dat',
-              label: 'SL ĐẶT',
-              sort: true,
-              className: 'num',
-              render: (r) => <strong>{fmt.num(r.sl_dat)}</strong>,
-            },
-            { key: 'eta', label: 'ETA PO', sort: true, render: (r) => (r.eta ? viDate(r.eta) : '—') },
-            { key: 'ghi_chu', label: 'Ghi chú', render: (r) => r.ghi_chu || '' },
-            {
-              key: 'canh_bao',
-              label: 'Cảnh báo',
-              render: (r) => (r.canh_bao ? <span className="badge badge-warn">{r.canh_bao}</span> : ''),
-            },
-          ]}
+          columns={columns}
         />
       </div>
     </div>
