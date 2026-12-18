@@ -396,7 +396,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="DT chốt"
-          tip="Chốt sale: ngày tạo đơn. Thành công = đã giao, khách nhận; Xuất = hàng đi kho — xem Phễu DT."
+          tip="Chốt sale: ngày tạo đơn; gồm trang sức, Xi vàng và mã trung gian (card TG là phần tách để cảnh báo). Thành công / Xuất — xem Phễu DT."
           icon={Ico.money}
           value={fmt.money(k.dt)}
           color="#5b4cdb"

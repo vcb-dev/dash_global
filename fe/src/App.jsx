@@ -365,7 +365,8 @@ export default function App() {
     if (next > cap) next = cap;
     if (to && next > to) next = nearestValid(to, set, false);
     setFrom(next);
-    applyPatchSoon({ from: next });
+    setNgaySnapshot('');
+    applyPatchSoon({ from: next, ngay_snapshot: '' });
   }
 
   function commitTo(ymd) {
@@ -376,7 +377,8 @@ export default function App() {
     if (next > cap) next = cap;
     if (from && next < from) next = nearestValid(from, set, true);
     setTo(next);
-    applyPatchSoon({ to: next });
+    setNgaySnapshot('');
+    applyPatchSoon({ to: next, ngay_snapshot: '' });
   }
 
   function commitDateRange(fYmd, tYmd) {
@@ -393,7 +395,8 @@ export default function App() {
     if (nextFrom > nextTo) nextTo = nextFrom;
     setFrom(nextFrom);
     setTo(nextTo);
-    applyPatchNow({ from: nextFrom, to: nextTo });
+    setNgaySnapshot('');
+    applyPatchNow({ from: nextFrom, to: nextTo, ngay_snapshot: '' });
   }
   useEffect(() => {
     location.hash = page;

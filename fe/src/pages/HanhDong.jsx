@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
@@ -118,19 +118,19 @@ function ActionTable({ id, title, pack, showStockAlert = true, showKho = true, c
       },
       {
         key: 'dt',
-        label: 'DT sau chốt',
+        label: 'Doanh thu',
         className: 'num',
         sort: true,
         sortValue: (r) => r.dt,
         render: (r) => fmt.moneyFull(r.dt),
       },
       {
-        key: 'sl_ban',
-        label: 'SL sau chốt',
+        key: 'don_ban',
+        label: 'Đơn chốt',
         className: 'num',
         sort: true,
-        sortValue: (r) => r.sl_ban,
-        render: (r) => fmt.num(r.sl_ban),
+        sortValue: (r) => (r.don_ban != null ? r.don_ban : r.sl_ban),
+        render: (r) => fmt.num(r.don_ban != null ? r.don_ban : r.sl_ban),
       },
       {
         key: 'sl_30',
@@ -183,7 +183,7 @@ function ActionTable({ id, title, pack, showStockAlert = true, showKho = true, c
     { content: fmt.num(t.ton_sl), className: 'num' },
     { content: fmt.moneyFull(t.ton_gt), className: 'num' },
     { content: fmt.moneyFull(t.dt), className: 'num' },
-    { content: fmt.num(t.sl_ban), className: 'num' },
+    { content: fmt.num(t.don_ban != null ? t.don_ban : t.sl_ban), className: 'num' },
     { content: '' },
   ];
   if (showStockAlert) {
@@ -209,10 +209,6 @@ function ActionTable({ id, title, pack, showStockAlert = true, showKho = true, c
 
 function HanhDong({ filters, onSnapChange, project }) {
   const { data, error, loading, refreshing } = useApi('/api/hanh-dong', filters);
-
-  useEffect(() => {
-    if (data?.snap && !filters.ngay_snapshot && onSnapChange) onSnapChange(data.snap);
-  }, [data?.snap, filters.ngay_snapshot, onSnapChange]);
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
@@ -253,9 +249,9 @@ function HanhDong({ filters, onSnapChange, project }) {
           </span>
           <span className="hd-ky-chip hd-ky-live">
             <span className="hd-ky-dot" aria-hidden />
-            <span className="hd-ky-chip-lab">Theo dõi realtime</span>
+            <span className="hd-ky-chip-lab">Đơn/DT theo lọc</span>
             <span>
-              {data.snap || '—'} → {data.to || '—'}
+              {data.from || '—'} → {data.to || '—'}
             </span>
             <span className="muted">Tồn {data.asOf || '—'}</span>
           </span>
