@@ -4769,13 +4769,12 @@ async function pheoDoanhThu(q) {
       return `${y}-${m}-${day}`;
     }
     const {
-      prevFrom: priorFromRaw,
+      prevFrom: priorFromEarly,
       prevTo: priorToEarly,
       days: periodDaysEarly,
       label: trendCompareLabel,
     } = overviewTrendPriorRange(from, to);
-    const rangeMinEarly = syncRangeMin();
-    const priorFromEarly = priorFromRaw < rangeMinEarly ? rangeMinEarly : priorFromRaw;
+    // Không chặn kỳ trước ở mốc sync: chặn làm kỳ trước ngắn hơn và trùng kỳ hiện tại → % sai.
     const dailyFromEarly = priorFromEarly < from ? priorFromEarly : from;
     const pDailyChot = [dailyFromEarly, to];
     const whereDailyChot = orderExtraWhere(pDailyChot);

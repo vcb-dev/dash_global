@@ -372,16 +372,10 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
     : data.ton_compare_mode === 'in_period'
       ? `đầu → cuối kỳ tồn (${data.ton_as_of_prev} → ${data.ton_as_of || data.to})`
       : `${compareHint} · tồn ${data.ton_as_of_prev} → ${data.ton_as_of || data.to}`;
-  const cov = data.coverage;
-  const kpiLagNote =
-    cov?.kpi_partial && cov.filter_to && cov.kpi_to
-      ? `Đơn/DT chốt trên DB mới đến ${cov.don_as_of || cov.kpi_to}. KPI & % so sánh tính ${data.from} → ${cov.kpi_to} (không lấy đến ${cov.filter_to} bạn chọn). Tồn kho vẫn theo snapshot mới nhất.`
-      : null;
 
   return (
     <div className="page-stack overview-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      {kpiLagNote ? <p className="page-note">{kpiLagNote}</p> : null}
       <div className="kpi-row kpi-row-9 overview-kpi-exec">
         <SparkKpi
           label="Tổng SPU"
