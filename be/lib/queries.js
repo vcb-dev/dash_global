@@ -585,6 +585,21 @@ function sqlSpuNotHopPack(spuExpr = 'ct.spu_key', tenExpr = 'd.ten_san_pham') {
     AND coalesce(${tenExpr},'') !~* '^h[ộo]p([[:space:]]|$)'`;
 }
 
+/**
+ * SL hàng bán (ô «SL» / «Số SP»): bỏ hộp, khăn lau + nước rửa bạc (quà kèm)
+ * và dịch vụ (đánh sáng, bảo hành, bộ đo ni, giấy đảm bảo…). Cần LEFT JOIN dim_spu alias dimAlias.
+ */
+function sqlSlHangBanPred(ctAlias = 'ct', dimAlias = 'dsl') {
+  const ten = `coalesce(${ctAlias}.ten_san_pham,'')`;
+  return `(
+    ${sqlSpuNotHopPack(`coalesce(${ctAlias}.spu_key,'')`, ten)}
+    AND ${ten} !~* 'kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a'
+    AND coalesce(${dimAlias}.phan_khuc,'') <> 'Dịch vụ/Đặt hàng'
+    AND coalesce(${dimAlias}.loai_ma,'') NOT IN ('Hộp/Phụ kiện','Khác/Dịch vụ')
+    AND upper(coalesce(${ctAlias}.spu_key,'')) NOT IN (${SPU_BO_THU_CONG_SQL})
+  )`;
+}
+
 function sqlKhKeyNotHop(khExpr) {
   return `upper(left(btrim(${khExpr}), 2)) <> 'HK'`;
 }
@@ -1721,11 +1736,13 @@ async function overviewImpl(q) {
       const pPkTo = pushParams(pPk, to);
       const pPkTon = pushParams(pPk, tonAsOf);
       let pkKhoSale = '';
+      let pkKhoOrd = '';
       let pkKhoTon = sqlTonKhoScope('t');
       if (q.kho && q.kho !== 'All') {
         const pkK = pushParams(pPk, q.kho);
         pkKhoSale = ` AND f.kho = ${pkK}`;
         pkKhoTon += ` AND t.kho = ${pkK}`;
+        pkKhoOrd = ` AND o.kho = ${pkK}`;
       }
       return dbQuery(
         `
@@ -1746,13 +1763,29 @@ async function overviewImpl(q) {
                    WHEN coalesce(d.phan_khuc,'') IN ('Mã trung gian','Dịch vụ/Đặt hàng') THEN false
                    ELSE true
                  END AS tinh_vao_tong,
-                 coalesce(sum(f.so_luong),0)::float AS sl_ban,
                  coalesce(sum(f.order_revenue_vnd),0)::float AS dt
           FROM ${fq('fact_doanh_thu_moi_nhat')} f
           LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
           WHERE f.ngay BETWEEN ${pPkFrom}::date AND ${pPkTo}::date
             ${pkKhoSale}
             AND ${notDichVuDtPred('d')}
+            ${spuDim}
+          GROUP BY 1, 2
+        ),
+        -- Lượng bán: theo dòng đơn (như ô SL bán), bỏ hủy/hoàn, hộp, khăn lau, nước rửa, DV
+        sl_by_pk AS (
+          SELECT coalesce(nullif(btrim(d.phan_khuc), ''), '(trống)') AS phan_khuc,
+                 CASE
+                   WHEN coalesce(d.phan_khuc,'') IN ('Mã trung gian','Dịch vụ/Đặt hàng') THEN false
+                   ELSE true
+                 END AS tinh_vao_tong,
+                 coalesce(sum(ct.so_luong) FILTER (WHERE ${sqlSlHangBanPred('ct', 'd')}),0)::float AS sl_ban
+          FROM ${fq('fact_don_hang_moi_nhat')} o
+          JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
+          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+          WHERE o.ngay BETWEEN ${pPkFrom}::date AND ${pPkTo}::date
+            AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+            ${pkKhoOrd}
             ${spuDim}
           GROUP BY 1, 2
         ),
@@ -1788,10 +1821,7 @@ async function overviewImpl(q) {
         SELECT coalesce(a.phan_khuc, d.phan_khuc) AS phan_khuc,
                coalesce(a.so_ma, 0)::int AS so_ma,
                coalesce(a.tinh_vao_tong, d.tinh_vao_tong) AS tinh_vao_tong,
-               CASE
-                 WHEN coalesce(a.phan_khuc, d.phan_khuc) = '(trống)' THEN 0
-                 ELSE coalesce(d.sl_ban, 0)
-               END::float AS sl_ban,
+               coalesce(sb.sl_ban, 0)::float AS sl_ban,
                coalesce(a.sl_ton, 0)::float AS sl_ton,
                coalesce(a.sl_dat, 0)::float AS sl_dat,
                CASE
@@ -1801,6 +1831,8 @@ async function overviewImpl(q) {
                coalesce(a.gt_ton, 0)::float AS gt_ton
         FROM spu_agg a
         FULL OUTER JOIN dt_by_pk d ON d.phan_khuc = a.phan_khuc AND d.tinh_vao_tong = a.tinh_vao_tong
+        LEFT JOIN sl_by_pk sb ON sb.phan_khuc = coalesce(a.phan_khuc, d.phan_khuc)
+          AND sb.tinh_vao_tong = coalesce(a.tinh_vao_tong, d.tinh_vao_tong)
         ORDER BY tinh_vao_tong DESC, so_ma DESC`,
         pPk
       );
@@ -1838,9 +1870,10 @@ async function overviewImpl(q) {
       `
       SELECT o.ngay::text AS ngay,
              count(DISTINCT o.order_id)::int AS don,
-             coalesce(sum(ct.so_luong),0)::float AS sl
+             coalesce(sum(ct.so_luong) FILTER (WHERE ${sqlSlHangBanPred('ct', 'dsl')}),0)::float AS sl
       FROM ${fq('fact_don_hang_moi_nhat')} o
       ${ctJoinDailyDon}
+      LEFT JOIN ${fq('dim_spu')} dsl ON dsl.spu_key = ct.spu_key
       WHERE o.ngay BETWEEN $1::date AND $2::date ${khoDailyDon}
         AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
       GROUP BY o.ngay
@@ -1975,9 +2008,10 @@ async function overviewImpl(q) {
       od AS (
         SELECT o.kho,
                count(DISTINCT o.order_id)::int AS don,
-               coalesce(sum(ct.so_luong),0)::float AS sl
+               coalesce(sum(ct.so_luong) FILTER (WHERE ${sqlSlHangBanPred('ct', 'dsl')}),0)::float AS sl
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${ctJoinKho}
+        LEFT JOIN ${fq('dim_spu')} dsl ON dsl.spu_key = ct.spu_key
         WHERE o.ngay BETWEEN $1::date AND $2::date
           AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
           ${khoOd}
@@ -3842,9 +3876,10 @@ async function phanTichDoanhThu(q) {
       return dbQuery(
           `
           SELECT count(DISTINCT o.order_id)::int AS so_don,
-                 coalesce(sum(ct.so_luong),0)::float AS so_san_pham
+                 coalesce(sum(ct.so_luong) FILTER (WHERE ${sqlSlHangBanPred('ct', 'dsl')}),0)::float AS so_san_pham
           FROM ${fq('fact_don_hang_moi_nhat')} o
           LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
+          LEFT JOIN ${fq('dim_spu')} dsl ON dsl.spu_key = ct.spu_key
           WHERE o.ngay BETWEEN $1::date AND $2::date ${khoD}
             AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`,
           pd
