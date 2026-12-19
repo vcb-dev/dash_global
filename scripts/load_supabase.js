@@ -16,20 +16,7 @@ const SCHEMA = process.env.DB_SCHEMA || env.DB_SCHEMA || 'global';
 const OUT_DIR = process.argv[2] || path.join(__dirname, '..', 'output');
 
 const TABLES = {
-  dim_date: {
-    columns: {
-      ngay: 'date', nam: 'int', quy: 'text', thang: 'int', ky_bao_cao: 'text', ten_thang: 'text',
-      ngay_trong_thang: 'int', so_ngay_thang: 'int', cuoi_thang: 'date', la_cuoi_thang: 'int',
-      thu: 'text', thu_so: 'int', tuan_iso: 'int', ngay_chot_tuan: 'date',
-    },
-    key: ['ngay'],
-    fullReplace: true,
-  },
-  dim_kho: {
-    columns: { kho: 'text', kho_id: 'text', ma_quoc_gia: 'text' },
-    key: ['kho'],
-    fullReplace: true,
-  },
+  // dim_date, dim_kho: đã bỏ (web không dùng)
   dim_spu: {
     columns: {
       spu_key: 'text', ten_san_pham: 'text', chung_loai: 'text', chung_loai_pos: 'text', loai_ma: 'text', ngay_tao_ma: 'date',
@@ -53,15 +40,7 @@ const TABLES = {
     key: ['ngay', 'kho', 'sku'],
     versioned: true,
   },
-  // Đơn chốt / DT theo ngày×kho (khớp POS Thống kê → Doanh thu). Không tách SKU.
-  fact_don_kho: {
-    columns: {
-      ngay: 'date', kho: 'text', don_chot: 'int', so_luong: 'numeric',
-      order_revenue_vnd: 'numeric', revenue_truoc_hoan: 'numeric', doanh_thu_hoan: 'numeric',
-    },
-    key: ['ngay', 'kho'],
-    versioned: true,
-  },
+  // fact_don_kho: đã bỏ (web không dùng)
   fact_ton_kho: {
     columns: {
       ngay: 'date', kho: 'text', sku: 'text', spu_key: 'text', size: 'text', begin_qty: 'numeric',
@@ -241,12 +220,6 @@ async function ensureSnapshotTonXau(client) {
       ngay_nhap_dau date,
       PRIMARY KEY (ngay_snapshot, spu_key)
     )`);
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS ${fq('dim_muc_tieu')} (
-      thang date PRIMARY KEY,
-      muc_tieu_dt numeric,
-      ghi_chu text
-    )`);
 }
 
 async function refreshSnapshotTonXau(client, { force = false } = {}) {
@@ -326,66 +299,7 @@ async function refreshSnapshotTonXau(client, { force = false } = {}) {
     console.log(`snapshot_ton_xau: chốt ${ngayChot} → ${ins.rowCount} mã tồn xấu`);
   }
 
-  // View tiến độ — DROP trước vì CREATE OR REPLACE không đổi được danh sách cột
-  await client.query(`DROP VIEW IF EXISTS ${fq('vw_day_ton_xau_tong')}`);
-  await client.query(`DROP VIEW IF EXISTS ${fq('vw_day_ton_xau_15ngay')}`);
-  await client.query(`DROP VIEW IF EXISTS ${fq('vw_day_ton_xau')}`);
-  await client.query(`
-    CREATE VIEW ${fq('vw_day_ton_xau')} AS
-    WITH snap AS (
-      SELECT * FROM ${fq('snapshot_ton_xau')}
-    ),
-    ban AS (
-      SELECT s.ngay_snapshot, s.spu_key,
-             coalesce(sum(f.so_luong), 0) AS sl_ban_sau_chot,
-             coalesce(sum(f.order_revenue_vnd), 0) AS dt_sau_chot
-      FROM snap s
-      LEFT JOIN ${fq('fact_doanh_thu_moi_nhat')} f
-        ON f.spu_key = s.spu_key AND f.ngay > s.ngay_snapshot
-      GROUP BY s.ngay_snapshot, s.spu_key
-    ),
-    ton_hien AS (
-      SELECT t.spu_key, sum(t.inventory_qty) AS ton_hien_tai, sum(t.inventory_value) AS gt_ton_hien_tai
-      FROM ${fq('fact_ton_kho_moi_nhat')} t
-      WHERE t.ngay = (SELECT max(ngay) FROM ${fq('fact_ton_kho_moi_nhat')})
-      GROUP BY t.spu_key
-    )
-    SELECT s.ngay_snapshot,
-           (SELECT max(ngay) FROM ${fq('fact_ton_kho_moi_nhat')}) AS ngay_kiem_tra,
-           s.spu_key, s.ten_san_pham,
-           s.ton_qty AS ton_luc_chot, s.ton_value AS gt_luc_chot,
-           s.sl_30_tai_chot, s.ngay_nhap_dau,
-           b.sl_ban_sau_chot, b.dt_sau_chot,
-           CASE WHEN coalesce(b.sl_ban_sau_chot, 0) > 0 THEN 'Đã đẩy' ELSE 'Chưa đẩy' END AS trang_thai_day,
-           coalesce(th.ton_hien_tai, 0) AS ton_hien_tai,
-           coalesce(th.gt_ton_hien_tai, 0) AS gt_ton_hien_tai,
-           greatest(s.ton_qty - coalesce(th.ton_hien_tai, 0), 0) AS sl_giam_ton
-    FROM snap s
-    LEFT JOIN ban b ON b.ngay_snapshot = s.ngay_snapshot AND b.spu_key = s.spu_key
-    LEFT JOIN ton_hien th ON th.spu_key = s.spu_key`);
-
-  await client.query(`
-    CREATE VIEW ${fq('vw_day_ton_xau_tong')} AS
-    SELECT ngay_snapshot, ngay_kiem_tra,
-           count(*)::int AS so_ma,
-           count(*) FILTER (WHERE trang_thai_day = 'Đã đẩy')::int AS so_ma_da_day,
-           count(*) FILTER (WHERE trang_thai_day = 'Chưa đẩy')::int AS so_ma_chua_day,
-           sum(ton_luc_chot) AS ton_luc_chot,
-           sum(gt_luc_chot) AS gt_luc_chot,
-           sum(sl_ban_sau_chot) AS sl_ban_sau_chot,
-           sum(dt_sau_chot) AS dt_sau_chot,
-           sum(ton_hien_tai) AS ton_hien_tai,
-           sum(sl_giam_ton) AS sl_giam_ton
-    FROM ${fq('vw_day_ton_xau')}
-    GROUP BY ngay_snapshot, ngay_kiem_tra
-    ORDER BY ngay_snapshot`);
-
-  const tong = await client.query(`SELECT * FROM ${fq('vw_day_ton_xau_tong')} ORDER BY ngay_snapshot DESC LIMIT 3`);
-  for (const r of tong.rows) {
-    console.log(
-      `  đẩy tồn @${r.ngay_snapshot}: ${r.so_ma} mã | bán ${r.sl_ban_sau_chot} | DT ${Number(r.dt_sau_chot).toLocaleString('vi-VN')} | giảm tồn ${r.sl_giam_ton}`
-    );
-  }
+  // vw_day_ton_xau / vw_day_ton_xau_tong: đã bỏ (web tự tính từ snapshot_ton_xau)
   return ngayChot;
 }
 

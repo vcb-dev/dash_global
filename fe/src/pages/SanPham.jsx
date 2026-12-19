@@ -8,6 +8,7 @@ import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import { tipMaTrungGian, subMaTrungGian } from '../lib/maTrungGian';
 import SparkKpi from '../components/SparkKpi';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
@@ -235,7 +236,9 @@ function SanPham({ filters }) {
         />
         <Kpi
           label="DT mã trung gian"
-          tip="Không nằm trong Doanh thu kỳ (đã loại khỏi KPI DT)."
+          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Không nằm trong Doanh thu kỳ (đã loại khỏi KPI DT).")}
+          hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
+          sub={subMaTrungGian(k.dt_trung_gian_ct)}
           icon={Ico.tag}
           tone="warn"
           value={fmt.money(k.dt_trung_gian)}

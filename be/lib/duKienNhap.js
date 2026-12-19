@@ -224,13 +224,15 @@ async function duKienNhap() {
         ORDER BY upper(trim(v.sku)), v.updated_at DESC NULLS LAST`
     ),
     (async () => {
+      let lyDo = 'thiếu SAPO_STORE_URL / SAPO_API_KEY / SAPO_API_SECRET';
       try {
         const r = await sapoReturns(tu30, den);
         if (r) return { src: 'sapo_api', rows: r };
       } catch (e) {
-        console.warn('[du-kien-nhap] Sapo order_returns lỗi, dùng DB:', e?.message || e);
+        lyDo = String(e?.message || e);
+        console.warn('[du-kien-nhap] Sapo order_returns lỗi, dùng DB:', lyDo);
       }
-      return { src: 'db', rows: await dbReturns(tu30, den) };
+      return { src: 'db', lyDo, rows: await dbReturns(tu30, den) };
     })(),
   ]);
 
@@ -427,6 +429,7 @@ async function duKienNhap() {
     ton_snapshot: invRes.rows[0]?.snapshot || null,
     po_lan_tai: poRes.rows.reduce((m, r) => (r.lan_tai > m ? r.lan_tai : m), '') || null,
     nguon_hang_tra: returnsRows.src,
+    nguon_hang_tra_ly_do: returnsRows.lyDo || null,
     tham_so: T,
     summary: {
       tong_sl_dat: rows.reduce((s, r) => s + r.sl_dat, 0),

@@ -1,9 +1,10 @@
-export default function Kpi({ label, tip, value, sub, tone, icon, className = '', onClick }) {
+export default function Kpi({ label, tip, value, sub, tone, icon, className = '', onClick, hoverTitle }) {
   const clickable = typeof onClick === 'function';
   return (
     <div
       className={`kpi${tone ? ` ${tone}` : ''}${icon ? ' kpi-with-ico' : ''}${clickable ? ' kpi-clickable' : ''} ${className}`.trim()}
       onClick={onClick}
+      title={hoverTitle || undefined}
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={

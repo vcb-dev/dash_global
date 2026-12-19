@@ -112,7 +112,8 @@ async function sapoGet(endpoint) {
     }
 
     // Fallback cho các SKU còn thiếu cost_price từ public.inventory_in_out (nếu có)
-    const r3 = await c.query(
+    const coXnt = (await c.query(`SELECT to_regclass('public.inventory_in_out') IS NOT NULL AS ok`)).rows[0].ok;
+    const r3 = !coXnt ? { rowCount: 0 } : await c.query(
       `WITH xnt AS (
          SELECT upper(btrim(sku)) AS sku,
                 (sum(closing_value) / nullif(sum(closing_quantity), 0))::numeric AS unit_cost

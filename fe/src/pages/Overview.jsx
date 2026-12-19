@@ -8,6 +8,7 @@ import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import { tipMaTrungGian, subMaTrungGian } from '../lib/maTrungGian';
 import SparkKpi from '../components/SparkKpi';
 import { TIP_TB_DON } from '../lib/tips';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
@@ -429,7 +430,9 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <Kpi
           label="DT mã trung gian"
-          tip="Cảnh báo: doanh thu qua mã trung gian (SP mới / traffic, chưa gắn SPU) — đã nằm trong DT chốt."
+          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Cảnh báo: doanh thu qua mã trung gian (SP mới / traffic, chưa gắn SPU) — đã nằm trong DT chốt.")}
+          hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
+          sub={subMaTrungGian(k.dt_trung_gian_ct)}
           icon={Ico.money}
           value={fmt.money(k.dt_trung_gian)}
           tone="warn"

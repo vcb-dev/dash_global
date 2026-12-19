@@ -1564,6 +1564,58 @@ async function overviewResolveChotCap(requestedFrom, requestedTo) {
   };
 }
 
+/**
+ * Global: DT mã trung gian LÚC CHỐT (kể cả dòng sau đó đã đổi sang mã thật) từ global.fact_ma_trung_gian.
+ * Trả null nếu không phải Global hoặc bảng chưa có → giữ cách tính cũ.
+ */
+async function maTrungGianLucChot(from, to, kho) {
+  if (currentSchema() !== 'global') return null;
+  try {
+    const ok = await dbQuery(`SELECT to_regclass('${currentSchema()}.fact_ma_trung_gian') IS NOT NULL AS ok`);
+    if (!ok.rows[0]?.ok) return null;
+    const params = [from, to];
+    let khoW = '';
+    if (kho && kho !== 'All') khoW = ` AND o.kho = ${pushParams(params, kho)}`;
+    const base = `
+      FROM ${fq('fact_ma_trung_gian')} t
+      JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = t.order_id
+      WHERE t.ngay BETWEEN $1::date AND $2::date AND ${sqlOrderChotDtPred('o')} ${khoW}`;
+    const [tong, doi] = await Promise.all([
+      dbQuery(
+        `SELECT coalesce(sum(t.gia_tri),0)::float AS tong,
+                count(DISTINCT t.order_id)::int AS don,
+                coalesce(sum(t.gia_tri) FILTER (WHERE t.da_doi = 0),0)::float AS con,
+                count(DISTINCT t.order_id) FILTER (WHERE t.da_doi = 0)::int AS don_con,
+                coalesce(sum(t.gia_tri) FILTER (WHERE t.da_doi = 1),0)::float AS da_doi,
+                count(DISTINCT t.order_id) FILTER (WHERE t.da_doi = 1)::int AS don_doi
+         ${base}`,
+        params
+      ),
+      dbQuery(
+        `SELECT coalesce(nullif(btrim(t.doi_sang),''),'(xóa, không thay mã)') AS ten,
+                count(DISTINCT t.order_id)::int AS don,
+                coalesce(sum(t.gia_tri),0)::float AS tien
+         ${base} AND t.da_doi = 1
+         GROUP BY 1 ORDER BY tien DESC`,
+        params
+      ),
+    ]);
+    const r = tong.rows[0] || {};
+    return {
+      tong: Number(r.tong) || 0,
+      don: r.don || 0,
+      con: Number(r.con) || 0,
+      don_con: r.don_con || 0,
+      da_doi: Number(r.da_doi) || 0,
+      don_doi: r.don_doi || 0,
+      doi_sang: doi.rows,
+    };
+  } catch (e) {
+    console.warn('maTrungGianLucChot:', e?.message || e);
+    return null;
+  }
+}
+
 async function overviewImpl(q) {
   const parsed = parseRange(q);
   const cap = await overviewResolveChotCap(parsed.from, parsed.to);
@@ -2171,7 +2223,8 @@ async function overviewImpl(q) {
     const dtThanhCong = tc?.dt || 0;
 
     // TB/đơn = DT / đơn trừ hủy·hoàn
-    const dtTg = Number(trungGian.dt) || 0;
+    const tgChot = await maTrungGianLucChot(from, to, q.kho);
+    const dtTg = tgChot ? tgChot.tong : Number(trungGian.dt) || 0;
     const tbDon = kpi.don ? (Number(kpi.dt) || 0) / kpi.don : null;
     const tbDonPrev = kpiPrev.don ? (Number(kpiPrev.dt) || 0) / kpiPrev.don : null;
 
@@ -2253,6 +2306,7 @@ async function overviewImpl(q) {
         tb_don: tbDon,
         benchmark,
         dt_trung_gian: dtTg,
+        dt_trung_gian_ct: tgChot,
         hang_dang_ve: po.dang_ve,
         sl_qua_han: po.qua_han,
         dt_thanh_cong: dtThanhCong,
@@ -2584,7 +2638,8 @@ async function sanPham(q) {
     const extraPrev = extraDtPrevRes.rows[0] || { dt_tg: 0, dt_xivang: 0 };
     const dt = Number(kpiCur.dt) || 0;
     const dtTruoc = Number(kpiPrev.dt) || 0;
-    const dtTg = Number(extra.dt_tg) || 0;
+    const tgChot = await maTrungGianLucChot(from, to, q.kho);
+    const dtTg = tgChot ? tgChot.tong : Number(extra.dt_tg) || 0;
     const dtTgTruoc = Number(extraPrev.dt_tg) || 0;
     const dtXivang = Number(extra.dt_xivang) || 0;
     const dtXivangTruoc = Number(extraPrev.dt_xivang) || 0;
@@ -2628,6 +2683,7 @@ async function sanPham(q) {
         so_spu: Number(kpiCur.so_spu) || 0,
         so_spu_truoc: Number(kpiPrev.so_spu) || 0,
         dt_trung_gian: dtTg,
+        dt_trung_gian_ct: tgChot,
         dt_trung_gian_truoc: dtTgTruoc,
         dt_xivang: dtXivang,
         dt_xivang_truoc: dtXivangTruoc,
@@ -4032,21 +4088,22 @@ async function phanTichDoanhThu(q) {
         pTra
     );
 
+    // Đơn hoàn — gom theo SPU (không cần mã đơn, FE: spu_hoan_rows)
     const mkDonHoanRows = () => dbQuery(
         `
-        SELECT o.order_id,
-               ${sqlNgayHoan('o')}::text AS ngay,
-               coalesce(nullif(btrim(o.kho),''),'—') AS kho,
-               coalesce(nullif(btrim(o.nv_tao),''),'(trống)') AS nv_tao,
-               coalesce(nullif(btrim(o.nv_ban),''),'(trống)') AS nv_ban,
-               coalesce(nullif(btrim(o.kenh),''),'Web') AS kenh,
-               coalesce(nullif(btrim(o.bill_name),''),'') AS khach,
-               o.trang_thai_ten AS trang_thai,
-               coalesce(o.tong_sau_giam,0)::float AS tong_tien
+        SELECT coalesce(nullif(btrim(ct.spu_key),''), nullif(btrim(ct.sku),''), '(trống)') AS spu,
+               max(coalesce(nullif(btrim(ct.ten_san_pham),''),'')) AS ten,
+               count(DISTINCT o.order_id)::int AS so_don,
+               coalesce(sum(ct.so_luong),0)::float AS so_luong,
+               coalesce(sum(ct.so_luong * coalesce(ct.gia_niem_yet,0) - coalesce(ct.tong_giam_dong,0)),0)::float AS tong_tien,
+               max(${sqlNgayHoan('o')})::text AS ngay,
+               string_agg(DISTINCT coalesce(nullif(btrim(o.kho),''),'—'), ', ') AS kho
         FROM ${fq('fact_don_hang_moi_nhat')} o
+        JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
         WHERE ${sqlHoanTrongKyPred('o', '$1', '$2')} ${khoO}
-        ORDER BY ${sqlNgayHoan('o')} DESC, o.order_id DESC
-        LIMIT 200`,
+        GROUP BY 1
+        ORDER BY so_don DESC, tong_tien DESC
+        LIMIT 300`,
         pKh
     );
 
@@ -4062,21 +4119,22 @@ async function phanTichDoanhThu(q) {
         pKh
     );
 
-    // Đơn hủy — theo NV chăm sóc (nv_ban)
+    // Đơn hủy — gom theo SPU (không cần mã đơn)
     const mkDonHuyRows = () => dbQuery(
         `
-        SELECT o.order_id,
-               ${sqlNgayHuy('o')}::text AS ngay,
-               coalesce(nullif(btrim(o.kho),''),'—') AS kho,
-               coalesce(nullif(btrim(o.nv_tao),''),'(trống)') AS nv_tao,
-               coalesce(nullif(btrim(o.nv_ban),''),'(trống)') AS nv_ban,
-               coalesce(nullif(btrim(o.kenh),''),'Web') AS kenh,
-               coalesce(nullif(btrim(o.bill_name),''),'') AS khach,
-               coalesce(o.tong_sau_giam,0)::float AS tong_tien
+        SELECT coalesce(nullif(btrim(ct.spu_key),''), nullif(btrim(ct.sku),''), '(trống)') AS spu,
+               max(coalesce(nullif(btrim(ct.ten_san_pham),''),'')) AS ten,
+               count(DISTINCT o.order_id)::int AS so_don,
+               coalesce(sum(ct.so_luong),0)::float AS so_luong,
+               coalesce(sum(ct.so_luong * coalesce(ct.gia_niem_yet,0) - coalesce(ct.tong_giam_dong,0)),0)::float AS tong_tien,
+               max(${sqlNgayHuy('o')})::text AS ngay,
+               string_agg(DISTINCT coalesce(nullif(btrim(o.kho),''),'—'), ', ') AS kho
         FROM ${fq('fact_don_hang_moi_nhat')} o
+        JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
         WHERE ${sqlHuyTrongKyPred('o', '$1', '$2')} ${khoO}
-        ORDER BY ${sqlNgayHuy('o')} DESC, o.order_id DESC
-        LIMIT 200`,
+        GROUP BY 1
+        ORDER BY so_don DESC, tong_tien DESC
+        LIMIT 300`,
         pKh
     );
 
@@ -4184,9 +4242,9 @@ async function phanTichDoanhThu(q) {
       van_hanh: {
         nv: byNv,
         tra_hang: traHang,
-        don_huy_rows: donHuyRows,
+        spu_huy_rows: donHuyRows,
         don_huy_by_nv: donHuyByNv,
-        don_hoan_rows: donHoanRows,
+        spu_hoan_rows: donHoanRows,
         don_hoan_by_nv: donHoanByNv,
       },
       ma_bo_dt: maBoSafe,

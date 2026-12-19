@@ -20,8 +20,9 @@ function loadEnv(p) {
 }
 
 const ENV = {
-  ...loadEnv(path.join(__dirname, '..', 'be', '.env')),
+  // pancake/.env trước (token Pancake), be/.env sau → SUPABASE_DB_URL luôn là DB của be/.env (hvh)
   ...loadEnv(path.join('D:', 'Cursor', 'Global', 'pancake', '.env')),
+  ...loadEnv(path.join(__dirname, '..', 'be', '.env')),
 };
 const SCHEMA = ENV.DB_SCHEMA || 'global';
 const fq = (t) => `"${SCHEMA}"."${t}"`;

@@ -7,7 +7,7 @@ const FACTS = [
   'fact_don_hang',
   'fact_don_hang_ct',
   'fact_po',
-  'fact_don_kho',
+  // fact_don_kho: đã bỏ
 ];
 
 async function pruneOldLanTai(client, schema = 'global', opts = {}) {

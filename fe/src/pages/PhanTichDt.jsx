@@ -146,6 +146,49 @@ function mergeHuyHoan(huy, hoan) {
 }
 
 /** ΔDT = phần do số đơn + phần do TB đơn → phần lớn hơn là nguyên nhân chính. */
+/** Bảng hủy / hoàn gom theo SPU (không hiện mã đơn). */
+function spuHuyHoanCols(loai) {
+  return [
+    { key: 'spu', label: 'SPU', sort: true, search: true },
+    { key: 'ten', label: 'Tên sản phẩm', search: true },
+    {
+      key: 'so_don',
+      label: `Đơn ${loai}`,
+      className: 'num',
+      sort: true,
+      sortValue: (r) => r.so_don,
+      render: (r) => fmt.num(r.so_don),
+    },
+    {
+      key: 'so_luong',
+      label: 'SL',
+      className: 'num',
+      sort: true,
+      sortValue: (r) => r.so_luong,
+      render: (r) => fmt.num(r.so_luong),
+    },
+    {
+      key: 'tong_tien',
+      label: 'Tiền',
+      tip: `Giá trị dòng SPU trong các đơn ${loai} (SL × giá niêm yết − giảm giá dòng).`,
+      className: 'num',
+      sort: true,
+      sortValue: (r) => r.tong_tien,
+      render: (r) => fmt.moneyFull(r.tong_tien),
+    },
+    {
+      key: 'kho',
+      label: 'Kho',
+      render: (r) =>
+        String(r.kho || '')
+          .split(', ')
+          .map((k) => khoShort(k))
+          .join(', '),
+    },
+    { key: 'ngay', label: 'Gần nhất', sort: true, sortValue: (r) => r.ngay },
+  ];
+}
+
 function dtDriver(k) {
   const n0 = Number(k.so_don_truoc);
   const n1 = Number(k.so_don);
@@ -496,63 +539,21 @@ function PhanTichDt({ filters, project }) {
 
       <div className="grid-2 pt-match-row pt-huy-hoan">
         <div className="card">
-          <h2>Chi tiết đơn hủy</h2>
+          <h2>Chi tiết đơn hủy theo SPU</h2>
           <DataTable
-            searchPlaceholder="Tìm mã đơn / NV…"
+            searchPlaceholder="Tìm SPU / tên…"
             wrapClassName="pt-detail"
-            rows={vh.don_huy_rows || []}
-            columns={[
-              { key: 'ngay', label: 'Ngày', sort: true, sortValue: (r) => r.ngay },
-              { key: 'order_id', label: 'Mã đơn', search: true },
-              {
-                key: 'kho',
-                label: 'Kho',
-                render: (r) => khoShort(r.kho),
-                sort: true,
-                sortValue: (r) => khoShort(r.kho),
-              },
-              { key: 'nv_ban', label: 'NV chăm sóc', search: true },
-              { key: 'kenh', label: 'Kênh' },
-              { key: 'khach', label: 'KH' },
-              {
-                key: 'tong_tien',
-                label: 'Tiền phiếu',
-                className: 'num',
-                sort: true,
-                sortValue: (r) => r.tong_tien,
-                render: (r) => fmt.moneyFull(r.tong_tien),
-              },
-            ]}
+            rows={vh.spu_huy_rows || []}
+            columns={spuHuyHoanCols('hủy')}
           />
         </div>
         <div className="card">
-          <h2>Chi tiết đơn hoàn</h2>
+          <h2>Chi tiết đơn hoàn theo SPU</h2>
           <DataTable
-            searchPlaceholder="Tìm mã đơn / NV…"
+            searchPlaceholder="Tìm SPU / tên…"
             wrapClassName="pt-detail"
-            rows={vh.don_hoan_rows || []}
-            columns={[
-              { key: 'ngay', label: 'Ngày', sort: true, sortValue: (r) => r.ngay },
-              { key: 'order_id', label: 'Mã đơn', search: true },
-              {
-                key: 'kho',
-                label: 'Kho',
-                render: (r) => khoShort(r.kho),
-                sort: true,
-                sortValue: (r) => khoShort(r.kho),
-              },
-              { key: 'nv_ban', label: 'NV chăm sóc', search: true },
-              { key: 'kenh', label: 'Kênh' },
-              { key: 'khach', label: 'KH' },
-              {
-                key: 'tong_tien',
-                label: 'Tiền phiếu',
-                className: 'num',
-                sort: true,
-                sortValue: (r) => r.tong_tien,
-                render: (r) => fmt.moneyFull(r.tong_tien),
-              },
-            ]}
+            rows={vh.spu_hoan_rows || []}
+            columns={spuHuyHoanCols('hoàn')}
           />
         </div>
       </div>

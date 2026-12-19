@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Client } = require(path.join(__dirname, '..', 'be', 'node_modules', 'pg')); // eslint-disable-line
+const { maTrungGianLines, writeMaTrungGian } = require('./lib/ma_trung_gian');
 
 function loadEnv(p) {
   const env = { ...process.env };
@@ -22,8 +23,9 @@ function loadEnv(p) {
 }
 
 const ENV = {
-  ...loadEnv(path.join(__dirname, '..', 'be', '.env')),
+  // pancake/.env trước (token Pancake), be/.env sau → SUPABASE_DB_URL luôn là DB của be/.env (hvh)
   ...loadEnv(path.join('D:', 'Cursor', 'Global', 'pancake', '.env')),
+  ...loadEnv(path.join(__dirname, '..', 'be', '.env')),
 };
 const SCHEMA = ENV.DB_SCHEMA || 'global';
 const API_KEY = ENV.PANCAKE_API_KEY;
@@ -162,6 +164,7 @@ async function main() {
 
   const orders = new Map();
   const items = [];
+  const tgLines = []; // mã trung gian lúc chốt (kể cả đã đổi mã)
 
   for (const w of warehouses) {
     let page = 1;
@@ -222,6 +225,9 @@ async function main() {
           ngay_huy: ngayHuy,
           ngay_hoan_1p: ngayHoan1p,
         });
+        for (const t of maTrungGianLines(o)) {
+          tgLines.push({ ...t, order_id: oid, ngay, kho, trang_thai: Number(o.status) || 0 });
+        }
         let line = 0;
         for (const it of o.items || []) {
           line += 1;
@@ -383,6 +389,9 @@ async function main() {
     it.giam_moi_sp = (it.giam_moi_sp || 0) * rate;
     it.tong_giam_dong = (it.tong_giam_dong || 0) * rate;
   }
+  for (const t of tgLines) {
+    t.gia_tri = (t.gia_tri_native || 0) * (rateByOrder.get(t.order_id) || 1);
+  }
 
   const orderRows = [...orders.values()].map(({ warehouse_id, order_currency, _fx, ...rest }) => rest);
   const withXuat = orderRows.filter((r) => r.ngay_xuat).length;
@@ -521,6 +530,14 @@ async function main() {
       ctCols,
       items.map((r) => ({ ...r, lan_tai: lanTai }))
     );
+
+    try {
+      const nTg = await writeMaTrungGian(client, fq, tgLines, [...orders.keys()]);
+      console.log(`fact_ma_trung_gian: ${nTg} dòng (${tgLines.filter((t) => t.da_doi).length} đã đổi mã)`);
+    } catch (e) {
+      // Không chặn sync đơn chính nếu bảng phụ lỗi
+      console.warn('fact_ma_trung_gian lỗi (bỏ qua):', e.message || e);
+    }
 
     await client.query(
       `INSERT INTO ${fq('lich_su_nap')} (lan_tai, bang, tu_ngay, den_ngay, file, so_dong)
