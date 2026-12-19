@@ -371,8 +371,8 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
   const tonCompareHint = !data.ton_as_of_prev
     ? 'Chưa có snapshot tồn POS trong kỳ (kéo sync tồn)'
     : data.ton_compare_mode === 'in_period'
-      ? `đầu → cuối kỳ tồn (${data.ton_as_of_prev} → ${data.ton_as_of || data.to})`
-      : `${compareHint} · tồn ${data.ton_as_of_prev} → ${data.ton_as_of || data.to}`;
+      ? 'so với đầu kỳ'
+      : compareHint;
 
   return (
     <div className="page-stack overview-page page-refetch-host">
