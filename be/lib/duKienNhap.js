@@ -156,7 +156,7 @@ async function dbReturns(fromYmd, toYmd) {
 }
 
 /* ---------- Tính kế hoạch ---------- */
-async function duKienNhap() {
+async function duKienNhap(q = {}) {
   if (currentSchema() !== 'vietnam') {
     return { supported: false, message: 'Dự kiến nhập hàng chỉ có cho Việt Nam.' };
   }
@@ -165,7 +165,10 @@ async function duKienNhap() {
   const endRes = await dbQuery(
     `SELECT max((ordered_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::text AS d FROM vietnam.fact_order_line`
   );
-  const den = endRes.rows[0]?.d;
+  const denMax = endRes.rows[0]?.d;
+  // Mốc tính = ngày cuối của bộ lọc (không vượt ngày có đơn mới nhất); không lọc → hôm nay / ngày có đơn mới nhất.
+  const loc = /^\d{4}-\d{2}-\d{2}$/.test(String(q.to || '')) ? String(q.to) : null;
+  const den = loc && denMax && loc < denMax ? loc : denMax;
   if (!den) return { supported: true, rows: [], summary: { tong_sl_dat: 0, so_sku: 0 } };
   const tu30 = addDays(den, -29);
   const tu15 = addDays(den, -14);
@@ -188,21 +191,39 @@ async function duKienNhap() {
         GROUP BY 1`,
       [tu30, tu15, tu7, den]
     ),
+    // Tồn theo ngày mốc: view tồn từng ngày (cùng nguồn ô Tồn ở Tổng quan), ngày gần nhất ≤ mốc.
+    // «Có thể bán» chỉ Sapo hiện tại có → lấy snapshot fact_inventory mới nhất.
     dbQuery(
-      `WITH s AS (SELECT max(snapshot_date) AS d FROM vietnam.fact_inventory)
-       SELECT upper(trim(coalesce(nullif(trim(i.sku), ''), v.sku))) AS sku,
-              sum(greatest(i.on_hand, 0))::float AS ton,
-              sum(coalesce(i.available, 0))::float AS co_the_ban,
-              sum(CASE WHEN i.on_hand > 0 THEN i.inventory_value ELSE 0 END)::float AS gt_ton,
-              max(s.d)::text AS snapshot
-         FROM vietnam.fact_inventory i
-         JOIN s ON i.snapshot_date = s.d
-         JOIN vietnam.dim_location l ON l.location_key = i.location_key
-         LEFT JOIN vietnam.dim_variant v ON v.variant_key = i.variant_key
-        WHERE lower(trim(l.name)) = ANY($1::text[])
-          AND coalesce(nullif(trim(i.sku), ''), trim(v.sku), '') <> ''
-        GROUP BY 1`,
-      [chiNhanh]
+      `WITH d AS (SELECT max(ngay) AS d FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay <= $2::date),
+            t AS (
+              SELECT upper(trim(t.sku)) AS sku,
+                     sum(greatest(t.inventory_qty, 0))::float AS ton,
+                     sum(CASE WHEN t.inventory_qty > 0 THEN t.inventory_value ELSE 0 END)::float AS gt_ton,
+                     max(d.d)::text AS snapshot
+                FROM vietnam.fact_ton_kho_moi_nhat t
+                JOIN d ON t.ngay = d.d
+               WHERE lower(trim(t.kho)) = ANY($1::text[])
+                 AND coalesce(trim(t.sku), '') <> ''
+               GROUP BY 1),
+            s AS (SELECT max(snapshot_date) AS d FROM vietnam.fact_inventory),
+            a AS (
+              SELECT upper(trim(coalesce(nullif(trim(i.sku), ''), v.sku))) AS sku,
+                     sum(coalesce(i.available, 0))::float AS co_the_ban
+                FROM vietnam.fact_inventory i
+                JOIN s ON i.snapshot_date = s.d
+                JOIN vietnam.dim_location l ON l.location_key = i.location_key
+                LEFT JOIN vietnam.dim_variant v ON v.variant_key = i.variant_key
+               WHERE lower(trim(l.name)) = ANY($1::text[])
+                 AND coalesce(nullif(trim(i.sku), ''), trim(v.sku), '') <> ''
+               GROUP BY 1)
+       SELECT coalesce(t.sku, a.sku) AS sku,
+              coalesce(t.ton, 0)::float AS ton,
+              coalesce(a.co_the_ban, 0)::float AS co_the_ban,
+              coalesce(t.gt_ton, 0)::float AS gt_ton,
+              (SELECT d::text FROM d) AS snapshot,
+              (SELECT d::text FROM s) AS snapshot_co_the_ban
+         FROM t FULL JOIN a ON a.sku = t.sku`,
+      [chiNhanh, den]
     ),
     dbQuery(
       `SELECT upper(trim(sku)) AS sku,
@@ -427,6 +448,9 @@ async function duKienNhap() {
     ngay_ban_den: den,
     ky_ban: { tu7, tu15, tu30, den },
     ton_snapshot: invRes.rows[0]?.snapshot || null,
+    co_the_ban_snapshot: invRes.rows[0]?.snapshot_co_the_ban || null,
+    ngay_moc: den,
+    ngay_moc_theo_loc: Boolean(loc && loc < denMax),
     po_lan_tai: poRes.rows.reduce((m, r) => (r.lan_tai > m ? r.lan_tai : m), '') || null,
     nguon_hang_tra: returnsRows.src,
     nguon_hang_tra_ly_do: returnsRows.lyDo || null,

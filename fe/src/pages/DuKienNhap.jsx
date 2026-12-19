@@ -62,7 +62,8 @@ function Why({ text, children, strong }) {
   );
 }
 
-function buildColumns(T) {
+function buildColumns(T, snap = {}) {
+  const cungNgay = !snap.cb || snap.cb === snap.ton;
   const w7 = Math.round((T.w7 ?? 0.2) * 100);
   const w15 = Math.round((T.w15 ?? 0.4) * 100);
   const w30 = Math.round((T.w30 ?? 0.4) * 100);
@@ -154,7 +155,13 @@ function buildColumns(T) {
       sort: true,
       className: 'num',
       render: (r) => (
-        <Why text={`Có thể bán ${n0(r.co_the_ban)} = tồn ${n0(r.ton)} − đang giữ cho đơn ${n0((r.ton ?? 0) - (r.co_the_ban ?? 0))}`}>
+        <Why
+          text={
+            cungNgay
+              ? `Có thể bán ${n0(r.co_the_ban)} = tồn ${n0(r.ton)} − đang giữ cho đơn ${n0((r.ton ?? 0) - (r.co_the_ban ?? 0))}`
+              : `Có thể bán ${n0(r.co_the_ban)} — số Sapo hiện tại (${viDate(snap.cb)}), không lùi theo ngày lọc`
+          }
+        >
           <span style={r.co_the_ban < 0 ? { color: 'var(--danger)' } : undefined}>{n0(r.co_the_ban)}</span>
         </Why>
       ),
@@ -230,7 +237,10 @@ function DuKienNhap({ filters }) {
 
   const rows = data?.rows || [];
   const shown = useMemo(() => (pl ? rows.filter((r) => r.phan_loai === pl) : rows), [rows, pl]);
-  const columns = useMemo(() => buildColumns(data?.tham_so || {}), [data?.tham_so]);
+  const columns = useMemo(
+    () => buildColumns(data?.tham_so || {}, { ton: data?.ton_snapshot, cb: data?.co_the_ban_snapshot }),
+    [data?.tham_so, data?.ton_snapshot, data?.co_the_ban_snapshot]
+  );
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
@@ -250,8 +260,11 @@ function DuKienNhap({ filters }) {
       <RefetchOverlay show={refreshing} />
       <p className="page-note dkn-note">
         Bán 30 ngày {viDate(ky.tu30)} → {viDate(ky.den)} (đã trừ hàng trả
-        {data.nguon_hang_tra === 'sapo_api' ? ' theo Sapo' : ''}) · Tồn kho snapshot {viDate(data.ton_snapshot)} · 6 chi nhánh ·
+        {data.nguon_hang_tra === 'sapo_api' ? ' theo Sapo' : ''}) · Tồn kho ngày {viDate(data.ton_snapshot)} · 6 chi nhánh ·
         Đơn khách chưa có tồn: chưa có nguồn (tính 0).
+        {data.ngay_moc_theo_loc
+          ? ` Tính theo ngày cuối bộ lọc; «Có thể bán» và hàng đang về là số hiện tại${data.co_the_ban_snapshot ? ` (${viDate(data.co_the_ban_snapshot)})` : ''}.`
+          : ''}
       </p>
 
       <div className="kpi-row dkn-kpis">

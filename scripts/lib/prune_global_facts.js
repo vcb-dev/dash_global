@@ -6,7 +6,7 @@ const FACTS = [
   'fact_ton_kho',
   'fact_don_hang',
   'fact_don_hang_ct',
-  'fact_po',
+  // fact_po: KHÔNG dọn — giữ lịch sử mọi lần nạp PO (view fact_po_moi_nhat vẫn lấy lần mới nhất)
   // fact_don_kho: đã bỏ
 ];
 

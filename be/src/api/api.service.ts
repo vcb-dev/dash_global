@@ -54,7 +54,7 @@ export class ApiService {
       '/api/spu-check': (q) => queries.spuCheck(q),
       '/api/spu-by-pk': (q) => queries.spuByPhanKhuc(q),
       '/api/filters': (q) => queries.filterOptions(q),
-      '/api/du-kien-nhap': () => duKienNhap(),
+      '/api/du-kien-nhap': (q) => duKienNhap(q),
     };
     const fn = map[pathname];
     if (!fn) throw new NotFoundException({ error: 'not found' });
