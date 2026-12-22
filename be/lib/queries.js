@@ -2585,7 +2585,10 @@ async function sanPham(q) {
 
     let topTonP = Promise.resolve({ rows: [] });
     if (asOf) {
-      // Phân khúc tồn = SL 30n theo kho (giống tonKho) — chỉ lấy Tồn xấu (sl_30 = 0).
+      // Phân khúc tồn = SL 30n — chỉ lấy Tồn xấu (sl_30 = 0).
+      // Global: theo SPU × kho (giống tonKho). VN: gộp mọi kho theo SPU — mã còn bán ở kho khác thì không tính tồn xấu.
+      const gopKho = currentSchema() === 'vietnam';
+      const khoKey = (col) => (gopKho ? "''::text" : col);
       const pTon = [asOf, from, to];
       let wTon = sqlTonKhoScope('t');
       let wSale = '';
@@ -2601,16 +2604,16 @@ async function sanPham(q) {
       topTonP = dbQuery(
           `
           WITH metric AS (
-            SELECT f.spu_key, f.kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
+            SELECT f.spu_key, ${khoKey('f.kho')} AS kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
             FROM ${fq('fact_doanh_thu_moi_nhat')} f
             JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
             WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')}
               ${wMetricKho}
-            GROUP BY f.spu_key, f.kho
+            GROUP BY 1, 2
           ),
           sale AS (
             SELECT f.spu_key,
-                   f.kho,
+                   ${khoKey('f.kho')} AS kho,
                    sum(f.order_revenue_vnd)::float AS dt,
                    sum(f.so_luong)::float AS sl,
                    coalesce(sum(f.don_chot),0)::float AS don
@@ -2620,17 +2623,17 @@ async function sanPham(q) {
             GROUP BY 1, 2
           ),
           base AS (
-            SELECT t.spu_key, t.kho, d.spunew, d.ten_san_pham,
+            SELECT t.spu_key, ${khoKey('t.kho')} AS kho, d.spunew, d.ten_san_pham,
                    sum(t.inventory_value)::float AS gt,
                    sum(t.inventory_qty)::float AS sl_ton,
                    coalesce(m.sl_30, 0)::float AS sl_30
             FROM ${fq('fact_ton_kho_moi_nhat')} t
             JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-            LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = t.kho
+            LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${khoKey('t.kho')}
             WHERE t.ngay = $1::date ${wTon}
               AND btrim(coalesce(t.kho, '')) <> ''
               ${sqlTonKhoDimIn('d', 't', { q, requireInventoryQty: true })}
-            GROUP BY t.spu_key, t.kho, d.spunew, d.ten_san_pham, m.sl_30
+            GROUP BY 1, 2, d.spunew, d.ten_san_pham, m.sl_30
           )
           SELECT b.spu_key, b.spunew, b.ten_san_pham,
                  'Tồn xấu'::text AS phan_khuc,
@@ -2794,14 +2797,16 @@ function tonKhoCte(q, asOf) {
     pkFilter = ` WHERE phan_khuc = ${pushParams(p, q.phan_khuc)}`;
   }
 
+  // VN: SL bán 30n gộp mọi kho theo SPU (mã còn bán ở kho khác thì không tồn xấu). Global: theo kho.
+  const mKho = currentSchema() === 'vietnam' ? (_c) => "''::text" : (c) => c;
   const baseCte = `
       WITH metric AS (
-        SELECT f.spu_key, f.kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
+        SELECT f.spu_key, ${mKho('f.kho')} AS kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')}
           ${wMetricKho}
-        GROUP BY f.spu_key, f.kho
+        GROUP BY 1, 2
       ),
       base AS (
         SELECT t.spu_key, t.kho, d.spunew, d.ten_san_pham, d.chung_loai,
@@ -2811,7 +2816,7 @@ function tonKhoCte(q, asOf) {
                ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: 't.kho' })} AS phan_khuc
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-        LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = t.kho
+        LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${mKho('t.kho')}
         WHERE t.ngay = $1::date ${wTon}
           ${sqlTonKhoDimIn('d', 't', { q: qNoPk, requireInventoryQty: true })}
         GROUP BY t.spu_key, t.kho, d.spunew, d.ten_san_pham, d.chung_loai, m.sl_30
