@@ -3848,7 +3848,13 @@ async function phanTichDoanhThu(q) {
     const ff = factFilters(q, p, 'f');
     const dim = ensureDimJoin(ff);
 
-    const mkKpiCur = () => dbQuery(
+    // DT kỳ = đúng DT chốt Overview: VN (không lọc SPU) tính theo đơn, bỏ hủy/hoàn; còn lại theo fact.
+    const kpiTheoDon = overviewDtChotKpiFromOrders(q);
+    const mkKpiDon = (a, b) => {
+      const pp = [a, b];
+      return dbQuery(sqlOverviewDtChotOrderAgg(q, pp), pp);
+    };
+    const mkKpiCur = () => kpiTheoDon ? mkKpiDon(from, to) : dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -3861,7 +3867,7 @@ async function phanTichDoanhThu(q) {
     const pPrev = [prevFrom, prevTo];
     const ffPrev = factFilters(q, pPrev, 'f');
     const dimPrev = ensureDimJoin(ffPrev);
-    const mkKpiPrev = () => dbQuery(
+    const mkKpiPrev = () => kpiTheoDon ? mkKpiDon(prevFrom, prevTo) : dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -3931,9 +3937,66 @@ async function phanTichDoanhThu(q) {
       );
     }
 
-    const mkBridgeKho = () => bridgeDim(`coalesce(nullif(btrim(f.kho),''),'(trống)')`);
-    const mkBridgePk2 = () => bridgeDim(`coalesce(nullif(btrim(d.phan_khuc),''),'(trống)')`);
-    const mkBridgeNhom = () => bridgeDim(`coalesce(nullif(btrim(d.chung_loai),''),'(trống)')`);
+    // VN: phân bổ DT chốt của đơn (tong_sau_giam, bỏ hủy/hoàn) xuống dòng theo giá trị dòng —
+    // tổng các bảng = ô «Doanh thu kỳ». Global giữ fact_doanh_thu (đã khớp KPI).
+    const odcLine = ODC_LINE_REV;
+    function bridgeDimDon(expr) {
+      const one = (pa, pb) => `
+            SELECT ${expr} AS key,
+                   CASE WHEN coalesce(_odc.rev_all,0) > 0 AND (${DV_LINE_OK})
+                        THEN o.tong_sau_giam * (${odcLine} / _odc.rev_all) ELSE 0 END AS amt,
+                   o.order_id
+            FROM ${fq('fact_don_hang_moi_nhat')} o
+            ${sqlJoinOrderDtClean('o')}
+            JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
+            LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+            WHERE o.ngay BETWEEN ${pa}::date AND ${pb}::date ${khoF5.replace('f.kho', 'o.kho')}
+              AND ${sqlOrderOverviewDtChotPred('o')}
+              AND coalesce(_odc.rev_all,0) > 0
+            UNION ALL
+            SELECT '(trống)' AS key, o.tong_sau_giam AS amt, o.order_id
+            FROM ${fq('fact_don_hang_moi_nhat')} o
+            ${sqlJoinOrderDtClean('o')}
+            WHERE o.ngay BETWEEN ${pa}::date AND ${pb}::date ${khoF5.replace('f.kho', 'o.kho')}
+              AND ${sqlOrderOverviewDtChotPred('o')}
+              AND coalesce(_odc.rev_all,0) <= 0`;
+      return dbQuery(
+          `
+          WITH cur AS (
+            SELECT key, sum(amt)::float AS dt, count(DISTINCT order_id) FILTER (WHERE amt > 0)::float AS don
+            FROM (${one('$1', '$2')}) z GROUP BY 1
+          ),
+          prev AS (
+            SELECT key, sum(amt)::float AS dt, count(DISTINCT order_id) FILTER (WHERE amt > 0)::float AS don
+            FROM (${one('$3', '$4')}) z GROUP BY 1
+          )
+          SELECT coalesce(c.key, p.key) AS key,
+                 coalesce(c.dt,0)::float AS dt,
+                 coalesce(p.dt,0)::float AS dt_truoc,
+                 (coalesce(c.dt,0)-coalesce(p.dt,0))::float AS delta_dt,
+                 coalesce(c.don,0)::float AS don,
+                 coalesce(p.don,0)::float AS don_truoc
+          FROM cur c
+          FULL OUTER JOIN prev p ON p.key = c.key
+          WHERE abs(coalesce(c.dt,0)) + abs(coalesce(p.dt,0)) > 0
+          ORDER BY delta_dt ASC
+          LIMIT 12`,
+          rangeParams
+      );
+    }
+    const vnDon = currentSchema() === 'vietnam';
+    const mkBridgeKho = () =>
+      vnDon
+        ? bridgeDimDon(`coalesce(nullif(btrim(o.kho),''),'(trống)')`)
+        : bridgeDim(`coalesce(nullif(btrim(f.kho),''),'(trống)')`);
+    const mkBridgePk2 = () =>
+      vnDon
+        ? bridgeDimDon(`coalesce(nullif(btrim(d.phan_khuc),''),'(trống)')`)
+        : bridgeDim(`coalesce(nullif(btrim(d.phan_khuc),''),'(trống)')`);
+    const mkBridgeNhom = () =>
+      vnDon
+        ? bridgeDimDon(`coalesce(nullif(btrim(d.chung_loai),''),'(trống)')`)
+        : bridgeDim(`coalesce(nullif(btrim(d.chung_loai),''),'(trống)')`);
 
     // ---- Khách hàng ----
     let khoO = '';
@@ -3954,7 +4017,7 @@ async function phanTichDoanhThu(q) {
           FROM ${fq('fact_don_hang_moi_nhat')} o
           ${sqlJoinOrderDtClean('o')}
           WHERE o.ngay BETWEEN $1::date AND $2::date ${khoO}
-            AND ${sqlOrderChotDtPred('o')}
+            AND ${sqlOrderOverviewDtChotPred('o')}
             AND ${sqlOrderIdNotHop('o.order_id')}
             ${khHangBan}
         ),
@@ -3989,7 +4052,7 @@ async function phanTichDoanhThu(q) {
           FROM ${fq('fact_don_hang_moi_nhat')} o
           ${sqlJoinOrderDtClean('o')}
           WHERE o.ngay BETWEEN $1::date AND $2::date ${khoO}
-            AND ${sqlOrderChotDtPred('o')}
+            AND ${sqlOrderOverviewDtChotPred('o')}
             AND ${sqlOrderIdNotHop('o.order_id')}
             ${khHangBan}
           GROUP BY o.order_id,
@@ -4004,7 +4067,7 @@ async function phanTichDoanhThu(q) {
             SELECT 1 FROM ${fq('fact_don_hang_moi_nhat')} o
             WHERE o.order_id = ct.order_id
               AND o.ngay BETWEEN $1::date AND $2::date ${khoO}
-              AND ${sqlOrderChotDtPred('o')}
+              AND ${sqlOrderOverviewDtChotPred('o')}
               ${khHangBan}
           )
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
@@ -4040,7 +4103,7 @@ async function phanTichDoanhThu(q) {
           FROM ${fq('fact_don_hang_moi_nhat')} o
           ${sqlJoinOrderDtClean('o')}
           WHERE o.ngay BETWEEN $1::date AND $2::date ${khoK}
-            AND ${sqlOrderChotDtPred('o')}
+            AND ${sqlOrderOverviewDtChotPred('o')}
           GROUP BY 1
         ),
         prev AS (
@@ -4050,7 +4113,7 @@ async function phanTichDoanhThu(q) {
           FROM ${fq('fact_don_hang_moi_nhat')} o
           ${sqlJoinOrderDtClean('o')}
           WHERE o.ngay BETWEEN $3::date AND $4::date ${khoK}
-            AND ${sqlOrderChotDtPred('o')}
+            AND ${sqlOrderOverviewDtChotPred('o')}
           GROUP BY 1
         )
         SELECT coalesce(c.kenh, p.kenh) AS kenh,
