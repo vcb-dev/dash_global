@@ -4269,3 +4269,7 @@ table.data tr.row-more button {
 .dvkd-page table.data td, .dvkd-page table.data th { padding-top: 5px; padding-bottom: 5px; font-size: 0.76rem; }
 .dvkd-ten { display: block; max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dvkd-team { white-space: nowrap; font-size: 0.7rem; color: var(--muted); }
+
+/* Tổng quan — mã ngoại lệ vẫn tính DT/tồn */
+.overview-ngoai-le-note { margin: 0 0 6px; font-size: 12px; }
+.row-canh-bao td { color: var(--danger); }

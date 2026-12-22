@@ -806,6 +806,44 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           ]}
         />
       </div>
+
+      {(m.ngoai_le || []).length ? (
+        <div className="card overview-ngoai-le-card">
+          <h2>Mã ngoại lệ vẫn tính ({fmt.num(m.ngoai_le.length)})</h2>
+          <p className="muted overview-ngoai-le-note">
+            Mã trông như bị loại nhưng vẫn tính: mã Q (đồ bạc mẫu, đá rời — cửa hàng không dán lại mã được) tính
+            doanh thu và tồn bình thường. Dòng đỏ: đá mới tạo mà mã không đầu G — báo phòng mua hàng.
+          </p>
+          <DataTable
+            rows={m.ngoai_le}
+            rowClassName={(r) => (r.canh_bao ? 'row-canh-bao' : '')}
+            columns={[
+              { key: 'spu_key', label: 'SPU' },
+              { key: 'ten_san_pham', label: 'Tên' },
+              { key: 'phan_khuc', label: 'Phân khúc' },
+              { key: 'ly_do', label: 'Lý do' },
+              { key: 'tinh_dt', label: 'Tính DT', render: (r) => (r.tinh_dt ? 'Có' : 'Không') },
+              { key: 'tinh_ton', label: 'Tính tồn', render: (r) => (r.tinh_ton ? 'Có' : 'Không') },
+              {
+                key: 'sl_ton',
+                label: 'SL tồn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.sl_ton,
+                render: (r) => fmt.num(r.sl_ton),
+              },
+              {
+                key: 'gt_ton',
+                label: 'Giá trị tồn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.gt_ton,
+                render: (r) => fmt.money(r.gt_ton),
+              },
+            ]}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

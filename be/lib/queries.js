@@ -24,8 +24,10 @@ function sqlTonKhoDimIn(dimAlias = 'd', tonAlias = 't', opts = {}) {
     AND coalesce(${dimAlias}.phan_khuc, '') NOT IN ${pkList}`;
   const nhomChip = q && q.phan_nhom && q.phan_nhom !== 'All';
   if (!nhomChip) {
+    // Mã đầu Q (đồ bạc mẫu, đá rời ở cửa hàng/kho chế tác — không dán lại mã được) vẫn tính tồn.
     sql += `
-    AND coalesce(${dimAlias}.chung_loai, '') <> 'Các sản phẩm khác'`;
+    AND (coalesce(${dimAlias}.chung_loai, '') <> 'Các sản phẩm khác'
+         OR upper(left(btrim(coalesce(${dimAlias}.spu_key, '')), 1)) = 'Q')`;
   }
   sql += `
     AND coalesce(${dimAlias}.loai_ma,'') <> 'Hộp/Phụ kiện'
@@ -1013,7 +1015,7 @@ const overviewCache = new Map();
 const OVERVIEW_CACHE_MS = Math.max(0, Number(process.env.OVERVIEW_CACHE_MS ?? 600000));
 const OVERVIEW_CACHE_DIR = path.join(__dirname, '..', '.cache', 'overview');
 /** Tăng khi đổi định nghĩa KPI Overview — tránh trả JSON cache cũ trên đĩa. */
-const OVERVIEW_CACHE_REV = '3';
+const OVERVIEW_CACHE_REV = '4';
 
 function overviewCacheKey(q) {
   return [
@@ -2161,6 +2163,70 @@ async function overviewImpl(q) {
     const spuByPk = spuByPkRes.rows;
     const pkLuongBanRows = overviewPkLuongBanFromByPk(spuByPk);
     const spuBo = spuBoRes.rows;
+    // Mã ngoại lệ (VN): trông như bị loại nhưng vẫn tính — để kiểm tra, KHÔNG đổi cách tính.
+    //  • Mã đầu Q (đồ bạc mẫu, đá rời): cửa hàng không dán lại mã được → tính DT + tồn bình thường.
+    //  • Mã «SL bán âm»: bỏ khỏi DT, vẫn tính tồn.
+    //  • Cảnh báo: đá rời tạo trong 60 ngày mà mã không đầu G (quy ước đá quý = G).
+    let ngoaiLe = [];
+    if (currentSchema() === 'vietnam') {
+      const DA_RE = `'^[[:space:]]*(viên[[:space:]]+)?(đá|moissanite|moiss|sapphire|ruby|garnet|topaz|tourmaline|kim[[:space:]]*cương|kimlab|opal|zircon|thạch[[:space:]]*anh)|^[[:space:]]*(cặp|bộ)[[:space:]]+(ruby|đá|sapphire)'`;
+      ngoaiLe = (
+        await dbQuery(
+          `
+        WITH ton AS (
+          SELECT t.spu_key, sum(t.inventory_qty)::float AS sl_ton, sum(t.inventory_value)::float AS gt_ton
+          FROM ${fq('fact_ton_kho_moi_nhat')} t
+          WHERE t.ngay = $3::date AND coalesce(t.inventory_qty, 0) <> 0 ${sqlTonKhoScope('t')}
+          GROUP BY t.spu_key
+        ),
+        ban AS (
+          SELECT f.spu_key, sum(f.order_revenue_vnd)::float AS dt
+          FROM ${fq('fact_doanh_thu_moi_nhat')} f
+          WHERE f.ngay BETWEEN $1::date AND $2::date
+          GROUP BY f.spu_key
+        ),
+        moi AS (
+          SELECT p.spu AS spu_key, min(p.created_at)::date AS ngay_tao
+          FROM ${fq('dim_product')} p
+          WHERE p.spu IS NOT NULL GROUP BY p.spu
+        ),
+        x AS (
+          SELECT d.spu_key, d.ten_san_pham, d.phan_khuc,
+                 CASE
+                   WHEN l.spu_key IS NOT NULL THEN 'SL bán âm (trả > bán)'
+                   WHEN coalesce(d.ten_san_pham,'') ~* ${DA_RE} THEN 'Đá rời mã Q (quy ước đá quý là G)'
+                   ELSE 'Đồ bạc / hàng mẫu mã Q'
+                 END AS ly_do,
+                 (l.spu_key IS NULL) AS tinh_dt,
+                 true AS tinh_ton,
+                 false AS canh_bao
+          FROM ${fq('dim_spu')} d
+          LEFT JOIN ${fq('spu_loai_tru_doanh_thu')} l
+            ON l.spu_key = d.spu_key AND l.ly_do = 'SL bán âm (trả > bán)'
+          WHERE l.spu_key IS NOT NULL
+             OR (upper(left(btrim(d.spu_key), 1)) = 'Q' AND upper(left(btrim(d.spu_key), 2)) <> 'Q9')
+          UNION ALL
+          SELECT d.spu_key, d.ten_san_pham, d.phan_khuc,
+                 'Đá rời tạo ' || to_char(m.ngay_tao, 'DD/MM') || ' nhưng mã không đầu G' AS ly_do,
+                 true, true, true
+          FROM ${fq('dim_spu')} d
+          JOIN moi m ON m.spu_key = d.spu_key
+          WHERE m.ngay_tao >= current_date - 60
+            AND upper(left(btrim(d.spu_key), 1)) NOT IN ('G', 'Q')
+            AND coalesce(d.ten_san_pham,'') ~* ${DA_RE}
+        )
+        SELECT x.spu_key, x.ten_san_pham, x.phan_khuc, x.ly_do, x.tinh_dt, x.tinh_ton, x.canh_bao,
+               coalesce(t.sl_ton, 0)::float AS sl_ton, coalesce(t.gt_ton, 0)::float AS gt_ton,
+               coalesce(b.dt, 0)::float AS dt
+        FROM x
+        LEFT JOIN ton t ON t.spu_key = x.spu_key
+        LEFT JOIN ban b ON b.spu_key = x.spu_key
+        WHERE x.canh_bao OR coalesce(t.sl_ton, 0) <> 0 OR coalesce(b.dt, 0) <> 0
+        ORDER BY x.canh_bao DESC, coalesce(t.gt_ton, 0) DESC, coalesce(b.dt, 0) DESC, x.spu_key`,
+          [from, to, tonAsOf]
+        )
+      ).rows;
+    }
     const spuBanKy = spuBanKyRes.rows[0];
     const byKho = byKhoRes.rows;
     const kpiPrev = kpiPrevRes.rows[0];
@@ -2367,6 +2433,7 @@ async function overviewImpl(q) {
         so_spu_co_ban: spuBanKy.so_spu_co_ban,
         byPk: spuByPk,
         bo: spuBo,
+        ngoai_le: ngoaiLe,
         bo_thu_cong: spuBreak.bo_thu_cong,
         cong_thuc: `${spuBreak.tong_dim} active trong kỳ − ${spuBreak.bo_dich_vu} DV − ${spuBreak.bo_trung_gian} TG − ${spuBreak.bo_thu_cong || 0} thủ công = ${spuBreak.so_spu}`,
       },
