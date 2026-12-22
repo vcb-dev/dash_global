@@ -6,13 +6,14 @@ const { Client } = require(path.join(__dirname, '..', 'be', 'node_modules', 'pg'
 const { refreshVietnamTonStack } = require('./lib/refresh_vietnam_matviews');
 
 const env = {};
-fs.readFileSync(path.join(__dirname, '..', 'be', '.env'), 'utf8').split(/\r?\n/).forEach((l) => {
+const envPath = path.join(__dirname, '..', 'be', '.env');
+(fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '').split(/\r?\n/).forEach((l) => {
   const m = l.match(/^\s*([^#=]+)=(.*)$/);
   if (m) env[m[1].trim()] = m[2].trim();
 });
 
 (async () => {
-  const c = new Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
+  const c = new Client({ connectionString: process.env.SUPABASE_DB_URL || env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
   await c.connect();
   try {
     await refreshVietnamTonStack(c);

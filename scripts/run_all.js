@@ -45,10 +45,12 @@ const STEPS = [
   { file: 'sync_dt_ton.js', args: [FROM, TO] },
   { file: 'sync_orders_funnel.js', args: [FROM, TO] },
   // ---- VIETNAM (Sapo) ----
+  { file: 'sync_sapo_products.js', args: [] }, // danh mục SP/biến thể mới (SKU, giá) — trước tồn + giá vốn
   { file: 'sync_sapo_orders_funnel.js', args: [FROM, TO] }, // refresh matview đơn (mặc định)
   { file: 'sync_sapo_inventory_levels.js', args: [] }, // snapshot tồn hôm nay + refresh matview tồn
   { file: 'sync_sapo_inventory_cost.js', args: [] }, // giá vốn
   { file: 'sync_sapo_stock_moves.js', args: [] }, // phiếu nhập/chuyển/trả NCC/khách trả
+  { file: 'refresh_vietnam_ton.js', args: [] }, // refresh lại tồn + dim_spu sau giá vốn / phiếu kho
   { file: 'sync_vn_hoan_huy_dates.js', args: [FROM, TO] }, // ngày hoàn/hủy + refresh mv_fact_don_hang
   // ---- CUỐI: refresh matview DT sạch theo đơn (phải chạy sau khi đơn đã nạp) ----
   { file: 'refresh_dt_clean.js', args: [] }, // REFRESH+ANALYZE mv_order_dt_clean (global+vietnam)
