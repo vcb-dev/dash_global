@@ -285,6 +285,15 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
         />
       </div>
 
+      {!perKho ? (
+        <a className="card dtx-dvkd-link" href="#dvkd">
+          <strong>Team nào đã đẩy được tồn xấu?</strong>
+          <span className="muted">
+            {' '}Xem SL, số mã và doanh thu tồn xấu bán được theo từng đơn vị K1–K5 → trang Đơn vị kinh doanh
+          </span>
+        </a>
+      ) : null}
+
       {perKho && byKho.length > 0 ? (
         <div className="dtx-kho-grid">
           {byKho.map((r) => {

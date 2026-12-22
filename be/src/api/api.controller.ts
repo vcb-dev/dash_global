@@ -81,6 +81,15 @@ export class ApiController {
     return this.sendCached('/api/du-kien-nhap', query, req, reply);
   }
 
+  @Get('dvkd')
+  dvkd(
+    @Query() query: Record<string, string>,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.sendCached('/api/dvkd', query, req, reply);
+  }
+
   @Get('hanh-dong')
   hanhDong(
     @Query() query: Record<string, string>,

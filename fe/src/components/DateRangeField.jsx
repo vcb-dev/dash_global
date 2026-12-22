@@ -54,25 +54,37 @@ function clamp(ymd, bounds) {
   return v;
 }
 
+/** «Đến nay» trên dash = hôm nay VN, hoặc mốc data mới nhất nếu sync chưa kịp. */
+export function effectiveTodayYmd(bounds) {
+  const t = todayVnYmd();
+  if (bounds?.max && bounds.max < t) return bounds.max;
+  return t;
+}
+
 const PRESETS = [
-  { key: 'today', label: 'Hôm nay', calc: () => { const t = todayVnYmd(); return [t, t]; } },
-  { key: 'yesterday', label: 'Hôm qua', calc: () => { const y = addDays(todayVnYmd(), -1); return [y, y]; } },
-  { key: '7d', label: '7 ngày qua', calc: () => [addDays(todayVnYmd(), -6), todayVnYmd()] },
-  { key: '30d', label: '30 ngày qua', calc: () => [addDays(todayVnYmd(), -29), todayVnYmd()] },
-  { key: '90d', label: '90 ngày qua', calc: () => [addDays(todayVnYmd(), -89), todayVnYmd()] },
+  { key: 'today', label: 'Hôm nay', calc: (eff) => [eff, eff] },
+  { key: 'yesterday', label: 'Hôm qua', calc: (eff) => [addDays(eff, -1), addDays(eff, -1)] },
+  { key: '7d', label: '7 ngày qua', calc: (eff) => [addDays(eff, -6), eff] },
+  { key: '30d', label: '30 ngày qua', calc: (eff) => [addDays(eff, -29), eff] },
+  { key: '90d', label: '90 ngày qua', calc: (eff) => [addDays(eff, -89), eff] },
   {
     key: 'last-month',
     label: 'Tháng trước',
-    calc: () => {
-      const today = parseYmd(todayVnYmd());
+    calc: (eff) => {
+      const today = parseYmd(eff);
       const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
       const last = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0));
       return [ymdOf(first), ymdOf(last)];
     },
   },
-  { key: 'this-week', label: 'Đầu tuần đến nay', calc: () => [startOfWeek(todayVnYmd()), todayVnYmd()] },
-  { key: 'this-month', label: 'Đầu tháng đến nay', calc: () => [startOfMonth(todayVnYmd()), todayVnYmd()] },
+  { key: 'this-week', label: 'Đầu tuần đến nay', calc: (eff) => [startOfWeek(eff), eff] },
+  { key: 'this-month', label: 'Đầu tháng đến nay', calc: (eff) => [startOfMonth(eff), eff] },
 ];
+
+export function defaultWeekToTodayRange(bounds) {
+  const t = effectiveTodayYmd(bounds);
+  return { from: startOfWeek(t), to: t };
+}
 
 export default function DateRangeField({ from, to, onApply, bounds }) {
   const rootRef = useRef(null);
@@ -120,18 +132,31 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
 
   function pickDay(ymd) {
     if (!isValid(ymd)) return;
-    if (!draftFrom || (draftFrom && draftTo && draftFrom !== draftTo) || ymd < draftFrom) {
-      setDraftFrom(ymd); setDraftTo(ymd);
+    if (!draftFrom || draftFrom === draftTo) {
+      if (draftFrom && ymd > draftFrom) {
+        setDraftTo(ymd);
+      } else {
+        setDraftFrom(ymd);
+        setDraftTo(ymd);
+      }
+      return;
+    }
+    if (ymd < draftFrom) {
+      setDraftFrom(ymd);
+      setDraftTo(ymd);
     } else {
       setDraftTo(ymd);
     }
   }
 
   function applyPreset(p) {
-    const [f, t] = p.calc();
-    const cf = clamp(f, bounds);
-    const ct = clamp(t, bounds);
-    setDraftFrom(cf); setDraftTo(ct);
+    const eff = effectiveTodayYmd(bounds);
+    const [f, t] = p.calc(eff);
+    let cf = clamp(f, bounds);
+    let ct = clamp(t, bounds);
+    if (cf > ct) cf = ct;
+    setDraftFrom(cf);
+    setDraftTo(ct);
     const d = parseYmd(cf);
     setViewLeft({ y: d.getUTCFullYear(), m: d.getUTCMonth() });
   }
@@ -171,8 +196,9 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
     const cells = renderMonth(view);
     const inRange = (ymd) => {
       if (!draftFrom || !draftTo) return false;
-      const lo = draftFrom;
-      const hi = hover && hover > draftTo ? hover : draftTo;
+      const lo = draftFrom <= draftTo ? draftFrom : draftTo;
+      let hi = draftFrom <= draftTo ? draftTo : draftFrom;
+      if (hover && hover >= lo) hi = hover > hi ? hover : hi;
       return ymd >= lo && ymd <= hi;
     };
     return (
@@ -230,7 +256,8 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
         <div className="drf-pop" role="dialog" aria-label="Chọn khoảng ngày">
           <ul className="drf-presets">
             {PRESETS.map((p) => {
-              const [f, t] = p.calc();
+              const eff = effectiveTodayYmd(bounds);
+              const [f, t] = p.calc(eff);
               const active = clamp(f, bounds) === draftFrom && clamp(t, bounds) === draftTo;
               return (
                 <li key={p.key}>

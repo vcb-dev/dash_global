@@ -1006,9 +1006,12 @@ const crypto = require('crypto');
 const overviewCache = new Map();
 const OVERVIEW_CACHE_MS = Math.max(0, Number(process.env.OVERVIEW_CACHE_MS ?? 600000));
 const OVERVIEW_CACHE_DIR = path.join(__dirname, '..', '.cache', 'overview');
+/** Tăng khi đổi định nghĩa KPI Overview — tránh trả JSON cache cũ trên đĩa. */
+const OVERVIEW_CACHE_REV = '3';
 
 function overviewCacheKey(q) {
   return [
+    OVERVIEW_CACHE_REV,
     currentSchema(),
     q.from || '',
     q.to || '',
@@ -4426,7 +4429,8 @@ async function dayTonXau(q) {
         };
       });
 
-    const perKho = true;
+    // Global: cohort SPU × kho. Việt Nam: gộp mọi kho theo SPU (không tách từng kho).
+    const perKho = currentSchema() !== 'vietnam';
 
     // $1 = snap, $2 = asOf
     const p = [snap, asOf];
@@ -4723,7 +4727,7 @@ async function dayTonXau(q) {
       kpi,
       byKho: perKho ? byKho : [],
       rows,
-      note: `Cohort tồn xấu theo SPU × kho tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc tại đúng kho) — đo đẩy ${snap} → ${asOf} (${daysWindow} ngày). Chế tác: 60n chỉ khi kho chế tác + tên (CHẾ TÁC).`,
+      note: `${perKho ? `Cohort tồn xấu theo SPU × kho tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc tại đúng kho)` : `Cohort tồn xấu theo SPU, gộp mọi kho, tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc)`} — đo đẩy ${snap} → ${asOf} (${daysWindow} ngày). Chế tác: 60n chỉ khi kho chế tác + tên (CHẾ TÁC).`,
     };
   });
 }

@@ -51,6 +51,8 @@ const THAM_SO = {
   ],
   loai_tru_sku: ['HANGBAOHANH'],
   loai_tru_prefix: ['MATRUNGGIAN'], // mã trung gian — không phải hàng nhập
+  // Loại theo tên SP: vật tư / bao bì / dịch vụ — không phải hàng số lượng trang sức.
+  loai_tru_ten: ['nước rửa', 'khăn', 'hộp', 'túi', 'đo ni', 'giấy đảm bảo', 'dịch vụ', 'đánh sáng', 'nút bông tai'],
   po_trang_thai: ['Đã đặt hàng', 'Nhận một phần'],
 };
 
@@ -297,12 +299,19 @@ async function duKienNhap(q = {}) {
   // Gom mã gốc
   const goc = new Map();
   for (const x of sku.values()) {
-    if (loaiTru.has(x.sku) || T.loai_tru_prefix.some((p) => x.sku.startsWith(p))) continue;
+    const ten = tenBySku.get(x.sku) || x.ten || '';
+    const tenLow = ten.toLowerCase();
+    if (
+      loaiTru.has(x.sku) ||
+      T.loai_tru_prefix.some((p) => x.sku.startsWith(p)) ||
+      T.loai_tru_ten.some((kw) => tenLow.includes(kw))
+    )
+      continue;
     // Số lượng thực = bán − trả (âm tính bằng 0)
     x.b7 = Math.max(0, x.b7 - x.tra7);
     x.b15 = Math.max(0, x.b15 - x.tra15);
     x.b30 = Math.max(0, x.b30 - x.tra30);
-    x.ten = tenBySku.get(x.sku) || x.ten;
+    x.ten = ten;
     const { ma, loai } = maGoc(x.sku);
     x.ma_goc = ma;
     x.loai_ma = loai;

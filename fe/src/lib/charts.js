@@ -224,7 +224,7 @@ export function bar(canvas, labels, values, opts = {}) {
               autoSkip: false,
               ...(horizontal
                 ? { callback(_v, i) { return labels[i] ?? ''; } }
-                : { callback: (v) => yFmt(v) }),
+                : { callback: (v) => yFmt(v), ...(opts.integer ? { precision: 0 } : {}) }),
             },
             border: { display: false },
           },

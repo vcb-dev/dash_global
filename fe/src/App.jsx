@@ -3,7 +3,7 @@ import { api, apiOrigin, clearApiCache, getJson, getCurrentProject, setCurrentPr
 import { ChartFilterContext, toFullKho } from './lib/chartFilter';
 import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
-import DateRangeField from './components/DateRangeField';
+import DateRangeField, { defaultWeekToTodayRange } from './components/DateRangeField';
 import PageLoading from './components/PageLoading';
 
 // Code-split từng trang dash — chỉ tải JS (gồm chart.js) khi mở trang đó,
@@ -12,6 +12,7 @@ import PageLoading from './components/PageLoading';
 const IMPORT_PAGE = {
   'day-ton-xau': () => import('./pages/DayTonXau'),
   'du-kien-nhap': () => import('./pages/DuKienNhap'),
+  dvkd: () => import('./pages/DonViKinhDoanh'),
   'hang-dang-ve': () => import('./pages/HangDangVe'),
   'hanh-dong': () => import('./pages/HanhDong'),
   overview: () => import('./pages/Overview'),
@@ -22,6 +23,7 @@ const IMPORT_PAGE = {
 };
 const DayTonXau = lazy(IMPORT_PAGE['day-ton-xau']);
 const DuKienNhap = lazy(IMPORT_PAGE['du-kien-nhap']);
+const DonViKinhDoanh = lazy(IMPORT_PAGE.dvkd);
 const HangDangVe = lazy(IMPORT_PAGE['hang-dang-ve']);
 const HanhDong = lazy(IMPORT_PAGE['hanh-dong']);
 const Overview = lazy(IMPORT_PAGE.overview);
@@ -70,6 +72,15 @@ const PAGES = [
     title: 'Chi tiết doanh thu',
   },
   {
+    id: 'dvkd',
+    label: 'Đơn vị kinh doanh (K1–K5)',
+    short: 'ĐVKD',
+    group: 'Kinh doanh & sản phẩm',
+    title: 'Đơn vị kinh doanh (K1–K5)',
+    project: 'vietnam',
+    note: 'Doanh thu và đẩy tồn theo đơn vị K1–K5 — gán theo tag page trên đơn Sapo, danh sách kênh từ sheet BC1.',
+  },
+  {
     id: 'ton-kho',
     label: 'Tồn kho cuối kỳ',
     short: 'Tồn kho',
@@ -109,8 +120,7 @@ const KHOS = [
   { id: 'KHO THÁI LAN', label: 'Thái' },
 ];
 
-const DEFAULT_FROM = '2026-10-01';
-const DEFAULT_TO = '2026-11-26';
+const INITIAL_DEFAULT_RANGE = defaultWeekToTodayRange();
 const RANGE_STORAGE_KEY = 'vcb_dash_range';
 
 function loadSavedRange() {
@@ -181,8 +191,8 @@ export default function App() {
     const hash = location.hash.replace('#', '');
     return PAGES.some((p) => p.id === hash) ? hash : 'overview';
   });
-  const [from, setFrom] = useState(savedRange?.from || DEFAULT_FROM);
-  const [to, setTo] = useState(savedRange?.to || DEFAULT_TO);
+  const [from, setFrom] = useState(savedRange?.from || INITIAL_DEFAULT_RANGE.from);
+  const [to, setTo] = useState(savedRange?.to || INITIAL_DEFAULT_RANGE.to);
   const [kho, setKho] = useState('All');
   const [phanKhuc, setPhanKhuc] = useState('All');
   const [phanNhom, setPhanNhom] = useState('All');
@@ -200,8 +210,8 @@ export default function App() {
   const [rangeBackup, setRangeBackup] = useState(null);
   const [rangeReady, setRangeReady] = useState(!!savedRange);
   const [applied, setApplied] = useState({
-    from: savedRange?.from || DEFAULT_FROM,
-    to: savedRange?.to || DEFAULT_TO,
+    from: savedRange?.from || INITIAL_DEFAULT_RANGE.from,
+    to: savedRange?.to || INITIAL_DEFAULT_RANGE.to,
     kho: 'All',
     phan_khuc: 'All',
     phan_nhom: 'All',
@@ -348,9 +358,11 @@ export default function App() {
   useEffect(() => {
     if (!user || rangeReady || !dateBounds?.min || !dateBounds?.max) return;
     const { min, max } = dateBounds;
-    const stillDefault = from === DEFAULT_FROM && to === DEFAULT_TO;
-    let nextFrom = stillDefault ? min : from;
-    let nextTo = stillDefault ? max : to;
+    const defRange = defaultWeekToTodayRange(dateBounds);
+    const stillDefault =
+      from === INITIAL_DEFAULT_RANGE.from && to === INITIAL_DEFAULT_RANGE.to;
+    let nextFrom = stillDefault ? defRange.from : from;
+    let nextTo = stillDefault ? defRange.to : to;
     // Clamp nếu đang chọn vượt mốc data đã kéo (vd. 28 khi DT chỉ tới 25)
     if (nextTo > max) nextTo = max;
     if (nextFrom > max) nextFrom = min;
@@ -392,26 +404,39 @@ export default function App() {
     applyPatchSoon({ to: next, ngay_snapshot: '' });
   }
 
+  function clampRangeYmd(ymd, cap) {
+    let v = ymd;
+    if (v > cap) v = cap;
+    if (dateBounds?.min && v < dateBounds.min) v = dateBounds.min;
+    if (dateBounds?.max && v > dateBounds.max) v = dateBounds.max;
+    return v;
+  }
+
   function commitDateRange(fYmd, tYmd) {
-    const set = new Set(validDays);
-    const cap = dateBounds?.max && dateBounds.max < todayVn() ? dateBounds.max : todayVn();
-    let nextFrom = nearestValid(fYmd, set, true);
-    let nextTo = nearestValid(tYmd, set, false);
-    if (dateBounds?.min) {
-      if (nextFrom < dateBounds.min) nextFrom = dateBounds.min;
-      if (nextTo < dateBounds.min) nextTo = dateBounds.min;
-    }
-    if (nextFrom > cap) nextFrom = cap;
-    if (nextTo > cap) nextTo = cap;
-    if (nextFrom > nextTo) nextTo = nextFrom;
+    const cap =
+      dateBounds?.max && dateBounds.max < todayVn() ? dateBounds.max : todayVn();
+    let nextFrom = clampRangeYmd(fYmd, cap);
+    let nextTo = clampRangeYmd(tYmd, cap);
+    if (nextFrom > nextTo) [nextFrom, nextTo] = [nextTo, nextFrom];
     setFrom(nextFrom);
     setTo(nextTo);
+    saveRange(nextFrom, nextTo);
     setNgaySnapshot('');
     applyPatchNow({ from: nextFrom, to: nextTo, ngay_snapshot: '' });
   }
   useEffect(() => {
     location.hash = page;
   }, [page]);
+
+  // Link nội bộ (<a href="#trang">) trong các trang → chuyển trang.
+  useEffect(() => {
+    const onHash = () => {
+      const h = location.hash.replace('#', '');
+      if (PAGES.some((p) => p.id === h)) setPage((cur) => (cur === h ? cur : h));
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     document.body.classList.toggle('nav-lock', navOpen);
@@ -1027,6 +1052,8 @@ export default function App() {
               bounds={dateBounds}
               onApply={commitDateRange}
             />
+            {page !== 'dvkd' ? (
+              <>
             <label className="field">
               Mã cũ / mới
               <select value={maCuMoi} onChange={(e) => setMaNow(e.target.value)}>
@@ -1111,6 +1138,8 @@ export default function App() {
                 }}
               />
             </label>
+              </>
+            ) : null}
           </div>
         </div>
 
@@ -1159,6 +1188,7 @@ export default function App() {
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
               {page === 'du-kien-nhap' ? <DuKienNhap filters={filters} /> : null}
+              {page === 'dvkd' ? <DonViKinhDoanh filters={filters} /> : null}
             </Suspense>
           )}
         </div>
