@@ -36,7 +36,8 @@ function sqlTonKhoDimIn(dimAlias = 'd', tonAlias = 't', opts = {}) {
     AND upper(coalesce(${dimAlias}.spu_key,'')) NOT IN (${SPU_BO_THU_CONG_SQL})
     AND coalesce(${dimAlias}.ten_san_pham,'') !~* 'b[oộ][[:space:]]*đo[[:space:]]*ni|bo[[:space:]]*do[[:space:]]*ni'
     AND upper(left(btrim(${dimAlias}.spu_key), 2)) NOT IN ('HK', 'H0')
-    AND coalesce(${dimAlias}.ten_san_pham,'') !~* '^h[ộo]p([[:space:]]|$)'`;
+    AND coalesce(${dimAlias}.ten_san_pham,'') !~* '^h[ộo]p([[:space:]]|$)'
+    ${sqlVnBoSpuNotIn(`${dimAlias}.spu_key`)}`;
   if (requireInventoryQty) {
     sql += ` AND coalesce(${tonAlias}.inventory_qty, 0) <> 0`;
   }
@@ -136,6 +137,18 @@ function sqlMaCuMoiAtSale(fAlias = 'f', dimAlias = 'dx', createdAlias = 'cr') {
     WHEN ${createdAlias}.ngay_tao IS NOT NULL
       AND ${createdAlias}.ngay_tao >= ${fAlias}.ngay - INTERVAL '${d} days'
     THEN 'Mã mới' ELSE 'Mã cũ' END`;
+}
+
+/** Global: bỏ luôn các mã đang nằm trong «Danh sách đang bỏ» bên Việt Nam
+ *  (dịch vụ/đặt hàng, mã trung gian, hộp/phụ kiện, danh sách loại trừ) — cùng hệ mã SPU. */
+function sqlVnBoSpuNotIn(spuExpr) {
+  if (currentSchema() !== 'global') return '';
+  return `AND upper(btrim(coalesce(${spuExpr}, ''))) NOT IN (
+      SELECT upper(btrim(vd.spu_key)) FROM vietnam.dim_spu vd
+      WHERE vd.spu_key IS NOT NULL
+        AND (coalesce(vd.phan_khuc, '') IN ('Mã trung gian', 'Dịch vụ/Đặt hàng')
+             OR coalesce(vd.loai_ma, 'Sản phẩm') <> 'Sản phẩm'
+             OR coalesce(vd.loai_tru_doanh_thu, false)))`;
 }
 
 /** Mã loại khỏi Tổng SPU + DT/đơn (thủ công) — bộ đo ni / phụ kiện gán tay */
@@ -4712,10 +4725,8 @@ async function dayTonXau(q) {
         FROM ton_snap ts
         JOIN ${fq('dim_spu')} d ON d.spu_key = ts.spu_key
         LEFT JOIN metric_before m ON m.spu_key = ts.spu_key AND m.kho = ts.kho
-        WHERE coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
-          AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Xi')
-          AND coalesce(${sqlLoaiTruTonCol('d')}, false) = false
-          AND coalesce(d.ten_san_pham,'') !~* 'kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a'
+        WHERE coalesce(d.phan_khuc, '') <> 'Xi'
+          ${sqlTonKhoDimIn('d', 'ts')}
           AND ${sqlNgayTaoDuTuoiPk('d.ngay_tao_ma', '$1', 'd.ten_san_pham', 'ts.kho')}
           AND coalesce(m.sl_30, 0) <= 0
           ${dimExtraWhere}
