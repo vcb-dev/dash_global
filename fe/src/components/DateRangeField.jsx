@@ -92,6 +92,8 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
   const [hover, setHover] = useState(null);
+  /** Lần bấm tiếp theo chọn ngày bắt đầu ('start') hay ngày kết thúc ('end'). */
+  const [picking, setPicking] = useState('start');
   const todayYmd = todayVnYmd();
 
   const [viewLeft, setViewLeft] = useState(() => {
@@ -103,6 +105,7 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
     if (open) {
       setDraftFrom(from);
       setDraftTo(to);
+      setPicking('start');
       const d = parseYmd(from) || new Date();
       setViewLeft({ y: d.getUTCFullYear(), m: d.getUTCMonth() });
     }
@@ -132,21 +135,20 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
 
   function pickDay(ymd) {
     if (!isValid(ymd)) return;
-    if (!draftFrom || draftFrom === draftTo) {
-      if (draftFrom && ymd > draftFrom) {
-        setDraftTo(ymd);
-      } else {
-        setDraftFrom(ymd);
-        setDraftTo(ymd);
-      }
+    // Bấm lần 1 = ngày bắt đầu, lần 2 = ngày kết thúc (bấm ngày trước ngày bắt đầu thì đổi chỗ).
+    if (picking === 'start' || !draftFrom) {
+      setDraftFrom(ymd);
+      setDraftTo(ymd);
+      setPicking('end');
       return;
     }
     if (ymd < draftFrom) {
+      setDraftTo(draftFrom);
       setDraftFrom(ymd);
-      setDraftTo(ymd);
     } else {
       setDraftTo(ymd);
     }
+    setPicking('start');
   }
 
   function applyPreset(p) {
@@ -157,6 +159,7 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
     if (cf > ct) cf = ct;
     setDraftFrom(cf);
     setDraftTo(ct);
+    setPicking('start');
     const d = parseYmd(cf);
     setViewLeft({ y: d.getUTCFullYear(), m: d.getUTCMonth() });
   }
@@ -198,7 +201,7 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
       if (!draftFrom || !draftTo) return false;
       const lo = draftFrom <= draftTo ? draftFrom : draftTo;
       let hi = draftFrom <= draftTo ? draftTo : draftFrom;
-      if (hover && hover >= lo) hi = hover > hi ? hover : hi;
+      if (picking === 'end' && hover && hover >= lo) hi = hover;
       return ymd >= lo && ymd <= hi;
     };
     return (
