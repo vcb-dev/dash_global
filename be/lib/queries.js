@@ -9,6 +9,11 @@ function sqlTonKhoScope(alias = 't') {
 
 /** Lọc IN dim_spu cho KPI tồn: Sản phẩm, bỏ TG/DV (Hàng mới vẫn tính tồn nếu còn SL).
  *  Khi chip phân nhóm đang chọn → không auto-loại «Các sản phẩm khác» (tránh xung đột dimWhere). */
+/** Cột loại khỏi tồn: VN tách riêng (mã «SL bán âm» bỏ DT nhưng vẫn tính tồn); Global dùng chung cột DT. */
+function sqlLoaiTruTonCol(dimAlias = 'd') {
+  return currentSchema() === 'vietnam' ? `${dimAlias}.loai_tru_ton` : `${dimAlias}.loai_tru_doanh_thu`;
+}
+
 function sqlTonKhoDimIn(dimAlias = 'd', tonAlias = 't', opts = {}) {
   const { excludeHangMoi = false, requireInventoryQty = false, q } = opts;
   const pkList = excludeHangMoi
@@ -24,7 +29,8 @@ function sqlTonKhoDimIn(dimAlias = 'd', tonAlias = 't', opts = {}) {
   }
   sql += `
     AND coalesce(${dimAlias}.loai_ma,'') <> 'Hộp/Phụ kiện'
-    AND coalesce(${dimAlias}.loai_tru_doanh_thu, false) = false
+    AND coalesce(${sqlLoaiTruTonCol(dimAlias)}, false) = false
+    AND coalesce(${dimAlias}.ten_san_pham,'') !~* 'kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a'
     AND upper(coalesce(${dimAlias}.spu_key,'')) NOT IN (${SPU_BO_THU_CONG_SQL})
     AND coalesce(${dimAlias}.ten_san_pham,'') !~* 'b[oộ][[:space:]]*đo[[:space:]]*ni|bo[[:space:]]*do[[:space:]]*ni'
     AND upper(left(btrim(${dimAlias}.spu_key), 2)) NOT IN ('HK', 'H0')
@@ -4641,7 +4647,8 @@ async function dayTonXau(q) {
         LEFT JOIN metric_before m ON m.spu_key = ts.spu_key AND m.kho = ts.kho
         WHERE coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
           AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Xi')
-          AND coalesce(d.loai_tru_doanh_thu, false) = false
+          AND coalesce(${sqlLoaiTruTonCol('d')}, false) = false
+          AND coalesce(d.ten_san_pham,'') !~* 'kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a'
           AND ${sqlNgayTaoDuTuoiPk('d.ngay_tao_ma', '$1', 'd.ten_san_pham', 'ts.kho')}
           AND coalesce(m.sl_30, 0) <= 0
           ${dimExtraWhere}
