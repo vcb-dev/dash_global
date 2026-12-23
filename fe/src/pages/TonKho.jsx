@@ -73,7 +73,7 @@ function PkTyTrong({ khos, pks, cell, tenKho }) {
   return (
     <div className="card tk-ty-trong">
       <div className="tk-tt-head">
-        <h2>Tỷ trọng giá trị tồn{khos.length > 1 ? ' theo kho' : ''}</h2>
+        <h2>Tỷ trọng giá trị tồn theo kho</h2>
         <div className="tk-tt-legend">
           {pks.map((pk) => (
             <span key={pk}>
@@ -115,6 +115,14 @@ function PkTyTrong({ khos, pks, cell, tenKho }) {
   );
 }
 
+/** Tên một dòng, dài thì cắt «…», rê chuột để xem đủ. */
+const TEN_COL = {
+  key: 'ten_san_pham',
+  label: 'Tên sản phẩm',
+  className: 'tk-ten',
+  render: (r) => <span title={r.ten_san_pham || ''}>{r.ten_san_pham || ''}</span>,
+};
+
 function TonKho({ filters }) {
   const { data, error, loading, refreshing } = useApi('/api/ton-kho', filters);
   const [cellFocus, setCellFocus] = useState(null);
@@ -150,13 +158,6 @@ function TonKho({ filters }) {
         },
       ]
     : [];
-  const ctbKho = useMemo(() => {
-    const m = {};
-    for (const r of ctb?.rows || []) {
-      m[r.kho] = (m[r.kho] || 0) + r.co_the_ban;
-    }
-    return m;
-  }, [ctb]);
   const banHeat = useMemo(() => heatStyle(topBan, 'sl_30', [22, 163, 74]), [topBan]);
   const gtHeat = useMemo(() => heatStyle(tonXau, 'gt', [220, 38, 38]), [tonXau]);
 
@@ -251,7 +252,7 @@ function TonKho({ filters }) {
           tip={
             gop
               ? 'Số SPU còn tồn mà không bán được ở kho nào trong 30 ngày (chế tác 60 ngày). Mã mới tạo chưa đủ số ngày đó nằm ở «Hàng mới».'
-              : 'Số SPU còn tồn mà không bán được trong 30 ngày (chế tác 60 ngày) ở ít nhất 1 kho. Mã tồn xấu ở nhiều kho chỉ đếm 1 lần.'
+              : 'Số SPU còn tồn mà không bán được trong 30 ngày (chế tác 60 ngày) ở ít nhất 1 kho. Hai kho Nhật tính chung: bán được ở kho này thì kho kia cũng tính là bán được. Mã tồn xấu ở nhiều kho chỉ đếm 1 lần.'
           }
           icon={Ico.tag}
           value={fmt.num(k.so_ma_xau)}
@@ -262,7 +263,7 @@ function TonKho({ filters }) {
         />
       </div>
 
-      <div className="tk-pk-row">
+      <div className={`tk-pk-row${gop ? ' gop' : ''}`}>
       <div className="card tk-matrix-card">
         <h2>{gop ? 'Phân khúc tồn (gộp tất cả kho)' : 'Phân khúc theo kho'}</h2>
         <div className="table-wrap tk-matrix">
@@ -277,11 +278,6 @@ function TonKho({ filters }) {
                 ))}
                 <th className="num">Tổng SL</th>
                 <th className="num">Tổng GT</th>
-                {ctb ? (
-                  <th className="num" title={`Tồn thực tế trừ hàng đang giữ cho đơn chưa gửi. ${ctbLuc}`}>
-                    Có thể bán ⓘ
-                  </th>
-                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -326,11 +322,6 @@ function TonKho({ filters }) {
                     <td className="num">
                       <b>{fmt.money(sumGt)}</b>
                     </td>
-                    {ctb ? (
-                      <td className="num">
-                        <b>{fmt.num(ctbKho[kho] || 0)}</b>
-                      </td>
-                    ) : null}
                   </tr>
                 );
               })}
@@ -338,7 +329,7 @@ function TonKho({ filters }) {
           </table>
         </div>
       </div>
-        <PkTyTrong khos={khos} pks={pks} cell={cell} tenKho={tenKho} />
+        {gop ? null : <PkTyTrong khos={khos} pks={pks} cell={cell} tenKho={tenKho} />}
       </div>
 
       {cellFocus ? (
@@ -422,7 +413,7 @@ function TonKho({ filters }) {
               searchValue: (r) => r.spunew || r.spu_key || '',
               render: (r) => r.spunew || r.spu_key || '',
             },
-            { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+            TEN_COL,
             ...khoCol,
             {
               key: 'sl_30',
@@ -459,7 +450,7 @@ function TonKho({ filters }) {
               searchValue: (r) => r.spunew || r.spu_key || '',
               render: (r) => r.spunew || r.spu_key || '',
             },
-            { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+            TEN_COL,
             ...khoCol,
             {
               key: 'sl',
@@ -508,7 +499,7 @@ function TonKho({ filters }) {
                 searchValue: (r) => `${r.spunew || r.spu_key || ''} ${r.ten_san_pham || ''}`,
                 render: (r) => r.spunew || r.spu_key || '',
               },
-              { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+              TEN_COL,
               ...khoCol,
               { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
               { key: 'sl_30', label: 'Bán 30N', className: 'num', sort: true, render: (r) => (r.sl_30 == null ? '—' : fmt.num(r.sl_30)) },

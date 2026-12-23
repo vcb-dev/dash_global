@@ -81,6 +81,8 @@ function nhomDat80(rows) {
 function SanPham({ filters }) {
   const applyChartFilter = useChartFilter();
   const { data, error, loading, refreshing } = useApi('/api/san-pham', filters);
+  // Ô DT đầu trang lấy thẳng từ Tổng quan để số tiền và % luôn trùng với «DT chốt» bên đó.
+  const { data: tongQuan, error: loiTongQuan, refreshing: dangTaiTq } = useApi('/api/overview', filters);
   const [nhomPop, setNhomPop] = useState(false);
   const nhomPopRef = useRef(null);
   const [pkFocus, setPkFocus] = useState(null);
@@ -202,7 +204,7 @@ function SanPham({ filters }) {
   const k = data.kpi || {};
   const trend = data.trend || {};
   const compareHint = data.compare_label || trend.label || 'cùng kỳ tháng trước';
-  const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
+  const dtChot = tongQuan?.kpi?.dt;
   const pctSpu = pctVsPrev(k.so_spu, k.so_spu_truoc);
   const pctXivang =
     trend.dt_xivang?.pct != null
@@ -213,16 +215,17 @@ function SanPham({ filters }) {
 
   return (
     <div className="page-stack sp-page page-refetch-host">
-      <RefetchOverlay show={refreshing} />
+      <RefetchOverlay show={refreshing || dangTaiTq} />
       <div className="kpi-row kpi-row-5">
         <SparkKpi
-          label="Doanh thu kỳ"
-          tip="Doanh thu chốt theo mã sản phẩm, gồm XIVANGVANG. Không gồm mã trung gian, hộp và dịch vụ khác."
+          label="DT chốt"
+          tip="Trùng với DT chốt ở Tổng quan: gồm cả mã trung gian. «Đã gắn mã» là phần có mã sản phẩm — các bảng, biểu đồ bên dưới chỉ chia phần này."
           icon={Ico.money}
-          value={fmt.money(k.dt)}
+          value={dtChot != null ? fmt.money(dtChot) : loiTongQuan ? '—' : '…'}
+          sub={`Đã gắn mã ${fmt.money(k.dt)}`}
           color="#5b4cdb"
-          pct={pctDt}
-          spark={trend.dt?.spark || []}
+          pct={tongQuan?.trend?.dt?.pct}
+          spark={tongQuan?.trend?.dt?.spark || []}
           compareHint={compareHint}
         />
         <SparkKpi
@@ -236,7 +239,7 @@ function SanPham({ filters }) {
         />
         <Kpi
           label="DT mã trung gian"
-          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Không nằm trong Doanh thu kỳ (đã loại khỏi KPI DT).")}
+          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Đã nằm trong DT chốt, không nằm trong phần «Đã gắn mã».")}
           hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
           sub={subMaTrungGian(k.dt_trung_gian_ct)}
           icon={Ico.tag}
@@ -245,7 +248,7 @@ function SanPham({ filters }) {
         />
         <SparkKpi
           label="DT XIVANGVANG"
-          tip="Đã gồm trong Doanh thu kỳ (phan_khuc Xi)."
+          tip="Đã gồm trong DT chốt, thuộc phần «Đã gắn mã»."
           icon={Ico.tag}
           value={fmt.money(k.dt_xivang)}
           color="#0f766e"

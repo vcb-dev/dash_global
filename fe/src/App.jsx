@@ -101,7 +101,6 @@ const PAGES = [
     short: 'ETA',
     group: 'Tồn kho & cung ứng',
     title: 'Hàng đang về & ETA',
-    note: 'ETA: đỏ quá hạn · cam ≤7n · xanh còn hạn — Cảnh báo nhu cầu: SL chốt × tồn × hàng đang về (Global & VN)',
   },
   {
     id: 'du-kien-nhap',

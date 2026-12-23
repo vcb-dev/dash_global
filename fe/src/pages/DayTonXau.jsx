@@ -42,6 +42,12 @@ function kyShort(ky) {
   return s.replace(/^\d+\.\s*/, '');
 }
 
+/** 2026-12-01 → 01/12/2026 */
+function ngayVn(ymd) {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : ymd || '—';
+}
+
 function badgeDay(row) {
   const s = row?.trang_thai_day || '';
   const xh = Number(row?.sl_xuat_huy) || 0;
@@ -74,8 +80,8 @@ function heatStyle(rows, key, rgb) {
 
 function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const { data, error, loading, refreshing } = useApi('/api/day-ton-xau', filters);
-  const [hoverKho, setHoverKho] = useState(null);
-  const [lockedKho, setLockedKho] = useState(null);
+  // Bảng mặc định gộp mọi kho; chỉ lọc khi bấm vào ô kho.
+  const [chonKho, setChonKho] = useState(null);
 
   const isVn = project === 'vietnam';
   const perKho = data?.perKho !== false;
@@ -85,11 +91,11 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
     filters.kho && filters.kho !== 'All'
       ? filters.kho
       : perKho
-        ? lockedKho || hoverKho
+        ? chonKho
         : null;
   const visibleRows = useMemo(
-    () => (perKho && activeKho ? rows.filter((r) => r.kho === activeKho) : rows),
-    [perKho, rows, activeKho]
+    () => (perKho && chonKho ? rows.filter((r) => r.kho === chonKho) : rows),
+    [perKho, rows, chonKho]
   );
   const selSummary = useMemo(() => {
     const so_ma = visibleRows.length;
@@ -115,8 +121,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const dtHeat = useMemo(() => heatStyle(visibleRows, 'dt_sau_chot', [34, 197, 94]), [visibleRows]);
 
   useEffect(() => {
-    setHoverKho(null);
-    setLockedKho(null);
+    setChonKho(null);
   }, [data?.snap, filters.kho]);
 
   if (error && !data) return <div className="error">{error}</div>;
@@ -186,19 +191,10 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             {(data.snapshots || []).length ? (
               (data.snapshots || []).map((s) => {
                 const tag = s.is_30d ? (data.snap30_du === false ? ' · sớm nhất có dữ liệu' : ' · 30 ngày trước') : s.ky_trong_thang ? ` · ${kyShort(s.ky_trong_thang)}` : '';
-                const win = s.days_window != null ? ` · ${s.days_window}n` : '';
-                const pushInfo =
-                  s.so_ma != null && s.so_ma_da_day != null
-                    ? ` · ${fmt.num(s.so_ma_da_day)}/${fmt.num(s.so_ma)} đẩy`
-                    : s.so_ma != null
-                      ? ` · ${fmt.num(s.so_ma)} mã`
-                      : '';
                 return (
                   <option key={s.ngay_snapshot} value={s.ngay_snapshot}>
-                    {s.ngay_snapshot}
+                    {ngayVn(s.ngay_snapshot)}
                     {tag}
-                    {win}
-                    {pushInfo}
                   </option>
                 );
               })
@@ -207,18 +203,6 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             )}
           </select>
         </label>
-        {data.snap30 ? (
-          <div className="dtx-field">
-            <span>Mốc nhanh</span>
-            <button
-              type="button"
-              className={`seg-btn dtx-30d-btn${snap === data.snap30 ? ' on' : ''}`}
-              onClick={() => onSnapChange?.(data.snap30)}
-            >
-              {data.snap30_du === false ? 'Sớm nhất có dữ liệu' : '30 ngày trước'} ({data.snap30})
-            </button>
-          </div>
-        ) : null}
         <div className="dtx-field">
           <span>Trạng thái</span>
           <div className="seg">
@@ -239,25 +223,18 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             ))}
           </div>
         </div>
-        <div className="dtx-toolbar-meta muted">
-          {snap && k.ngay_kiem_tra ? (
-            <span>
-              Chốt <b>{snap}</b> → <b>{k.ngay_kiem_tra}</b> ({daysWin} ngày)
-            </span>
-          ) : null}
-        </div>
       </div>
 
       <div className="kpi-row kpi-row-4">
         <Kpi
-          label={`Tồn xấu chốt (${snap || '—'})`}
+          label={`Tồn xấu chốt (${ngayVn(snap)})`}
           icon={Ico.tag}
           value={`${fmt.num(k.so_ma)} mã`}
           sub={`Tồn chốt ${fmt.num(k.ton_luc_chot)} SP · GT ${fmt.money(k.gt_luc_chot)}`}
-          tip="Từng dòng SPU × kho: tồn > 0 tại ngày chốt và không bán trong cửa sổ phân khúc (30n, hoặc 60n nếu kho chế tác + tên (CHẾ TÁC))."
+          tip="Mã còn tồn tại ngày chốt mà không bán được trong 30 ngày trước đó (chế tác 60 ngày). VN tính chung mọi kho; Global tính theo kho, riêng hai kho Nhật tính chung."
         />
         <Kpi
-          label="Đã đẩy (bán sau chốt)"
+          label={`Đã đẩy (bán đến ${ngayVn(k.ngay_kiem_tra)})`}
           icon={Ico.ok}
           tone="ok"
           value={`${fmt.num(k.so_ma_da_day)} mã`}
@@ -289,63 +266,49 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
         <div className="dtx-kho-grid">
           {byKho.map((r) => {
             const rate = r.so_ma ? (Number(r.so_ma_da_day) || 0) / Number(r.so_ma) : 0;
-            const rateSl = r.ton_luc_chot ? (Number(r.sl_day_ban) || 0) / Number(r.ton_luc_chot) : 0;
-            const isSel = activeKho === r.kho;
-            const isLocked = lockedKho === r.kho;
+            const khoaLoc = !!filters.kho && filters.kho !== 'All';
+            const trong = !r.so_ma;
+            const isSel = chonKho === r.kho;
             return (
               <button
                 key={r.kho}
                 type="button"
-                className={`dtx-kho-card is-interactive${isSel ? ' is-active' : ''}${isLocked ? ' is-locked' : ''}`}
-                onMouseEnter={() => {
-                  if (!lockedKho && (!filters.kho || filters.kho === 'All')) setHoverKho(r.kho);
-                }}
-                onFocus={() => {
-                  if (!lockedKho && (!filters.kho || filters.kho === 'All')) setHoverKho(r.kho);
-                }}
-                onClick={() => {
-                  if (filters.kho && filters.kho !== 'All') return;
-                  setLockedKho((cur) => {
-                    const next = cur === r.kho ? null : r.kho;
-                    if (!next) setHoverKho(null);
-                    return next;
-                  });
-                }}
+                className={`dtx-kho-card${isSel ? ' is-active' : ''}`}
+                aria-pressed={isSel}
+                disabled={trong || khoaLoc}
+                title={trong || khoaLoc ? undefined : isSel ? 'Bấm lại để xem tất cả kho' : 'Bấm để chỉ xem kho này'}
+                onClick={() => setChonKho((cur) => (cur === r.kho ? null : r.kho))}
               >
                 <div className="dtx-kho-head">
                   <strong>{khoShort(r.kho)}</strong>
-                  <span className="muted">
-                    {fmt.pct(rate)} mã · {fmt.pct(rateSl)} SL
+                  <span>
+                    Đẩy <b className="ok">{fmt.num(r.so_ma_da_day)}</b>/{fmt.num(r.so_ma)} mã
+                    {trong ? '' : ` (${fmt.pct(rate)})`}
                   </span>
-                </div>
-                <div className="dtx-kho-metrics">
-                  <div>
-                    <b>{fmt.num(r.so_ma)}</b>
-                    <span>mã</span>
-                  </div>
-                  <div>
-                    <b>{fmt.num(r.ton_luc_chot)}</b>
-                    <span>tồn chốt</span>
-                  </div>
-                  <div>
-                    <b>{fmt.num(r.ton_hien_tai)}</b>
-                    <span>tồn CK</span>
-                  </div>
-                  <div>
-                    <b className="ok">{fmt.num(r.so_ma_da_day)}</b>
-                    <span>mã đẩy</span>
-                  </div>
-                  <div>
-                    <b className="ok">{fmt.num(r.sl_ban_sau_chot)}</b>
-                    <span>SL bán</span>
-                  </div>
-                  <div>
-                    <b>{fmt.money(r.dt_sau_chot)}</b>
-                    <span>doanh thu</span>
-                  </div>
                 </div>
                 <div className="dtx-kho-bar">
                   <i style={{ width: `${Math.round(rate * 100)}%` }} />
+                </div>
+                <div className="dtx-kho-line">
+                  {trong ? (
+                    <span>
+                      {r.so_ma_xau
+                        ? 'Không có mã nào ở trạng thái đang chọn'
+                        : `Không có tồn xấu: ${fmt.num(r.so_ma_con_ton)} mã còn tồn đều đang bán hoặc mới về`}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        Tồn <b>{fmt.num(r.ton_luc_chot)}</b> → <b>{fmt.num(r.ton_hien_tai)}</b>
+                      </span>
+                      <span>
+                        Bán <b className="ok">{fmt.num(r.sl_ban_sau_chot)}</b> SP
+                      </span>
+                      <span>
+                        DT <b>{fmt.money(r.dt_sau_chot)}</b>
+                      </span>
+                    </>
+                  )}
                 </div>
               </button>
             );
@@ -357,37 +320,18 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
         <div className="table-card-head dtx-detail-head">
           <div className="dtx-detail-title">
             <h2>
-              Chi tiết cohort{activeKho ? ` · ${khoShort(activeKho)}` : ''}
+              Danh sách mã tồn xấu{perKho ? ` · ${activeKho ? khoShort(activeKho) : 'tất cả kho'}` : ''}
             </h2>
             <span className="muted dtx-table-count">{fmt.num(visibleRows.length)} mã</span>
             {activeKho && (!filters.kho || filters.kho === 'All') ? (
               <button
                 type="button"
                 className="dtx-clear-kho"
-                onClick={() => {
-                  setLockedKho(null);
-                  setHoverKho(null);
-                }}
+                onClick={() => setChonKho(null)}
               >
-                Tất cả kho ×
+                Xem tất cả kho
               </button>
             ) : null}
-          </div>
-          <div className="dtx-detail-stats">
-            <span>
-              Tồn kỳ chốt: <b>{fmt.num(selSummary.ton_luc_chot)}</b> ({fmt.money(selSummary.gt_luc_chot)})
-            </span>
-            <span>
-              SL đẩy: <b className="ok">{fmt.num(selSummary.sl_ban_sau_chot)}</b> SP ·{' '}
-              <b>{fmt.num(selSummary.don_chot)}</b> đơn ({fmt.num(selSummary.so_ma_da_day)}/{fmt.num(selSummary.so_ma)} SPU)
-            </span>
-            <span>
-              DT đẩy: <b className="ok">{fmt.moneyFull(selSummary.dt_sau_chot)}</b>
-            </span>
-            <span>
-              Tồn CK: <b>{fmt.num(selSummary.ton_hien_tai)}</b> ({fmt.money(selSummary.gt_hien_tai)}) · giảm{' '}
-              <b>{fmt.num(selSummary.sl_giam_ton)}</b>
-            </span>
           </div>
         </div>
         <DataTable
@@ -401,11 +345,16 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               search: true,
               searchValue: (r) => `${r.spu_key || ''} ${r.ten_san_pham || ''}`,
             },
-            { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+            {
+              key: 'ten_san_pham',
+              label: 'Tên sản phẩm',
+              className: 'dtx-ten',
+              render: (r) => <span title={r.ten_san_pham || ''}>{r.ten_san_pham || '—'}</span>,
+            },
             ...(perKho ? [{ key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) }] : []),
             {
               key: 'trang_thai_day',
-              label: 'TT',
+              label: 'Trạng thái',
               render: (r) => badgeDay(r),
             },
             {
@@ -431,7 +380,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               className: 'num',
               sort: true,
               sortValue: (r) => r.sl_ban_sau_chot,
-              tip: 'SL bán tại đúng kho sau ngày chốt → cuối kỳ (không bù tồn; có thể lớn hơn tồn chốt nếu bán/điều chuyển từ nguồn khác).',
+              tip: 'SL bán tại kho đó (hai kho Nhật tính chung) sau ngày chốt → cuối kỳ (không bù tồn; có thể lớn hơn tồn chốt nếu bán/điều chuyển từ nguồn khác).',
               render: (r) => fmt.num(r.sl_ban_sau_chot),
             },
             {
@@ -453,7 +402,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             },
             {
               key: 'ton_hien_tai',
-              label: 'Tồn CK',
+              label: 'Tồn cuối kỳ',
               className: 'num',
               sort: true,
               sortValue: (r) => r.ton_hien_tai,

@@ -33,6 +33,11 @@ function banNgay(ten, kho) {
 
 /** VN: số bán gộp mọi kho theo SPU — mã còn bán ở 1 kho bất kỳ thì không tồn xấu ở kho nào. Global: theo từng kho. */
 const GOP_BAN = SCHEMA === 'vietnam';
+/** Global: hai kho Nhật (có / không VAT) tính chung số bán — khớp sqlNhomKho ở be/lib/queries.js. */
+const nhomKho = (col) =>
+  SCHEMA === 'global'
+    ? `(CASE WHEN ${col} IN ('KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT') THEN 'KHO NHẬT BẢN (CẢ 2 KHO)' ELSE ${col} END)`
+    : col;
 const DRY = process.argv.includes('--dry'); // chạy thử: in kết quả rồi ROLLBACK
 
 const argSnap = process.argv[2] && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[2]) ? process.argv[2] : null;
@@ -83,7 +88,7 @@ async function main() {
         `
         WITH ref AS (SELECT $1::date AS snap),
         metric AS (
-          SELECT f.spu_key, ${GOP_BAN ? "''::text AS kho" : 'f.kho'},
+          SELECT f.spu_key, ${GOP_BAN ? "''::text AS kho" : `${nhomKho('f.kho')} AS kho`},
                  ${
                    SCHEMA === 'vietnam'
                      ? `coalesce(
@@ -104,7 +109,7 @@ async function main() {
             SCHEMA === 'vietnam' ? '60 days' : '1 month'
           }')::date AND ref.snap
             ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
-          GROUP BY f.spu_key${GOP_BAN ? '' : ', f.kho'}
+          GROUP BY f.spu_key${GOP_BAN ? '' : `, ${nhomKho('f.kho')}`}
         ),
         first_import AS (
           SELECT spu_key, kho, min(ngay) FILTER (WHERE coalesce(import_qty, 0) <> 0) AS ngay_nhap_dau
@@ -119,7 +124,7 @@ async function main() {
                  coalesce(max(m.don_30), 0)::numeric AS don_30
           FROM ${fq('fact_ton_kho_moi_nhat')} t
           JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-          LEFT JOIN metric m ON m.spu_key = t.spu_key${GOP_BAN ? '' : ' AND m.kho = t.kho'}
+          LEFT JOIN metric m ON m.spu_key = t.spu_key${GOP_BAN ? '' : ` AND m.kho = ${nhomKho('t.kho')}`}
           CROSS JOIN ref
           WHERE t.ngay = ref.snap
             ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : `AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = t.kho)`}
@@ -145,7 +150,7 @@ async function main() {
         FROM base b
         LEFT JOIN first_import fi ON fi.spu_key = b.spu_key AND fi.kho = b.kho
         CROSS JOIN ref
-        WHERE b.sl_30 = 0            -- Tồn xấu = không bán trong 30 ngày (VN: ở mọi kho; Global: tại kho đó)
+        WHERE b.sl_30 = 0            -- Tồn xấu = không bán trong 30 ngày (VN: ở mọi kho; Global: tại kho đó, hai kho Nhật tính chung)
         ON CONFLICT (ngay_snapshot, spu_key, kho) DO UPDATE SET
           ten_san_pham = EXCLUDED.ten_san_pham,
           ton_qty = EXCLUDED.ton_qty,

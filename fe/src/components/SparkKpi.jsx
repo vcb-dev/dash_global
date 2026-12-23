@@ -1,6 +1,6 @@
 import { fmt } from '../lib/format';
 
-function Sparkline({ values = [], color = '#5b4cdb' }) {
+function Sparkline({ values = [], color = '#5b4cdb', stretch = false }) {
   const w = 88;
   const h = 36;
   const nums = values.map((v) => Number(v) || 0);
@@ -19,7 +19,12 @@ function Sparkline({ values = [], color = '#5b4cdb' }) {
   const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const area = `${line} L${w},${h} L0,${h} Z`;
   return (
-    <svg className="kpi-spark" viewBox={`0 0 ${w} ${h}`} aria-hidden>
+    <svg
+      className="kpi-spark"
+      viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio={stretch ? 'none' : undefined}
+      aria-hidden
+    >
       <defs>
         <linearGradient id={`spark-fill-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.35" />
@@ -27,7 +32,7 @@ function Sparkline({ values = [], color = '#5b4cdb' }) {
         </linearGradient>
       </defs>
       <path d={area} fill={`url(#spark-fill-${color.replace('#', '')})`} />
-      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect={stretch ? 'non-scaling-stroke' : undefined} />
     </svg>
   );
 }
@@ -49,6 +54,7 @@ export default function SparkKpi({
   onClick,
   onDoubleClick,
   className = '',
+  sparkStretch = false,
 }) {
   const useDelta = delta != null;
   const metric = useDelta ? Number(delta) : pct;
@@ -113,7 +119,7 @@ export default function SparkKpi({
             </>
           )}
         </div>
-        <Sparkline values={spark} color={color} />
+        <Sparkline values={spark} color={color} stretch={sparkStretch} />
       </div>
     </div>
   );

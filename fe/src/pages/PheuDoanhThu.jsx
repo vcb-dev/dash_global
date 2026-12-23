@@ -342,11 +342,16 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
     {
       key: 'kho',
       label: 'Kho',
-      render: (r) => (
-        <button type="button" className="linkish" onClick={() => applyChartFilter({ kho: r.kho })}>
-          {r.kho}
-        </button>
-      ),
+      render: (r) =>
+        /CẢ 2 KHO/.test(r.kho || '') ? (
+          <span title="Gộp kho Nhật có VAT và không VAT. Muốn xem riêng từng kho thì chọn ở bộ lọc Kho phía trên.">
+            {r.kho}
+          </span>
+        ) : (
+          <button type="button" className="linkish" onClick={() => applyChartFilter({ kho: r.kho })}>
+            {r.kho}
+          </button>
+        ),
     },
     {
       key: 'dt_chot',
@@ -388,19 +393,21 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
   return (
     <div className="page-stack pheo-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      <div className="kpi-row kpi-row-3">
+      <div className="kpi-row kpi-row-3 pheo-kpis">
         <SparkKpi
-          label="DT chốt"
+          label="Doanh thu chốt"
           tip="Cùng Doanh thu Overview: fact analytics, lọc DV/hộp, giữ XIVANG."
           icon="▦"
           value={fmt.money(k.dt_chot)}
           color={C.chot}
+          sub={`${fmt.num(k.don_chot)} đơn`}
+          sparkStretch
           pct={trend.chot?.pct}
           spark={trend.chot?.spark || []}
           compareHint={compareHint}
         />
         <SparkKpi
-          label="DT xuất"
+          label="Doanh thu xuất"
           tip={
             isPhatSinh
               ? `${TIP_PHAT_SINH} Ngày xuất kho — hàng đi.`
@@ -409,12 +416,14 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           icon="↗"
           value={fmt.money(k.dt_xuat)}
           color={C.xuat}
+          sub={`${fmt.num(k.don_xuat)} đơn`}
+          sparkStretch
           pct={trend.xuat?.pct}
           spark={trend.xuat?.spark || []}
           compareHint={compareHint}
         />
         <SparkKpi
-          label="DT thành công"
+          label="Doanh thu thành công"
           tip={
             isPhatSinh
               ? `${TIP_PHAT_SINH} Ngày giao TC — đã giao, khách đã nhận.`
@@ -424,6 +433,8 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           tone="ok"
           value={fmt.money(k.dt_thanh_cong)}
           color={C.tc}
+          sub={`${fmt.num(k.don_thanh_cong)} đơn`}
+          sparkStretch
           pct={trend.thanh_cong?.pct}
           spark={trend.thanh_cong?.spark || []}
           compareHint={compareHint}

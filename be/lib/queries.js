@@ -8,6 +8,17 @@ function sqlTonKhoScope(alias = 't') {
   return '';
 }
 
+const KHO_NHAT_GOP = 'KHO NHẬT BẢN (CẢ 2 KHO)';
+
+/**
+ * Nhóm kho để xét bán được / tồn xấu. Global: hai kho Nhật (có VAT, không VAT) tính chung — bán ở kho này thì
+ * kho kia cũng coi là bán được, vì hàng nằm kho không VAT nhưng đơn thường ghi ở kho có VAT. Kho khác giữ nguyên.
+ */
+function sqlNhomKho(col) {
+  if (currentSchema() !== 'global') return col;
+  return `(CASE WHEN ${col} IN ('KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT') THEN '${KHO_NHAT_GOP}' ELSE ${col} END)`;
+}
+
 /** Lọc IN dim_spu cho KPI tồn: Sản phẩm, bỏ TG/DV (Hàng mới vẫn tính tồn nếu còn SL).
  *  Khi chip phân nhóm đang chọn → không auto-loại «Các sản phẩm khác» (tránh xung đột dimWhere). */
 /** Cột loại khỏi tồn: VN tách riêng (mã «SL bán âm» bỏ DT nhưng vẫn tính tồn); Global dùng chung cột DT. */
@@ -2804,9 +2815,9 @@ async function sanPham(q) {
     let topTonP = Promise.resolve({ rows: [] });
     if (asOf) {
       // Phân khúc tồn = SL 30n — chỉ lấy Tồn xấu (sl_30 = 0).
-      // Global: theo SPU × kho (giống tonKho). VN: gộp mọi kho theo SPU — mã còn bán ở kho khác thì không tính tồn xấu.
+      // Global: theo SPU × kho, hai kho Nhật tính chung (giống tonKho). VN: gộp mọi kho theo SPU — mã còn bán ở kho khác thì không tính tồn xấu.
       const gopKho = currentSchema() === 'vietnam';
-      const khoKey = (col) => (gopKho ? "''::text" : col);
+      const khoKey = (col) => (gopKho ? "''::text" : sqlNhomKho(col));
       const pTon = [asOf, from, to];
       let wTon = sqlTonKhoScope('t');
       let wSale = '';
@@ -2815,7 +2826,7 @@ async function sanPham(q) {
         wTon += ` AND t.kho = ${pushParams(pTon, q.kho)}`;
         wSale += ` AND f.kho = ${pushParams(pTon, q.kho)}`;
         // VN: số bán luôn gộp mọi kho, kể cả khi lọc 1 kho (lọc kho chỉ áp cho tồn).
-        if (!gopKho) wMetricKho = ` AND f.kho = ${pushParams(pTon, q.kho)}`;
+        if (!gopKho) wMetricKho += ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`${pushParams(pTon, q.kho)}::text`)}`;
       }
       const qNoPk = { ...q, phan_khuc: 'All' };
       wTon += dimWhere(qNoPk, pTon, 'd');
@@ -3010,7 +3021,7 @@ function tonKhoCte(q, asOf) {
   if (q.kho && q.kho !== 'All') {
     wTon += ` AND t.kho = ${pushParams(p, q.kho)}`;
     // VN: phân khúc luôn theo số bán gộp mọi kho, kể cả khi lọc 1 kho (lọc kho chỉ áp cho tồn).
-    if (currentSchema() !== 'vietnam') wMetricKho += ` AND f.kho = ${pushParams(p, q.kho)}`;
+    if (currentSchema() !== 'vietnam') wMetricKho += ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`${pushParams(p, q.kho)}::text`)}`;
   }
   const qNoPk = { ...q, phan_khuc: 'All' };
   wTon += dimWhere(qNoPk, p, 'd');
@@ -3020,8 +3031,8 @@ function tonKhoCte(q, asOf) {
     pkFilter = ` WHERE phan_khuc = ${pushParams(p, q.phan_khuc)}`;
   }
 
-  // VN: SL bán 30n gộp mọi kho theo SPU (mã còn bán ở kho khác thì không tồn xấu). Global: theo kho.
-  const mKho = currentSchema() === 'vietnam' ? (_c) => "''::text" : (c) => c;
+  // VN: SL bán 30n gộp mọi kho theo SPU (mã còn bán ở kho khác thì không tồn xấu). Global: theo kho, hai kho Nhật tính chung.
+  const mKho = currentSchema() === 'vietnam' ? (_c) => "''::text" : sqlNhomKho;
   // VN gộp tồn mọi kho theo SPU (1 dòng / mã); Global tách từng kho.
   const khoTon = currentSchema() === 'vietnam' ? `'${KHO_GOP_VN}'::text` : 't.kho';
   const baseCte = `
@@ -3162,7 +3173,7 @@ async function tonKhoCoTheBan(q, asOf) {
                coalesce(po.dang_ve, 0)::float AS dang_ve,
                CASE WHEN c.thieu_dm THEN 'Chưa có danh mục' ELSE ${sqlPkFromSlBan('m.sl_30', 'c.ten_san_pham', { kho: 'c.kho' })} END AS phan_khuc
         FROM ctb c
-        LEFT JOIN metric m ON m.spu_key = c.spu_key AND m.kho = c.kho
+        LEFT JOIN metric m ON m.spu_key = c.spu_key AND m.kho = ${sqlNhomKho('c.kho')}
         LEFT JOIN po ON po.spu_key = c.spu_key
       ) x ${wPk}
       ORDER BY x.khach_cho DESC, x.co_the_ban, x.spu_key`,
@@ -3176,6 +3187,13 @@ async function tonKhoCoTheBan(q, asOf) {
 function ganCoTheBan(rows, ctb) {
   if (!ctb) return rows;
   const m = new Map(ctb.rows.map((r) => [`${r.kho}|${r.spu_key}`, r]));
+  // Dòng gộp hai kho Nhật → cộng «có thể bán» của cả hai.
+  for (const r of ctb.rows) {
+    if (r.kho !== 'KHO NHẬT BẢN' && r.kho !== 'KHO NHẬT BẢN KHÔNG VAT') continue;
+    const k = `${KHO_NHAT_GOP}|${r.spu_key}`;
+    const cu = m.get(k) || { co_the_ban: 0, khach_cho: 0 };
+    m.set(k, { co_the_ban: cu.co_the_ban + r.co_the_ban, khach_cho: cu.khach_cho + r.khach_cho });
+  }
   return rows.map((r) => {
     const x = m.get(`${r.kho}|${r.spu_key}`);
     return { ...r, co_the_ban: x ? x.co_the_ban : 0, khach_cho: x ? x.khach_cho : 0 };
@@ -3290,7 +3308,9 @@ async function tonKho(q) {
                     coalesce(po.dang_ve, 0)::float AS dang_ve
              FROM metric m
              JOIN ${fq('dim_spu')} d ON d.spu_key = m.spu_key
-             LEFT JOIN base b ON b.spu_key = m.spu_key AND b.kho = ${khoTop}
+             LEFT JOIN (
+               SELECT spu_key, ${sqlNhomKho('kho')} AS kho, sum(sl) AS sl, sum(gt) AS gt FROM base GROUP BY 1, 2
+             ) b ON b.spu_key = m.spu_key AND b.kho = ${khoTop}
              LEFT JOIN po ON po.spu_key = m.spu_key
              WHERE m.sl_30 >= 30 ${wTopBan}
              ORDER BY m.sl_30 DESC, m.spu_key
@@ -3497,6 +3517,7 @@ async function hangDangVe(q) {
       else if (q.flag_eta === 'Sắp đến hạn') {
         where += ` AND po.han_giao >= CURRENT_DATE AND po.han_giao <= CURRENT_DATE + 7`;
       } else if (q.flag_eta === 'Còn hạn') where += ` AND po.han_giao > CURRENT_DATE + 7`;
+      else if (q.flag_eta === 'Chưa có hạn') where += ` AND po.han_giao IS NULL`;
     }
 
     // 4 query dưới đây độc lập (cùng đọc fact_po_moi_nhat, p đã dựng xong) →
@@ -3508,7 +3529,8 @@ async function hangDangVe(q) {
              coalesce(sum(po.so_luong_con_thieu) FILTER (WHERE po.han_giao < CURRENT_DATE),0)::float AS qua_han,
              coalesce(sum(po.so_luong_con_thieu) FILTER (
                WHERE po.han_giao >= CURRENT_DATE AND po.han_giao <= CURRENT_DATE + 7),0)::float AS sap_han,
-             coalesce(sum(po.so_luong_con_thieu) FILTER (WHERE po.han_giao > CURRENT_DATE + 7),0)::float AS con_han
+             coalesce(sum(po.so_luong_con_thieu) FILTER (WHERE po.han_giao > CURRENT_DATE + 7),0)::float AS con_han,
+             coalesce(sum(po.so_luong_con_thieu) FILTER (WHERE po.han_giao IS NULL),0)::float AS chua_han
       FROM ${fq('fact_po_moi_nhat')} po
       LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = po.spu_key
       WHERE coalesce(po.so_luong_con_thieu,0) > 0 ${where}`,
@@ -3552,6 +3574,7 @@ async function hangDangVe(q) {
              po.so_luong_con_thieu::float AS dang_ve,
              d.phan_khuc,
              CASE
+               WHEN po.han_giao IS NULL THEN 'Chưa có hạn'
                WHEN po.han_giao < CURRENT_DATE THEN 'Quá hạn'
                WHEN po.han_giao <= CURRENT_DATE + 7 THEN 'Sắp đến hạn'
                ELSE 'Còn hạn'
@@ -3695,9 +3718,11 @@ async function hanhDong(q) {
     const p = [from, to, asOf, ky.tu_ngay_30, ky.den_ngay_30];
     let khoSqlT = '';
     let khoSqlF = '';
+    let khoSqlBan = ''; // xét bán được: hai kho Nhật tính chung
     if (q.kho && q.kho !== 'All') {
       khoSqlT = ` AND t.kho = $${p.length + 1}`;
       khoSqlF = ` AND f.kho = $${p.length + 1}`;
+      khoSqlBan = ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`$${p.length + 1}::text`)}`;
       p.push(q.kho);
     }
     const extra = [];
@@ -3723,27 +3748,27 @@ async function hanhDong(q) {
       await c.query(
         `
       WITH metric_chot AS (
-        SELECT f.spu_key, ${gopKho ? '' : 'f.kho,'}
+        SELECT f.spu_key, ${gopKho ? '' : `${sqlNhomKho('f.kho')} AS kho,`}
                ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$5', 'd.ten_san_pham', 'f.kho')} AS sl_30,
                ${sqlSumSlInPkWindow('f.don_chot', 'f.ngay', '$5', 'd.ten_san_pham', 'f.kho')} AS don_30
                ${gopKho ? `, bool_or(${sqlKhoCheTac('f.kho')}) AS co_kho_che_tac` : ''}
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE ${sqlMetricBanOuterWhere('f.ngay', '$5')}
-          ${gopKho ? '' : khoSqlF}
+          ${gopKho ? '' : khoSqlBan}
           ${sqlTonKhoScope('f')}
           ${loaiTru('f')}
-        GROUP BY f.spu_key${gopKho ? '' : ', f.kho'}
+        GROUP BY f.spu_key${gopKho ? '' : `, ${sqlNhomKho('f.kho')}`}
       ),
       ton AS (
-        SELECT t.spu_key, ${gopKho ? 'NULL::text AS kho' : 't.kho'},
+        SELECT t.spu_key, ${gopKho ? 'NULL::text AS kho' : `${sqlNhomKho('t.kho')} AS kho`},
                sum(t.inventory_qty)::float AS ton_sl,
                sum(t.inventory_value)::float AS ton_gt
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         WHERE t.ngay = $3::date ${khoSqlT}
           ${sqlTonKhoScope('t')}
           ${loaiTru('t')}
-        GROUP BY t.spu_key${gopKho ? '' : ', t.kho'}
+        GROUP BY t.spu_key${gopKho ? '' : `, ${sqlNhomKho('t.kho')}`}
         HAVING sum(t.inventory_qty) <> 0
       ),
       pk AS (
@@ -3765,7 +3790,7 @@ async function hanhDong(q) {
       ),
       -- Đơn chốt & DT lấy theo bộ lọc Từ ngày → Đến ngày ($1..$2)
       ban AS (
-        SELECT f.spu_key, ${gopKho ? '' : 'f.kho,'}
+        SELECT f.spu_key, ${gopKho ? '' : `${sqlNhomKho('f.kho')} AS kho,`}
                sum(f.order_revenue_vnd)::float AS dt,
                sum(f.so_luong)::float AS sl,
                coalesce(sum(f.don_chot), 0)::float AS don
@@ -3773,7 +3798,7 @@ async function hanhDong(q) {
         WHERE f.ngay BETWEEN $1::date AND $2::date ${khoSqlF}
           ${sqlTonKhoScope('f')}
           ${loaiTru('f')}
-        GROUP BY f.spu_key${gopKho ? '' : ', f.kho'}
+        GROUP BY f.spu_key${gopKho ? '' : `, ${sqlNhomKho('f.kho')}`}
       ),
       po AS (
         SELECT po.spu_key, sum(po.so_luong_con_thieu)::float AS dang_ve
@@ -3873,7 +3898,7 @@ async function hanhDong(q) {
       snapshots: kyRows,
       note: gopKho
         ? `Phân khúc theo SL bán gộp mọi kho còn lại (trừ hết kho trong kho_loai_tru) tại ${ky.ky_label} (${ky.tu_ngay_30}→${ky.den_ngay_30}). Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`
-        : `Phân khúc theo SL 30n TỪNG KHO tại ${ky.ky_label} (${ky.tu_ngay_30}→${ky.den_ngay_30}). Thái/Nhật tách riêng — bán Nhật không gỡ tồn xấu Thái. Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`,
+        : `Phân khúc theo SL 30n TỪNG KHO tại ${ky.ky_label} (${ky.tu_ngay_30}→${ky.den_ngay_30}). Hai kho Nhật tính chung, Thái tách riêng — bán Nhật không gỡ tồn xấu Thái. Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`,
       banChay: pack(uuTien),
       tonXau: pack(rows.filter((r) => r.phan_khuc === 'Tồn xấu')),
       banCham: pack(rows.filter((r) => r.phan_khuc === 'Bán chậm')),
@@ -4832,12 +4857,13 @@ async function dayTonXau(q) {
           ky_trong_thang: kyLabelOf(d),
           is_30d: d === snap30,
           days_window: diffDays(d, asOf),
-          so_ma: sv ? Number(sv.so_ma) || 0 : null,
+          // Global: số mã lưu lúc chốt đếm theo từng kho Nhật riêng, khác cách tính chung → chỉ hiện ở kỳ đang xem.
+          so_ma: sv && currentSchema() === 'vietnam' ? Number(sv.so_ma) || 0 : null,
           so_ma_da_day: null,
         };
       });
 
-    // Global: cohort SPU × kho. Việt Nam: gộp mọi kho theo SPU (không tách từng kho).
+    // Global: cohort SPU × kho, hai kho Nhật gộp làm một. Việt Nam: gộp mọi kho theo SPU (không tách từng kho).
     const perKho = currentSchema() !== 'vietnam';
 
     // $1 = snap, $2 = asOf
@@ -4848,8 +4874,9 @@ async function dayTonXau(q) {
     if (q.kho && q.kho !== 'All') {
       const kp = pushParams(p, q.kho);
       khoWhereT = ` AND t.kho = ${kp}`;
-      khoWhereF = ` AND f.kho = ${kp}`;
-      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${kp}` : ` AND ct.kho = ${kp}`;
+      // Lọc 1 kho Nhật: tồn lấy đúng kho đó, số bán lấy chung cả hai kho Nhật.
+      khoWhereF = ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`${kp}::text`)}`;
+      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${kp}` : ` AND ${sqlNhomKho('ct.kho')} = ${sqlNhomKho(`${kp}::text`)}`;
     }
 
     let dimExtraWhere = '';
@@ -4890,13 +4917,13 @@ async function dayTonXau(q) {
         : `
       metric_before AS MATERIALIZED (
         SELECT f.spu_key,
-               ${perKho ? 'f.kho,' : "''::text AS kho,"}
+               ${perKho ? `${sqlNhomKho('f.kho')} AS kho,` : "''::text AS kho,"}
                ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')}
           ${sqlTonKhoScope('f')} ${khoWhereF}
-        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
+        GROUP BY f.spu_key${perKho ? `, ${sqlNhomKho('f.kho')}` : ''}
       )`;
 
     const banAndDonCte =
@@ -4935,7 +4962,7 @@ async function dayTonXau(q) {
         : `
       ban_sau AS MATERIALIZED (
         SELECT f.spu_key,
-               ${perKho ? 'f.kho,' : "''::text AS kho,"}
+               ${perKho ? `${sqlNhomKho('f.kho')} AS kho,` : "''::text AS kho,"}
                coalesce(sum(f.so_luong), 0)::float AS sl_ban_sau_chot,
                coalesce(sum(f.order_revenue_vnd), 0)::float AS dt_sau_chot,
                0::float AS sl_xuat_huy,
@@ -4943,11 +4970,11 @@ async function dayTonXau(q) {
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
         WHERE f.ngay > $1::date AND f.ngay <= $2::date
           ${sqlTonKhoScope('f')} ${khoWhereF}
-        GROUP BY f.spu_key${perKho ? ', f.kho' : ''}
+        GROUP BY f.spu_key${perKho ? `, ${sqlNhomKho('f.kho')}` : ''}
       ),
       don_sau AS MATERIALIZED (
         SELECT ct.spu_key,
-               ${perKho ? 'ct.kho,' : "''::text AS kho,"}
+               ${perKho ? `${sqlNhomKho('ct.kho')} AS kho,` : "''::text AS kho,"}
                count(DISTINCT ct.order_id) FILTER (
                  WHERE o.trang_thai_ten NOT IN ('canceled', 'returned')
                )::float AS don_chot_sau_chot
@@ -4955,7 +4982,7 @@ async function dayTonXau(q) {
         JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
         WHERE ct.ngay > $1::date AND ct.ngay <= $2::date
           ${sqlTonKhoScope('ct')} ${khoWhereDon}
-        GROUP BY ct.spu_key${perKho ? ', ct.kho' : ''}
+        GROUP BY ct.spu_key${perKho ? `, ${sqlNhomKho('ct.kho')}` : ''}
       )`;
 
     const allRows = (
@@ -4964,13 +4991,13 @@ async function dayTonXau(q) {
       WITH ${metricBeforeCte},
       ton_snap AS MATERIALIZED (
         SELECT t.spu_key,
-               ${perKho ? 't.kho,' : "''::text AS kho,"}
+               ${perKho ? `${sqlNhomKho('t.kho')} AS kho,` : "''::text AS kho,"}
                sum(t.inventory_qty)::float AS ton_luc_chot,
                sum(t.inventory_value)::float AS gt_luc_chot
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         WHERE t.ngay = $1::date
           ${sqlTonKhoScope('t')} ${khoWhereT}
-        GROUP BY t.spu_key${perKho ? ', t.kho' : ''}
+        GROUP BY t.spu_key${perKho ? `, ${sqlNhomKho('t.kho')}` : ''}
         HAVING sum(t.inventory_qty) > 0
       ),
       cohort AS MATERIALIZED (
@@ -4988,13 +5015,13 @@ async function dayTonXau(q) {
       ${banAndDonCte},
       ton_end AS MATERIALIZED (
         SELECT t.spu_key,
-               ${perKho ? 't.kho,' : "''::text AS kho,"}
+               ${perKho ? `${sqlNhomKho('t.kho')} AS kho,` : "''::text AS kho,"}
                sum(t.inventory_qty)::float AS ton_hien_tai,
                sum(t.inventory_value)::float AS gt_hien_tai
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         WHERE t.ngay = $2::date
           ${sqlTonKhoScope('t')} ${khoWhereT}
-        GROUP BY t.spu_key${perKho ? ', t.kho' : ''}
+        GROUP BY t.spu_key${perKho ? `, ${sqlNhomKho('t.kho')}` : ''}
         HAVING sum(t.inventory_qty) <> 0
       )
       SELECT c.spu_key,
@@ -5039,6 +5066,29 @@ async function dayTonXau(q) {
       )
     ).rows;
 
+    // Số mã còn tồn ở từng kho tại ngày chốt: kho không có mã tồn xấu vẫn hiện trên trang (0 mã), không bị ẩn.
+    const maTonKho = perKho
+      ? (
+          await c.query(
+            `SELECT ts.kho, count(*)::int AS so_ma_con_ton
+             FROM (
+               SELECT t.spu_key, ${sqlNhomKho('t.kho')} AS kho
+               FROM ${fq('fact_ton_kho_moi_nhat')} t
+               WHERE t.ngay = $1::date AND $2::date IS NOT NULL
+                 ${sqlTonKhoScope('t')} ${khoWhereT}
+               GROUP BY 1, 2
+               HAVING sum(t.inventory_qty) > 0
+             ) ts
+             JOIN ${fq('dim_spu')} d ON d.spu_key = ts.spu_key
+             WHERE coalesce(d.phan_khuc, '') <> 'Xi'
+               ${sqlTonKhoDimIn('d', 'ts')}
+               ${dimExtraWhere}
+             GROUP BY ts.kho`,
+            p
+          )
+        ).rows
+      : [];
+
     const activeSnapIdx = snapshots.findIndex((s) => s.ngay_snapshot === snap);
     if (activeSnapIdx >= 0) {
       snapshots[activeSnapIdx].so_ma = allRows.length;
@@ -5054,25 +5104,31 @@ async function dayTonXau(q) {
           : allRows;
 
     const khoMap = new Map();
+    const khoRong = (kho) => ({
+      kho,
+      so_ma: 0,
+      so_ma_da_day: 0,
+      so_ma_chua_day: 0,
+      ton_luc_chot: 0,
+      gt_luc_chot: 0,
+      don_chot: 0,
+      sl_ban_sau_chot: 0,
+      sl_day_ban: 0,
+      gt_da_day: 0,
+      dt_sau_chot: 0,
+      ton_hien_tai: 0,
+      gt_hien_tai: 0,
+      sl_giam_ton: 0,
+      gt_giam_ton: 0,
+      so_ma_con_ton: 0,
+      so_ma_xau: 0,
+    });
+    for (const m of maTonKho) khoMap.set(m.kho, { ...khoRong(m.kho), so_ma_con_ton: m.so_ma_con_ton });
+    // so_ma_xau: đếm trước khi lọc trạng thái, để phân biệt «kho không có tồn xấu» với «lọc không ra dòng nào».
+    for (const r of allRows) if (khoMap.has(r.kho)) khoMap.get(r.kho).so_ma_xau += 1;
     for (const r of rows) {
       if (!r.kho) continue;
-      const cur = khoMap.get(r.kho) || {
-        kho: r.kho,
-        so_ma: 0,
-        so_ma_da_day: 0,
-        so_ma_chua_day: 0,
-        ton_luc_chot: 0,
-        gt_luc_chot: 0,
-        don_chot: 0,
-        sl_ban_sau_chot: 0,
-        sl_day_ban: 0,
-        gt_da_day: 0,
-        dt_sau_chot: 0,
-        ton_hien_tai: 0,
-        gt_hien_tai: 0,
-        sl_giam_ton: 0,
-        gt_giam_ton: 0,
-      };
+      const cur = khoMap.get(r.kho) || khoRong(r.kho);
       cur.so_ma += 1;
       if (r.trang_thai_day === 'Đã đẩy') cur.so_ma_da_day += 1;
       else cur.so_ma_chua_day += 1;
@@ -5135,7 +5191,7 @@ async function dayTonXau(q) {
       kpi,
       byKho: perKho ? byKho : [],
       rows,
-      note: `${perKho ? `Cohort tồn xấu theo SPU × kho tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc tại đúng kho)` : `Cohort tồn xấu theo SPU, gộp mọi kho, tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc)`} — đo đẩy ${snap} → ${asOf} (${daysWindow} ngày). Chế tác: 60n chỉ khi kho chế tác + tên (CHẾ TÁC).`,
+      note: `${perKho ? `Cohort tồn xấu theo SPU × kho tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc tại kho đó; hai kho Nhật tính chung)` : `Cohort tồn xấu theo SPU, gộp mọi kho, tại ${snap} (tồn > 0, không bán trong cửa sổ phân khúc)`} — đo đẩy ${snap} → ${asOf} (${daysWindow} ngày). Chế tác: 60n chỉ khi kho chế tác + tên (CHẾ TÁC).`,
     };
   });
 }
@@ -5965,8 +6021,7 @@ async function pheoDoanhThu(q) {
       chotByKhoParams = pKhoDt;
       chotByKhoSql = `
         SELECT f.kho,
-               sum(f.order_revenue_vnd)::float AS dt_chot,
-               sum(f.don_chot)::float AS don_chot
+               sum(f.order_revenue_vnd)::float AS dt_chot
         FROM ${sqlNguonDtTheoMa()} f
         ${dimKho.join}
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ffKho.where}
@@ -5991,9 +6046,25 @@ async function pheoDoanhThu(q) {
     const pKhoHoan = [from, to];
     const whereKhoHoan = orderExtraWhere(pKhoHoan, BO_SLICE);
 
-    const [bySpuRes, chotKhoRes, xuatKhoRes, tcKhoRes, hoanKhoRes] = await Promise.all([
+    // Theo ngày phát sinh: đếm mỗi đơn một lần (cộng theo mã sẽ đếm trùng đơn mua nhiều mã), cùng điều kiện ô KPI.
+    const pKhoDon = [from, to];
+    const whereKhoDon = orderExtraWhere(pKhoDon, BO_SLICE);
+
+    const [bySpuRes, chotKhoRes, donKhoRes, xuatKhoRes, tcKhoRes, hoanKhoRes] = await Promise.all([
       dbQuery(bySpuSql, pSpu),
       dbQuery(chotByKhoSql, chotByKhoParams),
+      doTheo === 'nhom_don'
+        ? { rows: [] }
+        : dbQuery(
+            `
+      SELECT o.kho, count(*)::int AS don_chot
+      FROM ${fq('fact_don_hang_moi_nhat')} o
+      WHERE o.ngay BETWEEN $1::date AND $2::date
+        AND ${sqlOrderOverviewDtChotPred('o')}
+        ${whereKhoDon}
+      GROUP BY o.kho`,
+            pKhoDon
+          ),
       dbQuery(
         `
       SELECT o.kho,
@@ -6035,7 +6106,10 @@ async function pheoDoanhThu(q) {
     const hoanByKho = hoanKhoRes.rows;
 
     const khoMap = new Map();
-    const ensureKho = (kho) => {
+    // Global, không lọc kho: hai kho Nhật chung một dòng (đơn chốt ghi ở kho có VAT nhưng xuất từ kho không VAT).
+    const gopNhat = currentSchema() === 'global' && !(q.kho && q.kho !== 'All');
+    const ensureKho = (khoGoc) => {
+      const kho = gopNhat && ['KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT'].includes(khoGoc) ? KHO_NHAT_GOP : khoGoc;
       if (!khoMap.has(kho)) {
         khoMap.set(kho, {
           kho,
@@ -6053,23 +6127,24 @@ async function pheoDoanhThu(q) {
     };
     for (const r of chotByKho) {
       const cur = ensureKho(r.kho);
-      cur.dt_chot = r.dt_chot || 0;
-      cur.don_chot = r.don_chot || 0;
+      cur.dt_chot += Number(r.dt_chot) || 0;
+      cur.don_chot += Number(r.don_chot) || 0;
     }
+    for (const r of donKhoRes.rows) ensureKho(r.kho).don_chot += Number(r.don_chot) || 0;
     for (const r of xuatByKho) {
       const cur = ensureKho(r.kho);
-      cur.dt_xuat = r.dt_xuat || 0;
-      cur.don_xuat = r.don_xuat || 0;
+      cur.dt_xuat += Number(r.dt_xuat) || 0;
+      cur.don_xuat += Number(r.don_xuat) || 0;
     }
     for (const r of tcByKho) {
       const cur = ensureKho(r.kho);
-      cur.dt_thanh_cong = r.dt_thanh_cong || 0;
-      cur.don_thanh_cong = r.don_thanh_cong || 0;
+      cur.dt_thanh_cong += Number(r.dt_thanh_cong) || 0;
+      cur.don_thanh_cong += Number(r.don_thanh_cong) || 0;
     }
     for (const r of hoanByKho) {
       const cur = ensureKho(r.kho);
-      cur.dt_hoan = r.dt_hoan || 0;
-      cur.don_hoan = r.don_hoan || 0;
+      cur.dt_hoan += Number(r.dt_hoan) || 0;
+      cur.don_hoan += Number(r.don_hoan) || 0;
     }
     const byKho = [...khoMap.values()]
       .map((r) => ({
