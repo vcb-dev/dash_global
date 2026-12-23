@@ -22,7 +22,7 @@ function viDate(ymd) {
 
 function toCsv(rows) {
   const head = [
-    'Thứ tự', 'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Đang về',
+    'Thứ tự', 'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Khách chờ', 'Đang về', 'PO nháp',
     'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo mã gốc',
   ];
   const esc = (v) => {
@@ -31,7 +31,7 @@ function toCsv(rows) {
   };
   const lines = rows.map((r) =>
     [
-      r.stt, r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.co_the_ban ?? '', r.dang_ve,
+      r.stt, r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.co_the_ban ?? '', r.don_khach, r.dang_ve, r.po_nhap,
       r.b30, r.du_bao.toFixed(1), r.can_dat, r.sl_dat, r.eta ? viDate(r.eta) : '', r.ghi_chu, r.canh_bao,
     ].map(esc).join(',')
   );
@@ -90,7 +90,8 @@ function buildColumns(T, snap = {}) {
   const canDatText = (r) =>
     [
       `Tồn mục tiêu khi hàng về = ISR mục tiêu ${n1(r.isr_mt)} × dự báo ${n1(r.du_bao)} = ${n1(r.ton_mt)}`,
-      `Cần đặt = làm tròn lên(${n1(r.ton_mt)} + đơn khách ${n0(r.don_khach)} − tồn ${n0(r.ton)} − đang về ${n0(r.dang_ve)})`,
+      `Bán trong ${sx} ngày chờ hàng = ${n1(r.ban_cho)}`,
+      `Cần đặt = làm tròn lên(${n1(r.ban_cho)} + ${n1(r.ton_mt)} + khách chờ ${n0(r.don_khach)} − tồn ${n0(r.ton)} − đang về ${n0(r.dang_ve)} − PO nháp ${n0(r.po_nhap)})`,
       `= ${n0(r.can_dat)}`,
     ].join('\n');
   const slDatText = (r) => {
@@ -151,7 +152,7 @@ function buildColumns(T, snap = {}) {
     {
       key: 'co_the_ban',
       label: 'Có thể bán',
-      tip: 'Sapo «Có thể bán» = tồn − hàng đang giữ cho đơn, cộng 6 chi nhánh. Chỉ để xem, SL đặt vẫn tính theo Tồn SKU.',
+      tip: 'Sapo «Có thể bán» = tồn − hàng đang giữ cho đơn, cộng 6 chi nhánh. Số âm là khách đã đặt mà chưa có hàng, được cộng vào Cần đặt (cột Khách chờ).',
       sort: true,
       className: 'num',
       render: (r) => (
@@ -167,12 +168,28 @@ function buildColumns(T, snap = {}) {
       ),
     },
     {
+      key: 'don_khach',
+      label: 'Khách chờ',
+      sort: true,
+      className: 'num',
+      tip: 'Khách đã đặt mà chưa có hàng = phần «Có thể bán» bị âm trên Sapo.',
+      render: (r) => n0(r.don_khach),
+    },
+    {
       key: 'dang_ve',
       label: 'Đang về',
       sort: true,
       className: 'num',
       tip: 'PO trạng thái Đã đặt hàng / Nhận một phần — cột Số lượng còn thiếu.',
       render: (r) => n0(r.dang_ve),
+    },
+    {
+      key: 'po_nhap',
+      label: 'PO nháp',
+      sort: true,
+      className: 'num',
+      tip: 'PO còn ở trạng thái Nháp — trừ vào Cần đặt để không đặt trùng.',
+      render: (r) => n0(r.po_nhap),
     },
     {
       key: 'b30',
@@ -195,7 +212,7 @@ function buildColumns(T, snap = {}) {
       label: 'Cần đặt',
       sort: true,
       className: 'num',
-      tip: `Cần đặt = làm tròn lên(tồn mục tiêu + đơn khách − tồn − đang về).\nTồn mục tiêu = ISR mục tiêu (bán chạy ${T.isr_mt_ban_chay}, bán thường ${T.isr_mt_ban_thuong}) × dự báo.`,
+      tip: `Cần đặt = làm tròn lên(bán trong ${sx} ngày chờ hàng + tồn mục tiêu + khách chờ − tồn − đang về − PO nháp).\nMã gốc tồn nhiều thì không đặt.\nTồn mục tiêu = ISR mục tiêu (bán chạy ${T.isr_mt_ban_chay}, bán thường ${T.isr_mt_ban_thuong}) × dự báo.`,
       render: (r) => <Why text={canDatText(r)}>{n0(r.can_dat)}</Why>,
     },
     {
@@ -261,7 +278,7 @@ function DuKienNhap({ filters }) {
       <p className="page-note dkn-note">
         Bán 30 ngày {viDate(ky.tu30)} → {viDate(ky.den)} (đã trừ hàng trả
         {data.nguon_hang_tra === 'sapo_api' ? ' theo Sapo' : ''}) · Tồn kho ngày {viDate(data.ton_snapshot)} · 6 chi nhánh ·
-        Đơn khách chưa có tồn: chưa có nguồn (tính 0).
+        Khách chờ hàng lấy từ «Có thể bán» âm trên Sapo · Mã tồn nhiều không đặt.
         {data.ngay_moc_theo_loc
           ? ` Tính theo ngày cuối bộ lọc; «Có thể bán» và hàng đang về là số hiện tại${data.co_the_ban_snapshot ? ` (${viDate(data.co_the_ban_snapshot)})` : ''}.`
           : ''}

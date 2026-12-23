@@ -8,6 +8,8 @@ const XLSX = require('xlsx');
 // Usage: node scripts/import_po.js <excel> [--team=all|global|vietnam]
 // Team đặt hàng có chữ "global" (không phân biệt hoa thường) → global; còn lại → vietnam.
 // Mặc định --team=all: nạp một file Excel vào cả hai schema.
+// --ngay=YYYY-MM-DD: ngày snapshot (mặc định lấy từ tên file). --dry: chỉ đọc + in tổng, không ghi gì.
+// Đọc được 2 mẫu: «Danh_Sach_PO…» (Team đặt hàng, Số lượng đặt…) và «Chi tiet PO…» (Team order, SL đặt…).
 const args = process.argv.slice(2);
 const excelPath = args.find((a) => !a.startsWith('--')) ||
   'd:/GLOBAL/Danh_Sach_PO_85_PO_2026-11-18.xlsx';
@@ -17,6 +19,22 @@ if (!['global', 'vietnam', 'all'].includes(teamArg)) {
   console.error('--team phải là all, global hoặc vietnam');
   process.exit(2);
 }
+
+const DRY = args.includes('--dry');
+const ngayArg = (args.find((a) => a.startsWith('--ngay=')) || '').split('=')[1] || null;
+if (ngayArg && !/^\d{4}-\d{2}-\d{2}$/.test(ngayArg)) {
+  console.error('--ngay phải dạng YYYY-MM-DD');
+  process.exit(2);
+}
+
+/** Lấy ô theo tên cột đầu tiên có trong dòng (2 mẫu file đặt tên khác nhau). */
+function cell(r, ...names) {
+  for (const n of names) if (r[n] !== undefined && r[n] !== null) return r[n];
+  return null;
+}
+/** Quy tên của mẫu «Chi tiet PO» về tên cũ — dash lọc theo «Đã đặt hàng» / «Nhận một phần». */
+const TRANG_THAI = { 'Đang đặt hàng': 'Đã đặt hàng', 'Nháp': 'Nháp / Chờ duyệt' };
+const LOAI_DON = { 'Trong nước': 'Sản xuất VN (SX)', 'Nhập Khẩu': 'Nhập khẩu (NK)' };
 
 function poTeamFromCell(v) {
   const team = String(v || '').replace(/^—$/, '').trim();
@@ -39,6 +57,10 @@ function getSpuKey(spu, sku) {
 
 function parseDate(v) {
   if (v == null || v === '' || v === '—') return null;
+  if (typeof v === 'number') {
+    const d = XLSX.SSF.parse_date_code(v); // ô ngày thật của Excel (số serial)
+    return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : null;
+  }
   const s = String(v).trim();
   let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
@@ -62,11 +84,11 @@ function csvEscape(v) {
 }
 
 const snapFromName = path.basename(excelPath).match(/(\d{4}-\d{2}-\d{2})/);
-const ngaySnapshot = snapFromName ? snapFromName[1] : new Date().toISOString().slice(0, 10);
+const ngaySnapshot = ngayArg ? ngayArg : snapFromName ? snapFromName[1] : new Date().toISOString().slice(0, 10);
 
 const wb = XLSX.readFile(excelPath);
 const sheet = wb.Sheets[wb.SheetNames[0]];
-const raw = XLSX.utils.sheet_to_json(sheet, { defval: null, raw: false });
+const raw = XLSX.utils.sheet_to_json(sheet, { defval: null, raw: true });
 
 const cols = [
   'ngay', 'ma_po', 'loai_don', 'trang_thai', 'ngay_tao', 'ngay_dat', 'han_giao',
@@ -79,7 +101,7 @@ const rowsGlobal = [];
 const rowsVietnam = [];
 const dimExtra = new Map(); // spu_key → { ten, goc }
 for (const r of raw) {
-  const { team, isGlobal } = poTeamFromCell(r['Team đặt hàng']);
+  const { team, isGlobal } = poTeamFromCell(cell(r, 'Team đặt hàng', 'Team order'));
   const sku = String(r['Mã SKU'] || '').trim();
   const goc = String(r['Mã SP gốc'] || '').trim();
   const spuKey = getSpuKey(goc, sku);
@@ -88,15 +110,15 @@ for (const r of raw) {
   const row = {
     ngay: ngaySnapshot,
     ma_po: String(r['Mã PO'] || '').trim(),
-    loai_don: String(r['Loại đơn (NK/SX)'] || '').trim(),
-    trang_thai: String(r['Trạng thái'] || '').trim(),
+    loai_don: ((v) => LOAI_DON[v] || v)(String(cell(r, 'Loại đơn (NK/SX)', 'Loại đơn') || '').trim()),
+    trang_thai: ((v) => TRANG_THAI[v] || v)(String(r['Trạng thái'] || '').trim()),
     ngay_tao: parseDate(r['Ngày tạo']),
     ngay_dat: parseDate(r['Ngày đặt hàng']),
     han_giao: parseDate(r['Hạn giao (ETA)']),
     nha_cung_cap: String(r['Nhà cung cấp'] || '').trim(),
     ma_ncc: String(r['Mã NCC'] || '').trim(),
     nguoi_tao: String(r['Người tạo'] || '').trim(),
-    nguoi_phu_trach: String(r['Người phụ trách'] || '').trim(),
+    nguoi_phu_trach: String(cell(r, 'Người phụ trách', 'Nhân viên phụ trách') || '').trim(),
     team_dat_hang: team,
     ghi_chu_po: String(r['Ghi chú PO'] || '').replace(/^—$/, '').trim(),
     sku,
@@ -104,9 +126,9 @@ for (const r of raw) {
     ten_san_pham: ten,
     ma_sp_goc: goc,
     phan_loai_bien_the: String(r['Phân loại / Biến thể'] || '').trim(),
-    so_luong_dat: num(r['Số lượng đặt']),
-    so_luong_da_nhan: num(r['Số lượng đã nhận']),
-    so_luong_con_thieu: num(r['Số lượng còn thiếu']),
+    so_luong_dat: num(cell(r, 'Số lượng đặt', 'SL đặt')),
+    so_luong_da_nhan: num(cell(r, 'Số lượng đã nhận', 'Thực nhận')),
+    so_luong_con_thieu: num(cell(r, 'Số lượng còn thiếu', 'Còn thiếu')),
     thong_so_ky_thuat: String(r['Thông số kỹ thuật'] || '').trim(),
   };
   if (isGlobal) rowsGlobal.push(row);
@@ -117,6 +139,23 @@ for (const r of raw) {
     if (!e.ten && ten) e.ten = ten;
     if (goc && !String(e.goc).split('|').includes(goc)) e.goc = [e.goc, goc].filter(Boolean).join('|');
   }
+}
+
+if (DRY) {
+  for (const [name, rs] of [['global', rowsGlobal], ['vietnam', rowsVietnam]]) {
+    const g = {};
+    for (const r of rs) {
+      const x = (g[r.trang_thai] = g[r.trang_thai] || { po: new Set(), dong: 0, con_thieu: 0 });
+      x.po.add(r.ma_po); x.dong++; x.con_thieu += r.so_luong_con_thieu;
+    }
+    console.log(`[dry] ${name} ngày ${ngaySnapshot}: ${rs.length} dòng`);
+    for (const [k, x] of Object.entries(g)) console.log(`   ${k}: ${x.po.size} PO, ${x.dong} dòng, còn thiếu ${x.con_thieu}`);
+    if (rs[0]) console.log('   mẫu:', JSON.stringify(rs[rs.length - 1]));
+  }
+  const all = [...rowsGlobal, ...rowsVietnam];
+  const keys = all.map((r) => `${r.ma_po}|${r.sku}`);
+  console.log(`[dry] đọc ${raw.length} dòng, nhận ${all.length}, trùng PO+SKU ${keys.length - new Set(keys).size}, không có tên ${all.filter((r) => !r.ten_san_pham).length}`);
+  process.exit(0);
 }
 
 const rowsForMode =

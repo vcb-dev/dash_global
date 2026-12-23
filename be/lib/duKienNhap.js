@@ -6,14 +6,17 @@
  *  - Hàng trả lại: Sapo Admin API /order_returns (DB chưa đủ); thiếu key Sapo → ước từ fact_order.ngay_hoan.
  *  - Tồn kho: fact_inventory snapshot mới nhất, cộng 6 chi nhánh như Tham_so (tồn âm = 0).
  *  - Đang về + ETA: fact_po_moi_nhat (Đã đặt hàng / Nhận một phần, cột còn thiếu).
- *  - Đơn khách chưa có tồn (tab Don_dat nhập tay): chưa có nguồn → 0.
+ *  - PO nháp: cùng file PO, trạng thái Nháp — trừ khi tính cần đặt để không đặt trùng.
+ *  - Đơn khách chưa có tồn (sheet nhập tay ở tab Don_dat): lấy phần «Có thể bán» bị âm trên Sapo.
  *
  * Công thức (đã đối chiếu với sheet):
  *  - Mã gốc: SKU dạng ^[A-Z]\d{4}-\d{2} → 5 ký tự đầu ("Chuẩn"); còn lại mỗi SKU là một mã gốc ("Ngoài QƯ").
  *  - Nhóm bán theo bán 30 ngày mã gốc; ISR = tồn / bán 30 ngày.
  *  - Tốc độ = 20%·b7/7 + 40%·b15/15 + 40%·b30/30; Dự báo = tốc độ × thời gian SX × mùa vụ.
  *  - SKU: dự báo SKU = tỷ trọng bán 30 ngày × dự báo mã gốc; tồn mục tiêu = ISR mục tiêu × dự báo SKU;
- *    cần đặt = ROUNDUP(tồn mục tiêu + đơn khách − tồn − đang về), tối thiểu 0.
+ *    cần đặt = ROUNDUP(dự báo + tồn mục tiêu + đơn khách − tồn − đang về − PO nháp), tối thiểu 0.
+ *    Cộng «dự báo» = lượng bán trong lúc chờ hàng, theo tab Huong_dan (tham số cong_ban_cho_hang).
+ *  - Mã gốc «tồn nhiều» không đặt (tham số bo_ton_nhieu).
  *  - MOQ: dòng có size (N, K, L) ≥ 15/SKU; dòng khác ≥ 30/mã gốc (phần thiếu dồn vào SKU cần nhiều nhất).
  */
 const fs = require('fs');
@@ -54,6 +57,9 @@ const THAM_SO = {
   // Loại theo tên SP: vật tư / bao bì / dịch vụ — không phải hàng số lượng trang sức.
   loai_tru_ten: ['nước rửa', 'khăn', 'hộp', 'túi', 'đo ni', 'giấy đảm bảo', 'dịch vụ', 'đánh sáng', 'nút bông tai'],
   po_trang_thai: ['Đã đặt hàng', 'Nhận một phần'],
+  po_nhap: ['Nháp / Chờ duyệt', 'Nháp'],
+  cong_ban_cho_hang: true, // cộng lượng bán trong thời gian chờ hàng vào cần đặt
+  bo_ton_nhieu: true, // mã gốc tồn nhiều thì không đặt thêm
 };
 
 const UU_TIEN = {
@@ -230,14 +236,15 @@ async function duKienNhap(q = {}) {
     dbQuery(
       `SELECT upper(trim(sku)) AS sku,
               max(ten_san_pham) AS ten,
-              sum(so_luong_con_thieu)::float AS dang_ve,
-              min(han_giao) FILTER (WHERE so_luong_con_thieu > 0)::text AS eta,
+              coalesce(sum(so_luong_con_thieu) FILTER (WHERE trang_thai = ANY($1::text[])), 0)::float AS dang_ve,
+              coalesce(sum(so_luong_con_thieu) FILTER (WHERE trang_thai = ANY($2::text[])), 0)::float AS po_nhap,
+              min(han_giao) FILTER (WHERE so_luong_con_thieu > 0 AND trang_thai = ANY($1::text[]))::text AS eta,
               max(lan_tai)::text AS lan_tai
          FROM vietnam.fact_po_moi_nhat
-        WHERE trang_thai = ANY($1::text[])
+        WHERE trang_thai = ANY($1::text[] || $2::text[])
           AND coalesce(trim(sku), '') <> ''
         GROUP BY 1`,
-      [T.po_trang_thai]
+      [T.po_trang_thai, T.po_nhap]
     ),
     dbQuery(
       `SELECT DISTINCT ON (upper(trim(v.sku))) upper(trim(v.sku)) AS sku, p.name
@@ -263,7 +270,7 @@ async function duKienNhap(q = {}) {
   const sku = new Map();
   const get = (k) => {
     if (!sku.has(k)) {
-      sku.set(k, { sku: k, ten: '', b7: 0, b15: 0, b30: 0, tra7: 0, tra15: 0, tra30: 0, ton: 0, co_the_ban: 0, gt_ton: 0, dang_ve: 0, eta: null, don_khach: 0 });
+      sku.set(k, { sku: k, ten: '', b7: 0, b15: 0, b30: 0, tra7: 0, tra15: 0, tra30: 0, ton: 0, co_the_ban: 0, gt_ton: 0, dang_ve: 0, po_nhap: 0, eta: null, don_khach: 0 });
     }
     return sku.get(k);
   };
@@ -286,11 +293,13 @@ async function duKienNhap(q = {}) {
     const x = get(r.sku);
     x.ton = r.ton;
     x.co_the_ban = r.co_the_ban;
+    x.don_khach = Math.max(0, -r.co_the_ban);
     x.gt_ton = r.gt_ton;
   }
   for (const r of poRes.rows) {
     const x = get(r.sku);
     x.dang_ve = r.dang_ve;
+    x.po_nhap = r.po_nhap;
     x.eta = r.eta;
     if (!x.ten) x.ten = r.ten || '';
   }
@@ -315,10 +324,10 @@ async function duKienNhap(q = {}) {
     const { ma, loai } = maGoc(x.sku);
     x.ma_goc = ma;
     x.loai_ma = loai;
-    if (!goc.has(ma)) goc.set(ma, { ma_goc: ma, loai_ma: loai, skus: [], b7: 0, b15: 0, b30: 0, ton: 0, gt_ton: 0, dang_ve: 0, don_khach: 0 });
+    if (!goc.has(ma)) goc.set(ma, { ma_goc: ma, loai_ma: loai, skus: [], b7: 0, b15: 0, b30: 0, ton: 0, gt_ton: 0, dang_ve: 0, po_nhap: 0, don_khach: 0 });
     const g = goc.get(ma);
     g.skus.push(x);
-    for (const k of ['b7', 'b15', 'b30', 'ton', 'gt_ton', 'dang_ve', 'don_khach']) g[k] += x[k];
+    for (const k of ['b7', 'b15', 'b30', 'ton', 'gt_ton', 'dang_ve', 'po_nhap', 'don_khach']) g[k] += x[k];
   }
 
   const rows = [];
@@ -352,13 +361,17 @@ async function duKienNhap(q = {}) {
     const coSize = g.loai_ma === 'Chuẩn' && T.dong_size.includes(g.ma_goc[0]);
     const tenGoc = (g.skus.find((s) => s.ten) || {}).ten || '';
 
+    const khongDat = isrMt <= 0 || (T.bo_ton_nhieu && phanLoai.endsWith('tồn nhiều'));
+    const choHang = T.cong_ban_cho_hang ? 1 : 0;
+
     // Chia xuống SKU
     for (const x of g.skus) {
       const tyTrong = g.b30 > 0 ? x.b30 / g.b30 : 0;
       x.ty_trong = tyTrong;
       x.du_bao = tyTrong * duBao;
       x.ton_mt = isrMt * x.du_bao;
-      x.can_dat = isrMt > 0 ? ceilQty(x.ton_mt + x.don_khach - x.ton - x.dang_ve) : 0;
+      x.ban_cho = choHang * x.du_bao;
+      x.can_dat = khongDat ? 0 : ceilQty(x.ban_cho + x.ton_mt + x.don_khach - x.ton - x.dang_ve - x.po_nhap);
       x.sl_dat = x.can_dat;
     }
     // MOQ
@@ -371,7 +384,7 @@ async function duKienNhap(q = {}) {
         top.sl_dat += T.moq_khac - tong;
       }
     }
-    const canDatGoc = isrMt > 0 ? ceilQty(isrMt * duBao + g.don_khach - g.ton - g.dang_ve) : 0;
+    const canDatGoc = khongDat ? 0 : ceilQty((choHang + isrMt) * duBao + g.don_khach - g.ton - g.dang_ve - g.po_nhap);
     const slDatGoc = g.skus.reduce((s, x) => s + x.sl_dat, 0);
     tongHopGoc.push({
       ma_goc: g.ma_goc,
@@ -417,6 +430,8 @@ async function duKienNhap(q = {}) {
         b7: x.b7,
         b15: x.b15,
         don_khach: x.don_khach,
+        po_nhap: x.po_nhap,
+        ban_cho: x.ban_cho,
         ty_trong: x.ty_trong,
         ton_mt: x.ton_mt,
         isr_mt: isrMt,
@@ -468,6 +483,7 @@ async function duKienNhap(q = {}) {
       tong_sl_dat: rows.reduce((s, r) => s + r.sl_dat, 0),
       so_sku: rows.length,
       so_ma_goc: new Set(rows.map((r) => r.ma_goc)).size,
+      don_khach: rows.reduce((s, r) => s + r.don_khach, 0),
       dang_ve: tongHopGoc.reduce((s, g) => s + g.dang_ve, 0),
       ton: tongHopGoc.reduce((s, g) => s + g.ton, 0),
       b30: tongHopGoc.reduce((s, g) => s + g.b30, 0),
