@@ -39,6 +39,12 @@ const KHO_MAP = {
 };
 const WANTED = new Set(Object.keys(KHO_MAP));
 
+/**
+ * Đơn chỉ là link thanh toán nốt của đơn khác (đơn gốc đã ghi đủ tiền) → không nạp, tránh tính DT 2 lần.
+ * order_id bỏ → order_id gốc.
+ */
+const DON_THANH_TOAN_NOT = new Map([['18979904159917', '18826716086445']]);
+
 const STATUS_XUAT = 2; // shipped
 const STATUS_TC = new Set([3]); // delivered (+ received_money nếu có trong history)
 const STATUS_HOAN = 5; // returned — POS «Thời gian cập nhật trạng thái: Đã hoàn»
@@ -181,6 +187,7 @@ async function main() {
       for (const o of res.data || []) {
         const oid = String(o.id);
         if (orders.has(oid)) continue;
+        if (DON_THANH_TOAN_NOT.has(oid)) continue;
         const kho =
           whMap[o.warehouse_id] ||
           KHO_MAP[String(o.warehouse_info?.name || '').trim()] ||
