@@ -59,6 +59,62 @@ function khoShort(kho) {
   return String(kho || '').replace(/^KHO\s+/i, '') || '—';
 }
 
+const PK_MAU = {
+  'Bán chạy': ['#22c55e', '#0b2e18'],
+  'Bán thường': ['#3b82f6', '#fff'],
+  'Bán chậm': ['#f59e0b', '#3b2500'],
+  'Tồn xấu': ['#ef4444', '#fff'],
+  'Hàng mới': ['#38bdf8', '#06283a'],
+};
+
+/** Thanh 100% mỗi kho: phân khúc nào chiếm bao nhiêu giá trị tồn của kho đó. */
+function PkTyTrong({ khos, pks, cell, tenKho }) {
+  const gtOf = (kho, pk) => Math.max(0, Number(cell(kho, pk)?.gt) || 0);
+  return (
+    <div className="card tk-ty-trong">
+      <div className="tk-tt-head">
+        <h2>Tỷ trọng giá trị tồn{khos.length > 1 ? ' theo kho' : ''}</h2>
+        <div className="tk-tt-legend">
+          {pks.map((pk) => (
+            <span key={pk}>
+              <i style={{ background: PK_MAU[pk]?.[0] || '#94a3b8' }} />
+              {pk}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="tk-tt-body">
+        {khos.map((kho) => {
+          const tong = pks.reduce((s, pk) => s + gtOf(kho, pk), 0);
+          return (
+            <div key={kho} className="tk-tt-row">
+              <span className="tk-tt-kho">{tenKho(kho)}</span>
+              <div className="tk-tt-bar">
+                {pks.map((pk) => {
+                  const gt = gtOf(kho, pk);
+                  if (!gt || !tong) return null;
+                  const pct = (gt / tong) * 100;
+                  const [bg, fg] = PK_MAU[pk] || ['#94a3b8', '#fff'];
+                  return (
+                    <span
+                      key={pk}
+                      style={{ width: `${pct}%`, background: bg, color: fg }}
+                      title={`${tenKho(kho)} · ${pk}: ${fmt.money(gt)} (${pct.toFixed(1).replace('.', ',')}%)`}
+                    >
+                      {pct >= 6 ? `${Math.round(pct)}%` : ''}
+                    </span>
+                  );
+                })}
+              </div>
+              <b className="tk-tt-tong">{fmt.money(tong)}</b>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function TonKho({ filters }) {
   const { data, error, loading, refreshing } = useApi('/api/ton-kho', filters);
   const [cellFocus, setCellFocus] = useState(null);
@@ -77,7 +133,30 @@ function TonKho({ filters }) {
   const tonXau = data?.tonXau || [];
   const topBan = data?.topBanChay || [];
   const gop = Boolean(data?.gop_kho);
-  const khoCol = gop ? [] : [{ key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) }];
+  const khoCol = gop ? [] : [{ key: 'kho', label: 'Kho', className: 'tk-kho', render: (r) => khoShort(r.kho) }];
+  // Global: «Có thể bán» lấy từ Pancake POS (VN không trả về → ẩn hết).
+  const ctb = data?.coTheBan || null;
+  const ctbLuc = ctb ? `Số trên POS lúc ${ctb.luc}.` : '';
+  const ctbCols = ctb
+    ? [
+        {
+          key: 'co_the_ban',
+          label: 'Có thể bán',
+          tip: `Tồn thực tế trừ hàng đang giữ cho đơn chưa gửi. ${ctbLuc}`,
+          className: 'num',
+          sort: true,
+          sortValue: (r) => r.co_the_ban,
+          render: (r) => <b style={r.co_the_ban <= 0 ? { color: 'var(--danger)' } : undefined}>{fmt.num(r.co_the_ban)}</b>,
+        },
+      ]
+    : [];
+  const ctbKho = useMemo(() => {
+    const m = {};
+    for (const r of ctb?.rows || []) {
+      m[r.kho] = (m[r.kho] || 0) + r.co_the_ban;
+    }
+    return m;
+  }, [ctb]);
   const banHeat = useMemo(() => heatStyle(topBan, 'sl_30', [22, 163, 74]), [topBan]);
   const gtHeat = useMemo(() => heatStyle(tonXau, 'gt', [220, 38, 38]), [tonXau]);
 
@@ -126,6 +205,7 @@ function TonKho({ filters }) {
         ? data.compare_label || trend.label || 'cùng kỳ tháng trước'
         : null;
   const cell = (kho, pk) => data.matrix.find((r) => r.kho === kho && r.phan_khuc === pk);
+  const tenKho = (kho) => khoShort(gop && filters?.kho && filters.kho !== 'All' ? filters.kho : kho);
   const pctGt = hasPrev ? pctVsPrev(k.gt, k.gt_truoc) : null;
   const pctSl = hasPrev ? pctVsPrev(k.sl, k.sl_truoc) : null;
   const pctXauShare = hasPrev
@@ -136,34 +216,6 @@ function TonKho({ filters }) {
   return (
     <div className="page-stack tk-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      {k.ton_dau_ky != null ? (
-        <div className="kpi-row kpi-row-3">
-          <SparkKpi
-            label="Tồn đầu kỳ"
-            tip="Tồn đầu ngày snapshot đầu tiên trong kỳ · lọc dim Sản phẩm (bỏ TG/DV/Hàng mới/hộp)."
-            icon={Ico.box}
-            value={fmt.num(k.ton_dau_ky)}
-            color="#64748b"
-            spark={[]}
-          />
-          <SparkKpi
-            label="Nhập trong kỳ"
-            tip="Sum import_qty trong kỳ · cùng lọc dim."
-            icon={Ico.box}
-            value={fmt.num(k.nhap_trong_ky)}
-            color="#0f766e"
-            spark={[]}
-          />
-          <SparkKpi
-            label="Xuất trong kỳ"
-            tip="Sum xuất POS trong kỳ · cùng lọc dim."
-            icon={Ico.box}
-            value={fmt.num(Math.abs(k.xuat_trong_ky || 0))}
-            color="#c2410c"
-            spark={[]}
-          />
-        </div>
-      ) : null}
       <div className="kpi-row kpi-row-4">
         <SparkKpi
           label="GT tồn cuối kỳ"
@@ -195,11 +247,11 @@ function TonKho({ filters }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label={gop ? 'Số mã tồn xấu' : 'SPU × kho tồn xấu'}
+          label="Số mã tồn xấu"
           tip={
             gop
               ? 'Số SPU còn tồn mà không bán được ở kho nào trong 30 ngày (chế tác 60 ngày). Mã mới tạo chưa đủ số ngày đó nằm ở «Hàng mới».'
-              : 'Số cặp SPU × kho phân loại Tồn xấu (cùng SPU ở 2 kho đếm 2).'
+              : 'Số SPU còn tồn mà không bán được trong 30 ngày (chế tác 60 ngày) ở ít nhất 1 kho. Mã tồn xấu ở nhiều kho chỉ đếm 1 lần.'
           }
           icon={Ico.tag}
           value={fmt.num(k.so_ma_xau)}
@@ -210,7 +262,8 @@ function TonKho({ filters }) {
         />
       </div>
 
-      <div className="card">
+      <div className="tk-pk-row">
+      <div className="card tk-matrix-card">
         <h2>{gop ? 'Phân khúc tồn (gộp tất cả kho)' : 'Phân khúc theo kho'}</h2>
         <div className="table-wrap tk-matrix">
           <table className="data">
@@ -224,6 +277,11 @@ function TonKho({ filters }) {
                 ))}
                 <th className="num">Tổng SL</th>
                 <th className="num">Tổng GT</th>
+                {ctb ? (
+                  <th className="num" title={`Tồn thực tế trừ hàng đang giữ cho đơn chưa gửi. ${ctbLuc}`}>
+                    Có thể bán ⓘ
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -232,7 +290,7 @@ function TonKho({ filters }) {
                 let sumGt = 0;
                 return (
                   <tr key={kho}>
-                    <td>{gop && filters?.kho && filters.kho !== 'All' ? khoShort(filters.kho) : khoShort(kho)}</td>
+                    <td>{tenKho(kho)}</td>
                     {pks.map((pk) => {
                       const c = cell(kho, pk);
                       const sl = c ? Number(c.sl) : 0;
@@ -268,12 +326,19 @@ function TonKho({ filters }) {
                     <td className="num">
                       <b>{fmt.money(sumGt)}</b>
                     </td>
+                    {ctb ? (
+                      <td className="num">
+                        <b>{fmt.num(ctbKho[kho] || 0)}</b>
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+      </div>
+        <PkTyTrong khos={khos} pks={pks} cell={cell} tenKho={tenKho} />
       </div>
 
       {cellFocus ? (
@@ -311,6 +376,7 @@ function TonKho({ filters }) {
                   sortValue: (r) => r.sl,
                   render: (r) => fmt.num(r.sl),
                 },
+                ...ctbCols,
                 {
                   key: 'gt',
                   label: 'GT tồn',
@@ -373,6 +439,7 @@ function TonKho({ filters }) {
               sort: true,
               render: (r) => (r.sl > 0 ? fmt.num(r.sl) : <b style={{ color: 'var(--danger)' }}>Hết</b>),
             },
+            ...ctbCols,
             { key: 'gt', label: 'GT tồn', className: 'num', sort: true, render: (r) => fmt.money(r.gt) },
             { key: 'dang_ve', label: 'Đang về', className: 'num', sort: true, render: (r) => fmt.num(r.dang_ve) },
           ]}
@@ -402,6 +469,7 @@ function TonKho({ filters }) {
               sortValue: (r) => r.sl,
               render: (r) => fmt.num(r.sl),
             },
+            ...ctbCols,
             {
               key: 'gt',
               label: 'GT tồn',
@@ -423,6 +491,64 @@ function TonKho({ filters }) {
         />
       </div>
       </div>
+      {ctb ? (
+        <div className="card tk-ctb-card">
+          <div className="table-card-head">
+            <h2>Có thể bán theo mã (POS lúc {ctb.luc})</h2>
+          </div>
+          <DataTable
+            searchPlaceholder="Tìm SPU…"
+            wrapClassName="tk-xau-table"
+            rows={ctb.rows}
+            columns={[
+              {
+                key: 'spunew',
+                label: 'SPU',
+                search: true,
+                searchValue: (r) => `${r.spunew || r.spu_key || ''} ${r.ten_san_pham || ''}`,
+                render: (r) => r.spunew || r.spu_key || '',
+              },
+              { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+              ...khoCol,
+              { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
+              { key: 'sl_30', label: 'Bán 30N', className: 'num', sort: true, render: (r) => (r.sl_30 == null ? '—' : fmt.num(r.sl_30)) },
+              {
+                key: 'ton_pos',
+                label: 'Tồn thực tế',
+                tip: 'Số đang nằm trong kho trên POS tại lúc lấy, có thể khác SL tồn cuối kỳ của ngày lọc.',
+                className: 'num',
+                sort: true,
+                render: (r) => fmt.num(r.ton_pos),
+              },
+              {
+                key: 'dang_giu',
+                label: 'Đang giữ',
+                tip: 'Hàng giữ cho đơn mới, đã xác nhận, chờ xử lý mà chưa gửi.',
+                className: 'num',
+                sort: true,
+                render: (r) => fmt.num(r.dang_giu),
+              },
+              ...ctbCols,
+              {
+                key: 'khach_cho',
+                label: 'Khách chờ',
+                tip: 'Hàng trong đơn «chờ hàng». POS không trừ số này vào Có thể bán.',
+                className: 'num',
+                sort: true,
+                render: (r) => fmt.num(r.khach_cho),
+              },
+              {
+                key: 'dang_ve',
+                label: 'Đang về',
+                tip: 'Hàng đã đặt chưa về của mã này, tính chung mọi kho.',
+                className: 'num',
+                sort: true,
+                render: (r) => fmt.num(r.dang_ve),
+              },
+            ]}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

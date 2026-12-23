@@ -91,6 +91,20 @@ function maTrungGianLines(order) {
           .join(' ; ') || null,
     });
   }
+  // Dòng mã trung gian thêm sau lúc tạo đơn mà đến giờ vẫn chưa đổi: DT chốt đang tính theo mã trung gian → ghi luôn.
+  const daGhi = new Set(out.map((x) => x.item_id));
+  for (const [k, it] of cur) {
+    if (daGhi.has(k) || !isTG(it.variation_info?.name)) continue;
+    out.push({
+      item_id: k,
+      so_luong: Number(it.quantity) || 0,
+      gia_tri_native: lineValueNative(it),
+      da_doi: 0,
+      ngay_doi: null,
+      doi_sang: null,
+      doi_sang_sku: null,
+    });
+  }
   return out;
 }
 

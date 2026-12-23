@@ -43,7 +43,9 @@ const STEPS = [
   { file: 'add_perf_indexes.js', args: [] },
   // ---- GLOBAL (Pancake POS) ----
   { file: 'sync_dt_ton.js', args: [FROM, TO] },
+  { file: 'sync_global_co_the_ban.js', args: [] }, // «Có thể bán» POS — chỉ có số lúc chạy, lưu mỗi ngày 1 bản
   { file: 'sync_orders_funnel.js', args: [FROM, TO] },
+  { file: 'them_dim_spu_global_thieu.js', args: [FROM, TO, '--ghi'] }, // mã mới có bán nhưng chưa có danh mục → thêm, tránh hụt DT trang Sản phẩm
   // ---- VIETNAM (Sapo) ----
   { file: 'sync_sapo_products.js', args: [] }, // danh mục SP/biến thể mới (SKU, giá) — trước tồn + giá vốn
   { file: 'sync_sapo_orders_funnel.js', args: [FROM, TO] }, // refresh matview đơn (mặc định)

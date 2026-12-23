@@ -1617,6 +1617,48 @@ table.data tr.row-click:hover td {
   border-color: #93c5fd;
 }
 .tk-matrix { max-height: none !important; height: auto !important; }
+/* Bảng phân khúc: ô vừa đủ chữ, số lượng và giá trị cùng 1 dòng */
+.tk-pk-row { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.tk-pk-row > .card { margin-bottom: 0; }
+.tk-pk-row > .tk-matrix-card { flex: 0 0 auto; max-width: 100%; }
+.tk-pk-row > .tk-ty-trong { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; }
+.tk-tt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.tk-tt-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 0.66rem; color: #475569; }
+.tk-tt-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+.tk-tt-body { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-evenly; gap: 4px; }
+.tk-tt-row { display: grid; grid-template-columns: 132px minmax(0, 1fr) 62px; align-items: center; gap: 8px; font-size: 0.72rem; }
+.tk-tt-bar { display: flex; gap: 2px; height: 20px; border-radius: 5px; overflow: hidden; background: #f1f5f9; }
+.tk-tt-bar > span { min-width: 2px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 0.66rem; font-weight: 700; }
+.tk-tt-tong { text-align: right; }
+.tk-page .tk-matrix table.data { width: auto; min-width: 0; }
+.tk-page .tk-matrix table.data th,
+.tk-page .tk-matrix table.data td {
+  padding: 3px 12px;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.tk-page .tk-matrix .tk-cell {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 2px 4px;
+}
+.tk-page .tk-matrix .tk-cell .muted { font-size: 0.92em; }
+/* Top bán chạy / tồn xấu / có thể bán / chi tiết ô: chữ nhỏ để thấy nhiều dòng hơn */
+.tk-page .tk-xau-table table.data th,
+.tk-page .tk-xau-table table.data td,
+.tk-page .tk-detail-table table.data th,
+.tk-page .tk-detail-table table.data td {
+  padding: 3px 6px;
+  font-size: 0.7rem;
+  line-height: 1.25;
+}
+.tk-page .tk-xau-table table.data th { white-space: nowrap; }
+.tk-page td.tk-kho { white-space: nowrap; }
+.tk-page .tk-xau-table .badge { font-size: 0.62rem; padding: 1px 6px; }
+.tk-page .th-search-input { height: 20px; font-size: 0.64rem; padding: 0 6px; }
 .main:has(.tk-page) {
   display: flex;
   flex-direction: column;
@@ -1679,6 +1721,19 @@ table.data tr.row-click:hover td {
   overflow: hidden;
 }
 .tk-top-grid > .card > h2 { flex: 0 0 auto; }
+/* Global: hai bảng Top cao vừa đủ Top bán chạy, Top tồn xấu cuộn trong đúng chiều cao đó */
+@media (min-width: 1101px) {
+  .tk-page:has(.tk-ctb-card) > .tk-top-grid { flex: 0 0 auto; min-height: 0; grid-template-rows: minmax(180px, auto); }
+  .tk-page:has(.tk-ctb-card) > .tk-top-grid > .card:first-child { max-height: 420px; }
+  .tk-page:has(.tk-ctb-card) > .tk-top-grid > .card:last-child { height: 0; min-height: 100%; }
+}
+.tk-ctb-card {
+  flex: 0 0 360px;
+  height: 360px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 @media (max-width: 1100px) {
   .tk-top-grid { flex: 0 0 auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .tk-top-grid > .card { height: 340px; }
@@ -2248,7 +2303,35 @@ table.data tr.row-click:hover td {
   max-height: 320px;
   overflow: auto;
 }
+.sp-top-table .badge { white-space: nowrap; }
 .sp-asof { font-weight: 500; font-size: 0.72rem; }
+/* Màn rộng: hai bảng Top kéo dài hết phần màn còn lại, cuộn bên trong bảng */
+@media (min-width: 1101px) {
+  .main:has(.sp-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    padding-bottom: 10px;
+    box-sizing: border-box;
+  }
+  .main:has(.sp-page) > .topbar,
+  .main:has(.sp-page) > .chart-filter-bar { flex: 0 0 auto; }
+  .main:has(.sp-page) > .content {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sp-page.page-stack { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  .sp-page > * { flex: 0 0 auto; }
+  .sp-page > .sp-top-grid { flex: 1 0 300px; min-height: 300px; margin-bottom: 0; grid-template-rows: minmax(0, 1fr); }
+  .sp-top-grid > .card { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin-bottom: 0; overflow: hidden; }
+  .sp-top-grid > .card > h2 { flex: 0 0 auto; }
+  .sp-top-grid .table-wrap.sp-top-table { flex: 1 1 auto; min-height: 0; height: auto; max-height: none !important; }
+}
 .heat-cell { font-weight: 650; }
 @media (max-width: 1100px) {
   .sp-pk-split { grid-template-columns: 1fr; }

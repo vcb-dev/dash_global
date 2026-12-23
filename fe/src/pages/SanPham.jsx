@@ -217,7 +217,7 @@ function SanPham({ filters }) {
       <div className="kpi-row kpi-row-5">
         <SparkKpi
           label="Doanh thu kỳ"
-          tip="DT analytics đã lọc TG + DV; vẫn gồm XIVANGVANG."
+          tip="Doanh thu chốt theo mã sản phẩm, gồm XIVANGVANG. Không gồm mã trung gian, hộp và dịch vụ khác."
           icon={Ico.money}
           value={fmt.money(k.dt)}
           color="#5b4cdb"
@@ -417,7 +417,7 @@ function SanPham({ filters }) {
         </div>
       ) : null}
 
-      <div className="grid-2">
+      <div className="grid-2 sp-top-grid">
         <div className="card">
           <h2>Top SPU có doanh thu cao nhất</h2>
           <DataTable

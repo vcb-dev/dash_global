@@ -844,6 +844,50 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           />
         </div>
       ) : null}
+
+      {(m.sai_nhom || []).length ? (
+        <div className="card overview-ngoai-le-card">
+          <h2>Mã nằm sai nhóm, vẫn tính ({fmt.num(m.sai_nhom.length)})</h2>
+          <p className="muted overview-ngoai-le-note">
+            Nhóm đang xếp theo chữ cái đầu của mã nên không khớp tên gọi. Các mã này vẫn tính đủ doanh thu, tồn và
+            phân khúc. Chỉ hiện mã còn tồn hoặc có bán trong kỳ; không gồm hộp, nước rửa, dịch vụ.
+          </p>
+          <DataTable
+            rows={m.sai_nhom}
+            columns={[
+              { key: 'spu_key', label: 'SPU' },
+              { key: 'ten_san_pham', label: 'Tên' },
+              { key: 'chung_loai', label: 'Nhóm đang xếp' },
+              { key: 'nhom_dung', label: 'Nhóm đúng theo tên' },
+              { key: 'phan_khuc', label: 'Phân khúc' },
+              {
+                key: 'dt',
+                label: 'Doanh thu kỳ',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.dt,
+                render: (r) => fmt.money(r.dt),
+              },
+              {
+                key: 'sl_ton',
+                label: 'SL tồn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.sl_ton,
+                render: (r) => fmt.num(r.sl_ton),
+              },
+              {
+                key: 'gt_ton',
+                label: 'Giá trị tồn',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.gt_ton,
+                render: (r) => fmt.money(r.gt_ton),
+              },
+            ]}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
