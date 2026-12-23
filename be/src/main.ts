@@ -6,6 +6,12 @@ import { AppModule } from './app.module';
 import { ENV } from '../lib/db';
 import { corsOriginDelegate } from './common/cors';
 
+// DB rớt mạng giữa chừng: truy vấn chạy song song có thể lỗi trước khi được await → Node mặc định
+// tắt cả server. Ghi log và phục vụ tiếp; request đang chờ truy vấn đó vẫn nhận lỗi như thường.
+process.on('unhandledRejection', (e: any) => {
+  console.error('[unhandledRejection]', e?.message || e);
+});
+
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
   await app.register(compress, { threshold: 1024 });

@@ -1110,7 +1110,7 @@ async function overview(q) {
     }
   }
   if (hit?.value) {
-    if (Date.now() - hit.at >= OVERVIEW_CACHE_MS) refreshOverview(key, q);
+    if (Date.now() - hit.at >= OVERVIEW_CACHE_MS) refreshOverview(key, q).catch(() => {}); // lỗi đã log trong refreshOverview, vẫn trả bản cũ
     return stampOverview(hit);
   }
   const value = await refreshOverview(key, q);

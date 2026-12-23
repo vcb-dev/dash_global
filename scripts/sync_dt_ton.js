@@ -258,7 +258,8 @@ async function main() {
     // Khi --force-ton: kéo lại toàn bộ cửa sổ, không copy batch cũ.
     const forceTon = process.argv.includes('--force-ton');
     let pullFrom = from;
-    if (!forceTon && tonMaxPrev && tonMaxPrev >= from) pullFrom = shiftYmd(tonMaxPrev, 1);
+    // Kéo lại cả ngày cuối đã lưu: lần trước có thể chạy giữa ngày nên số chưa chốt.
+    if (!forceTon && tonMaxPrev && tonMaxPrev >= from) pullFrom = tonMaxPrev;
 
     const tonRows = [];
     if (prevTon && !forceTon) {

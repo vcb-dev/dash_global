@@ -39,7 +39,15 @@ const base = STORE.replace(/\/+$/, '') + '/admin';
 
 async function sapoGet(endpoint) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await fetch(`${base}/${endpoint}`, { headers: { Authorization: auth } });
+    let res;
+    try {
+      res = await fetch(`${base}/${endpoint}`, { headers: { Authorization: auth } });
+    } catch (e) {
+      // rớt mạng / connect timeout → chờ rồi thử lại
+      if (attempt >= 4) throw e;
+      await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+      continue;
+    }
     if (res.status === 429) {
       const wait = Number(res.headers.get('retry-after') || '2') * 1000;
       await new Promise((r) => setTimeout(r, wait));
