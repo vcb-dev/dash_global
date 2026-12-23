@@ -11,8 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const { Client } = require('pg');
 
+const ENV_FILE = path.join(__dirname, '..', 'be', '.env');
 const env = Object.fromEntries(
-  fs.readFileSync(path.join(__dirname, '..', 'be', '.env'), 'utf8')
+  (fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8') : '')
     .split(/\r?\n/)
     .filter((l) => /^\s*[^#=]+=/.test(l))
     .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
@@ -20,6 +21,12 @@ const env = Object.fromEntries(
 const SCHEMA = process.env.DB_SCHEMA || env.DB_SCHEMA || 'global';
 const q = (id) => `"${id}"`;
 const fq = (t) => `${q(SCHEMA)}.${q(t)}`;
+
+/** Số ngày xét bán của phân khúc (VN): 60 ngày nếu tên «(CHẾ TÁC)» ở kho chế tác, còn lại 30 — khớp be/lib/queries.js. */
+function banNgay(ten, kho) {
+  return `(CASE WHEN coalesce(${ten}, '') ~* '\\([[:space:]]*ch[ếe]\\s*t[áa]c[[:space:]]*\\)'
+      AND coalesce(${kho}::text, '') ~* 'chế[[:space:]]*tác|che[[:space:]]*tac' THEN 60 ELSE 30 END)`;
+}
 
 const argSnap = process.argv[2] && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[2]) ? process.argv[2] : null;
 
@@ -48,7 +55,7 @@ async function ensureTable(c) {
 }
 
 async function main() {
-  const client = new Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: process.env.SUPABASE_DB_URL || env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
   await client.connect();
   try {
     await ensureTable(client);
@@ -73,7 +80,7 @@ async function main() {
                  ${
                    SCHEMA === 'vietnam'
                      ? `coalesce(sum(CASE
-                          WHEN f.ngay >= (ref.snap - (vietnam.phan_khuc_ban_ngay(d.ten_san_pham, f.kho) * INTERVAL '1 day'))::date
+                          WHEN f.ngay >= (ref.snap - (${banNgay('d.ten_san_pham', 'f.kho')} * INTERVAL '1 day'))::date
                           THEN f.so_luong ELSE 0 END), 0)::numeric`
                      : 'coalesce(sum(f.so_luong), 0)::numeric'
                  } AS sl_30,
@@ -110,7 +117,7 @@ async function main() {
             AND coalesce(d.loai_tru_doanh_thu, false) = false
             AND (${
               SCHEMA === 'vietnam'
-                ? `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - (vietnam.phan_khuc_ban_ngay(d.ten_san_pham, t.kho) * INTERVAL '1 day'))::date)`
+                ? `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - (${banNgay('d.ten_san_pham', 't.kho')} * INTERVAL '1 day'))::date)`
                 : `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - INTERVAL '30 days')::date)`
             })
             AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'

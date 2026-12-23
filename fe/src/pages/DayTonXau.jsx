@@ -181,11 +181,11 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
           <span>Kỳ chốt</span>
           <select
             value={snap}
-            onChange={(e) => onSnapChange?.(e.target.value === data.snap30 ? '' : e.target.value)}
+            onChange={(e) => onSnapChange?.(e.target.value)}
           >
             {(data.snapshots || []).length ? (
               (data.snapshots || []).map((s) => {
-                const tag = s.is_30d ? ' · 30 ngày trước' : s.ky_trong_thang ? ` · ${kyShort(s.ky_trong_thang)}` : '';
+                const tag = s.is_30d ? (data.snap30_du === false ? ' · sớm nhất có dữ liệu' : ' · 30 ngày trước') : s.ky_trong_thang ? ` · ${kyShort(s.ky_trong_thang)}` : '';
                 const win = s.days_window != null ? ` · ${s.days_window}n` : '';
                 const pushInfo =
                   s.so_ma != null && s.so_ma_da_day != null
@@ -213,9 +213,9 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             <button
               type="button"
               className={`seg-btn dtx-30d-btn${snap === data.snap30 ? ' on' : ''}`}
-              onClick={() => onSnapChange?.('')}
+              onClick={() => onSnapChange?.(data.snap30)}
             >
-              30 ngày trước ({data.snap30})
+              {data.snap30_du === false ? 'Sớm nhất có dữ liệu' : '30 ngày trước'} ({data.snap30})
             </button>
           </div>
         ) : null}

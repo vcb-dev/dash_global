@@ -263,15 +263,17 @@ async function main() {
     const tonRows = [];
     if (prevTon && !forceTon) {
       // Copy mọi ngày trong [from,to] mà không kéo lại (kể cả `to` khi đã đủ).
+      // Giữ TOÀN BỘ lịch sử tồn của batch trước (không chỉ cửa sổ [from,to]) — nếu không,
+      // cron 7 ngày làm fact_ton_kho_moi_nhat chỉ còn ~8 ngày → không chốt được kỳ đầu/giữa/cuối tháng.
       const copyUntil = pullFrom > to ? to : shiftYmd(pullFrom, -1);
-      if (copyUntil >= from) {
+      {
         const copied = await client.query(
           `
           SELECT ngay::text AS ngay, kho, sku, spu_key, size,
                  begin_qty, import_qty, sell_export_qty, inventory_qty, inventory_value
           FROM ${fq('fact_ton_kho')}
-          WHERE lan_tai = $1 AND ngay >= $2::date AND ngay <= $3::date`,
-          [prevTon, from, copyUntil]
+          WHERE lan_tai = $1 AND ngay <= $2::date`,
+          [prevTon, copyUntil]
         );
         for (const r of copied.rows) tonRows.push(r);
         console.log(`Copied ton rows from prev batch (<=${copyUntil}): ${copied.rows.length} (prev max ${tonMaxPrev})`);

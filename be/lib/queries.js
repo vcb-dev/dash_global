@@ -4521,8 +4521,13 @@ async function dayTonXau(q) {
 
     const target30 = shiftYmd(asOf, -30);
     let snap30 = invDates.find((d) => d <= target30) || null;
+    // Chưa đủ 30 ngày lịch sử tồn (vd. Global mới có tồn từ 13/12) → lấy ngày SỚM NHẤT có dữ liệu
+    // (cửa sổ dài nhất), và báo cho FE để không ghi nhầm «30 ngày trước».
+    let snap30Du = !!snap30;
     if (!snap30 && invDates.length > 1) {
-      snap30 = invDates.find((d) => d < asOf) || null;
+      const oldest = invDates[invDates.length - 1];
+      snap30 = oldest < asOf ? oldest : null;
+      snap30Du = false;
     }
 
     const reqSnap =
@@ -4530,7 +4535,12 @@ async function dayTonXau(q) {
     const validSet = new Set([...invDates, ...savedSnaps.map((s) => s.ngay_snapshot)]);
     let snap = reqSnap && validSet.has(reqSnap) ? reqSnap : null;
     if (!snap) {
+      // Mặc định: kỳ chốt gần nhất đã lưu (đầu / giữa / cuối tháng) trước ngày cuối bộ lọc.
+      const kyGanNhat = savedSnaps.find(
+        (s) => s.ngay_snapshot < asOf && /đầu|giữa|cuối/i.test(s.ky_trong_thang || '')
+      )?.ngay_snapshot;
       snap =
+        kyGanNhat ||
         (snap30 && snap30 < asOf ? snap30 : null) ||
         savedSnaps.find((s) => s.ngay_snapshot < asOf)?.ngay_snapshot ||
         invDates.find((d) => d < asOf) ||
@@ -4874,6 +4884,7 @@ async function dayTonXau(q) {
       asOf,
       snap,
       snap30,
+      snap30_du: snap30Du,
       daysWindow,
       perKho,
       snapshots,

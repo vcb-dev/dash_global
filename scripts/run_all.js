@@ -54,6 +54,7 @@ const STEPS = [
   { file: 'sync_vn_hoan_huy_dates.js', args: [FROM, TO] }, // ngày hoàn/hủy + refresh mv_fact_don_hang
   // ---- CUỐI: refresh matview DT sạch theo đơn (phải chạy sau khi đơn đã nạp) ----
   { file: 'refresh_dt_clean.js', args: [] }, // REFRESH+ANALYZE mv_order_dt_clean (global+vietnam)
+  { file: 'chot_ky_ton_xau.js', args: [] }, // chốt tồn xấu kỳ đầu/giữa/cuối tháng còn thiếu (global+vietnam)
 ];
 
 function main() {
