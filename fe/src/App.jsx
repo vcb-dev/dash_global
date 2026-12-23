@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
 import DateRangeField, { defaultWeekToTodayRange } from './components/DateRangeField';
 import PageLoading from './components/PageLoading';
+import logoVcb from './assets/logo-vcb.png';
 
 // Code-split từng trang dash — chỉ tải JS (gồm chart.js) khi mở trang đó,
 // giảm bundle lần đầu. Login giữ eager cho màn đăng nhập.
@@ -893,7 +894,10 @@ export default function App() {
       />
       <aside className={`sidebar${navOpen ? ' is-open' : ''}`} id="appSidebar">
         <div className="brand">
-          <span className="brand-text">Pancake BI</span>
+          <div className="brand-hero">
+            <span className="brand-text">VCB BI</span>
+            <img src={logoVcb} alt="Viễn Chí Bảo" className="brand-logo" />
+          </div>
           {user && user.projects && user.projects.length > 1 ? (
             <div className="project-switch" role="tablist" aria-label="Chọn dự án">
               {user.projects.map((p) => (

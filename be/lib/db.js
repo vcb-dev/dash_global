@@ -20,6 +20,19 @@ function loadEnv() {
 }
 
 const ENV = loadEnv();
+
+/** Dấu vân tay code tính số (be/lib/*.js). Gắn vào khóa cache: đổi công thức → cache cũ tự hết hiệu lực. */
+const CODE_REV = (() => {
+  try {
+    const h = require('crypto').createHash('sha1');
+    for (const f of fs.readdirSync(__dirname).filter((x) => x.endsWith('.js')).sort()) {
+      h.update(f).update(fs.readFileSync(path.join(__dirname, f)));
+    }
+    return h.digest('hex').slice(0, 10);
+  } catch {
+    return '0';
+  }
+})();
 const DEFAULT_SCHEMA = ENV.DB_SCHEMA || 'global';
 const ALLOWED_SCHEMAS = new Set(
   String(ENV.ALLOWED_SCHEMAS || 'global,vietnam').split(',').map((s) => s.trim()).filter(Boolean)
@@ -152,6 +165,7 @@ function dbActiveLevel() {
 
 module.exports = {
   ENV,
+  CODE_REV,
   SCHEMA,
   DEFAULT_SCHEMA,
   ALLOWED_SCHEMAS,

@@ -275,15 +275,6 @@ function DuKienNhap({ filters }) {
   return (
     <div className="page-stack dkn-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      <p className="page-note dkn-note">
-        Bán 30 ngày {viDate(ky.tu30)} → {viDate(ky.den)} (đã trừ hàng trả
-        {data.nguon_hang_tra === 'sapo_api' ? ' theo Sapo' : ''}) · Tồn kho ngày {viDate(data.ton_snapshot)} · 6 chi nhánh ·
-        Khách chờ hàng lấy từ «Có thể bán» âm trên Sapo · Mã tồn nhiều không đặt.
-        {data.ngay_moc_theo_loc
-          ? ` Tính theo ngày cuối bộ lọc; «Có thể bán» và hàng đang về là số hiện tại${data.co_the_ban_snapshot ? ` (${viDate(data.co_the_ban_snapshot)})` : ''}.`
-          : ''}
-      </p>
-
       <div className="kpi-row dkn-kpis">
         <Kpi label="Tổng SL đặt" value={fmt.num(s.tong_sl_dat)} tip="Tổng SL ĐẶT (sau MOQ) của các SKU cần đặt." />
         <Kpi label="Số SKU cần đặt" value={fmt.num(s.so_sku)} />

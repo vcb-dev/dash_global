@@ -23,8 +23,11 @@ const q = (id) => `"${id}"`;
 const fq = (t) => `${q(SCHEMA)}.${q(t)}`;
 
 /** Số ngày xét bán của phân khúc (VN): 60 ngày nếu tên «(CHẾ TÁC)» ở kho chế tác, còn lại 30 — khớp be/lib/queries.js. */
+function laCheTac(ten) {
+  return `(coalesce(${ten}, '') ~* '\\([[:space:]]*ch[ếe]\\s*t[áa]c[[:space:]]*\\)')`;
+}
 function banNgay(ten, kho) {
-  return `(CASE WHEN coalesce(${ten}, '') ~* '\\([[:space:]]*ch[ếe]\\s*t[áa]c[[:space:]]*\\)'
+  return `(CASE WHEN ${laCheTac(ten)}
       AND coalesce(${kho}::text, '') ~* 'chế[[:space:]]*tác|che[[:space:]]*tac' THEN 60 ELSE 30 END)`;
 }
 
@@ -83,9 +86,14 @@ async function main() {
           SELECT f.spu_key, ${GOP_BAN ? "''::text AS kho" : 'f.kho'},
                  ${
                    SCHEMA === 'vietnam'
-                     ? `coalesce(sum(CASE
-                          WHEN f.ngay >= (ref.snap - (${banNgay('d.ten_san_pham', 'f.kho')} * INTERVAL '1 day'))::date
-                          THEN f.so_luong ELSE 0 END), 0)::numeric`
+                     ? `coalesce(
+                          nullif(sum(CASE
+                            WHEN f.ngay >= (ref.snap - (${banNgay('d.ten_san_pham', 'f.kho')} * INTERVAL '1 day'))::date
+                            THEN f.so_luong ELSE 0 END), 0),
+                          -- mã «(CHẾ TÁC)» bán từ kho khác vẫn xét đủ 60 ngày
+                          sum(CASE WHEN ${laCheTac('d.ten_san_pham')}
+                            AND f.ngay >= (ref.snap - INTERVAL '60 days')::date THEN f.so_luong ELSE 0 END),
+                          0)::numeric`
                      : 'coalesce(sum(f.so_luong), 0)::numeric'
                  } AS sl_30,
                  coalesce(sum(f.don_chot), 0)::numeric AS don_30
@@ -121,7 +129,7 @@ async function main() {
             AND coalesce(d.loai_tru_doanh_thu, false) = false
             AND (${
               SCHEMA === 'vietnam'
-                ? `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - (${banNgay('d.ten_san_pham', 't.kho')} * INTERVAL '1 day'))::date)`
+                ? `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - ((CASE WHEN ${laCheTac('d.ten_san_pham')} THEN 60 ELSE 30 END) * INTERVAL '1 day'))::date)`
                 : `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - INTERVAL '30 days')::date)`
             })
             AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'

@@ -2,7 +2,7 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { ENV } from '../../lib/db';
+import { CODE_REV, ENV } from '../../lib/db';
 
 const API_CACHE_TTL = 600_000;
 const FILTERS_CACHE_TTL = 900_000;
@@ -60,7 +60,7 @@ export class ApiCacheService {
   private apiCacheKey(pathname: string, query: Record<string, string>) {
     const fields = pathname === '/api/filters' ? FILTERS_KEY_FIELDS : KEY_FIELDS;
     const values = fields.map((f) => (query[f] && query[f] !== 'All' ? query[f] : ''));
-    return [pathname, query.__project || '', ...values].join('|');
+    return [pathname, query.__project || '', ...values, CODE_REV].join('|');
   }
 
   private findNewestStale(pathname: string, project: string, maxAge: number): unknown | null {

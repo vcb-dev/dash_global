@@ -1,4 +1,4 @@
-const { fq, withDb, dbQuery, parseRange, SYNC_RANGE_MIN, syncRangeMin, currentSchema, ENV } = require('./db');
+const { fq, withDb, dbQuery, parseRange, SYNC_RANGE_MIN, syncRangeMin, currentSchema, ENV, CODE_REV } = require('./db');
 
 function sqlTonKhoScope(alias = 't') {
   if (currentSchema() === 'global') {
@@ -95,7 +95,12 @@ function sqlSumSlInPkWindow(qtyExpr, ngayExpr, asOfParam, tenExpr, khoExpr = 'NU
       ELSE 0 END), 0)::float`;
   }
   const days = sqlPhanKhucBanDays(tenExpr, khoExpr);
-  return `coalesce(sum(CASE WHEN ${ngayExpr} >= (${asOfParam}::date - (${days}) * INTERVAL '1 day')::date THEN ${qtyExpr} ELSE 0 END), 0)::float`;
+  // Mã «(CHẾ TÁC)» bán từ kho khác (cửa hàng…) vẫn được xét đủ 60 ngày trước khi coi là không bán.
+  // Chỉ dùng khi cửa sổ thường = 0, để hàng tên «(CHẾ TÁC)» bán đại trà không bị cộng dồn 60 ngày.
+  return `coalesce(
+    nullif(sum(CASE WHEN ${ngayExpr} >= (${asOfParam}::date - (${days}) * INTERVAL '1 day')::date THEN ${qtyExpr} ELSE 0 END), 0),
+    sum(CASE WHEN ${sqlSpuLaCheTac(tenExpr)} AND ${ngayExpr} >= (${asOfParam}::date - INTERVAL '${PHAN_KHUC_BAN_NGAY_CHE_TAC} days')::date THEN ${qtyExpr} ELSE 0 END),
+    0)::float`;
 }
 
 function sqlPkFromSlBan(slExpr, tenExpr, opts = {}) {
@@ -113,8 +118,20 @@ function sqlPkFromSlBan(slExpr, tenExpr, opts = {}) {
         END`;
 }
 
-function sqlNgayTaoDuTuoiPk(ngayTaoExpr, asOfParam, tenExpr, khoExpr = 'NULL') {
-  const days = sqlPhanKhucBanDays(tenExpr, khoExpr);
+/** Tuổi mã tối thiểu để xét tồn xấu: «(CHẾ TÁC)» 60 ngày, còn lại 30 — không phụ thuộc kho. */
+function sqlTuoiMaDays(tenExpr) {
+  return `CASE WHEN ${sqlSpuLaCheTac(tenExpr)} THEN ${PHAN_KHUC_BAN_NGAY_CHE_TAC} ELSE ${PHAN_KHUC_BAN_NGAY} END`;
+}
+
+/** VN: chưa bán + mã tạo chưa đủ tuổi tại ngày chốt = «Hàng mới» (khớp dim_spu), chưa phải tồn xấu. */
+function sqlLaHangMoi(slExpr, ngayTaoExpr, asOfParam, tenExpr) {
+  if (currentSchema() !== 'vietnam') return 'false';
+  return `(coalesce(${slExpr}, 0) = 0 AND ${ngayTaoExpr} IS NOT NULL
+    AND ${ngayTaoExpr} > (${asOfParam}::date - (${sqlTuoiMaDays(tenExpr)}) * INTERVAL '1 day')::date)`;
+}
+
+function sqlNgayTaoDuTuoiPk(ngayTaoExpr, asOfParam, tenExpr) {
+  const days = sqlTuoiMaDays(tenExpr);
   return `(${ngayTaoExpr} IS NULL OR ${ngayTaoExpr} <= (${asOfParam}::date - (${days}) * INTERVAL '1 day')::date)`;
 }
 
@@ -1032,7 +1049,7 @@ const OVERVIEW_CACHE_REV = '4';
 
 function overviewCacheKey(q) {
   return [
-    OVERVIEW_CACHE_REV,
+    OVERVIEW_CACHE_REV + CODE_REV,
     currentSchema(),
     q.from || '',
     q.to || '',
@@ -2719,6 +2736,7 @@ async function sanPham(q) {
             LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${khoKey('t.kho')}
             WHERE t.ngay = $1::date ${wTon}
               AND btrim(coalesce(t.kho, '')) <> ''
+              AND NOT ${sqlLaHangMoi('m.sl_30', 'd.ngay_tao_ma', '$1', 'd.ten_san_pham')}
               ${sqlTonKhoDimIn('d', 't', { q, requireInventoryQty: true })}
             GROUP BY 1, 2, d.spunew, d.ten_san_pham, m.sl_30
           )
@@ -2905,13 +2923,14 @@ function tonKhoCte(q, asOf) {
                sum(t.inventory_qty)::float AS sl,
                sum(t.inventory_value)::float AS gt,
                coalesce(m.sl_30, 0)::float AS sl_30,
-               ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: 't.kho' })} AS phan_khuc
+               CASE WHEN ${sqlLaHangMoi('m.sl_30', 'd.ngay_tao_ma', '$1', 'd.ten_san_pham')} THEN 'Hàng mới'
+                    ELSE ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: 't.kho' })} END AS phan_khuc
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
         LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${mKho('t.kho')}
         WHERE t.ngay = $1::date ${wTon}
           ${sqlTonKhoDimIn('d', 't', { q: qNoPk, requireInventoryQty: true })}
-        GROUP BY 1, 2, d.spunew, d.ten_san_pham, d.chung_loai, m.sl_30
+        GROUP BY 1, 2, d.spunew, d.ten_san_pham, d.chung_loai, d.ngay_tao_ma, m.sl_30
       ),
       filtered AS (
         SELECT * FROM base
@@ -4766,7 +4785,7 @@ async function dayTonXau(q) {
         LEFT JOIN metric_before m ON m.spu_key = ts.spu_key AND m.kho = ts.kho
         WHERE coalesce(d.phan_khuc, '') <> 'Xi'
           ${sqlTonKhoDimIn('d', 'ts')}
-          AND ${sqlNgayTaoDuTuoiPk('d.ngay_tao_ma', '$1', 'd.ten_san_pham', 'ts.kho')}
+          AND ${sqlNgayTaoDuTuoiPk('d.ngay_tao_ma', '$1', 'd.ten_san_pham')}
           AND coalesce(m.sl_30, 0) <= 0
           ${dimExtraWhere}
       ),

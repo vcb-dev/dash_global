@@ -7,7 +7,7 @@ import DataTable from '../components/DataTable';
 import SparkKpi from '../components/SparkKpi';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
-const PK_ORDER = ['Bán chạy', 'Bán thường', 'Bán chậm', 'Tồn xấu'];
+const PK_ORDER = ['Bán chạy', 'Bán thường', 'Bán chậm', 'Tồn xấu', 'Hàng mới'];
 
 const Ico = {
   money: (
@@ -198,7 +198,7 @@ function TonKho({ filters }) {
           label={gop ? 'Số mã tồn xấu' : 'SPU × kho tồn xấu'}
           tip={
             gop
-              ? 'Số SPU còn tồn mà không bán được ở kho nào (gộp tất cả kho).'
+              ? 'Số SPU còn tồn mà không bán được ở kho nào trong 30 ngày (chế tác 60 ngày). Mã mới tạo chưa đủ số ngày đó nằm ở «Hàng mới».'
               : 'Số cặp SPU × kho phân loại Tồn xấu (cùng SPU ở 2 kho đếm 2).'
           }
           icon={Ico.tag}

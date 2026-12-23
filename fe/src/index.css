@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 
 :root {
   --ink: #16324e;
@@ -59,10 +59,35 @@ button, input, select { font: inherit; }
   flex-direction: column;
   gap: 8px;
 }
+/* Tên + logo công ty nằm cạnh nhau, không nền */
+.brand-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 2px 0 6px;
+}
 .brand-text {
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--navy);
+}
+.brand-logo {
+  width: 48px;
+  height: 48px;
+  flex: none;
   display: block;
-  font-size: 0.95rem;
-  color: #0f172a;
+}
+.brand .project-switch {
+  align-self: stretch;
+  width: auto;
+}
+.brand .project-switch .project-btn {
+  flex: 1;
+  text-align: center;
 }
 .project-switch {
   display: inline-flex;
@@ -504,10 +529,16 @@ button, input, select { font: inherit; }
   flex-direction: column;
   gap: 12px;
 }
-.login-brand {
-  font-weight: 700;
-  color: var(--navy);
-  letter-spacing: 0.02em;
+.login-card .brand-hero {
+  gap: 14px;
+  padding: 4px 0 14px;
+}
+.login-card .brand-text {
+  font-size: 2.6rem;
+}
+.login-card .brand-logo {
+  width: 70px;
+  height: 70px;
 }
 .login-card h1 {
   margin: 0;
@@ -4142,7 +4173,6 @@ table.data tr.row-more button {
 }
 
 /* ---- Dự kiến nhập hàng (VN) ---- */
-.dkn-page .dkn-note { margin: 0; }
 .dkn-page .dkn-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .dkn-page .dkn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .dkn-page .chip {
@@ -4187,7 +4217,6 @@ table.data tr.row-more button {
   overflow: hidden;
   gap: 8px;
 }
-.dkn-page > .dkn-note,
 .dkn-page > .dkn-kpis,
 .dkn-page > .dkn-chips { flex: 0 0 auto; }
 .dkn-page .dkn-kpis .kpi { padding: 8px 12px; }
@@ -4218,18 +4247,6 @@ table.data tr.row-more button {
   .dkn-page.page-stack,
   .dkn-page > .table-card { overflow: visible; height: auto; }
   .dkn-page .table-wrap.dkn-table { max-height: 70vh; }
-}
-
-/* Đẩy tồn xấu VN → link sang trang Đơn vị kinh doanh */
-.dtx-dvkd-link {
-  display: block;
-  padding: 14px 18px;
-  text-decoration: none;
-  color: inherit;
-  border-left: 4px solid #2f3e9e;
-}
-.dtx-dvkd-link:hover {
-  background: #f3f5ff;
 }
 
 /* Trang Đơn vị kinh doanh — gọn 1 màn */

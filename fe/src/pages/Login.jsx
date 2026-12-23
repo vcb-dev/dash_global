@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { apiOrigin, getJson } from '../lib/api';
+import logoVcb from '../assets/logo-vcb.png';
 
 export default function Login({ onSuccess }) {
   const [username, setUsername] = useState('');
@@ -42,7 +43,10 @@ export default function Login({ onSuccess }) {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={submit}>
-        <div className="login-brand">Pancake BI</div>
+        <div className="brand-hero">
+          <span className="brand-text">VCB BI</span>
+          <img src={logoVcb} alt="Viễn Chí Bảo" className="brand-logo" />
+        </div>
         <h1>Đăng nhập</h1>
         <p className="login-sub">Nhập tài khoản để vào dashboard</p>
 
