@@ -1627,27 +1627,40 @@ table.data tr.row-click:hover td {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* Top bán chạy | Top tồn xấu: luôn cao tối thiểu 300px, thiếu chỗ thì cả trang cuộn */
+.tk-top-grid {
+  flex: 1 0 300px;
+  min-height: 300px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 6px;
+}
+.tk-top-grid > .card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-bottom: 0;
   overflow: hidden;
+}
+.tk-top-grid > .card > h2 { flex: 0 0 auto; }
+@media (max-width: 1100px) {
+  .tk-top-grid { flex: 0 0 auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .tk-top-grid > .card { height: 340px; }
 }
 .tk-page > .kpi-row,
 .tk-page > .card:not(:has(.tk-xau-table)) {
   flex: 0 0 auto;
 }
 .tk-page > .card:has(.tk-detail-table) {
-  max-height: 42%;
+  max-height: 300px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-.tk-page > .card:has(.tk-xau-table) {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-.tk-page > .card:has(.tk-xau-table) > h2 {
-  flex: 0 0 auto;
 }
 .tk-page .table-wrap.tk-detail-table {
   flex: 1 1 auto;

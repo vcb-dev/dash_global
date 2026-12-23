@@ -75,6 +75,10 @@ function TonKho({ filters }) {
   }, [data]);
   const khos = useMemo(() => (data ? [...new Set(data.matrix.map((r) => r.kho))] : []), [data]);
   const tonXau = data?.tonXau || [];
+  const topBan = data?.topBanChay || [];
+  const gop = Boolean(data?.gop_kho);
+  const khoCol = gop ? [] : [{ key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) }];
+  const banHeat = useMemo(() => heatStyle(topBan, 'sl_30', [22, 163, 74]), [topBan]);
   const gtHeat = useMemo(() => heatStyle(tonXau, 'gt', [220, 38, 38]), [tonXau]);
 
   useEffect(() => {
@@ -85,7 +89,7 @@ function TonKho({ filters }) {
       return undefined;
     }
     let cancelled = false;
-    const q = { ...filters, kho: cellFocus.kho, phan_khuc: cellFocus.phan_khuc };
+    const q = { ...filters, kho: cellFocus.kho, kho_loc: filters?.kho || 'All', phan_khuc: cellFocus.phan_khuc };
     const cached = peekApi('/api/ton-kho-chitiet', q);
     setCellDetail(cached);
     setCellLoading(!cached);
@@ -181,7 +185,7 @@ function TonKho({ filters }) {
         />
         <SparkKpi
           label="% GT tồn xấu"
-          tip="GT tồn xấu / GT tồn cuối kỳ (phân khúc theo SL 30n tại kho)."
+          tip="GT tồn xấu / GT tồn cuối kỳ (phân khúc theo SL bán 30 ngày; chế tác 60 ngày)."
           icon={Ico.warn}
           tone="warn"
           value={fmt.pct(k.pct_gt_xau)}
@@ -191,8 +195,12 @@ function TonKho({ filters }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="SPU × kho tồn xấu"
-          tip="Số cặp SPU × kho phân loại Tồn xấu (cùng SPU ở 2 kho đếm 2)."
+          label={gop ? 'Số mã tồn xấu' : 'SPU × kho tồn xấu'}
+          tip={
+            gop
+              ? 'Số SPU còn tồn mà không bán được ở kho nào (gộp tất cả kho).'
+              : 'Số cặp SPU × kho phân loại Tồn xấu (cùng SPU ở 2 kho đếm 2).'
+          }
           icon={Ico.tag}
           value={fmt.num(k.so_ma_xau)}
           color="#dc2626"
@@ -203,7 +211,7 @@ function TonKho({ filters }) {
       </div>
 
       <div className="card">
-        <h2>Phân khúc theo kho</h2>
+        <h2>{gop ? 'Phân khúc tồn (gộp tất cả kho)' : 'Phân khúc theo kho'}</h2>
         <div className="table-wrap tk-matrix">
           <table className="data">
             <thead>
@@ -224,7 +232,7 @@ function TonKho({ filters }) {
                 let sumGt = 0;
                 return (
                   <tr key={kho}>
-                    <td>{khoShort(kho)}</td>
+                    <td>{gop && filters?.kho && filters.kho !== 'All' ? khoShort(filters.kho) : khoShort(kho)}</td>
                     {pks.map((pk) => {
                       const c = cell(kho, pk);
                       const sl = c ? Number(c.sl) : 0;
@@ -246,6 +254,7 @@ function TonKho({ filters }) {
                             >
                               {fmt.num(c.sl)}
                               <span className="muted">{fmt.money(c.gt)}</span>
+                              {gop && c.so_ma != null ? <span className="muted">{fmt.num(c.so_ma)} mã</span> : null}
                             </button>
                           ) : (
                             '—'
@@ -332,8 +341,45 @@ function TonKho({ filters }) {
         </div>
       ) : null}
 
+      <div className="tk-top-grid">
       <div className="card">
-        <h2>Top SPU có giá trị tồn xấu cao nhất</h2>
+        <h2>Top bán chạy (bán 30 ngày)</h2>
+        <DataTable
+          searchPlaceholder="Tìm SPU…"
+          wrapClassName="tk-xau-table"
+          rows={topBan}
+          columns={[
+            {
+              key: 'spunew',
+              label: 'SPU',
+              search: true,
+              searchValue: (r) => r.spunew || r.spu_key || '',
+              render: (r) => r.spunew || r.spu_key || '',
+            },
+            { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+            ...khoCol,
+            {
+              key: 'sl_30',
+              label: 'Bán 30N',
+              className: 'num heat-cell',
+              sort: true,
+              cellStyle: banHeat,
+              render: (r) => fmt.num(r.sl_30),
+            },
+            {
+              key: 'sl',
+              label: 'SL tồn',
+              className: 'num',
+              sort: true,
+              render: (r) => (r.sl > 0 ? fmt.num(r.sl) : <b style={{ color: 'var(--danger)' }}>Hết</b>),
+            },
+            { key: 'gt', label: 'GT tồn', className: 'num', sort: true, render: (r) => fmt.money(r.gt) },
+            { key: 'dang_ve', label: 'Đang về', className: 'num', sort: true, render: (r) => fmt.num(r.dang_ve) },
+          ]}
+        />
+      </div>
+      <div className="card">
+        <h2>Top tồn xấu (giá trị tồn cao nhất)</h2>
         <DataTable
           searchPlaceholder="Tìm SPU…"
           wrapClassName="tk-xau-table"
@@ -347,8 +393,7 @@ function TonKho({ filters }) {
               render: (r) => r.spunew || r.spu_key || '',
             },
             { key: 'ten_san_pham', label: 'Tên sản phẩm' },
-            { key: 'chung_loai', label: 'Phân nhóm' },
-            { key: 'kho', label: 'Kho', render: (r) => khoShort(r.kho) },
+            ...khoCol,
             {
               key: 'sl',
               label: 'SL tồn',
@@ -374,16 +419,9 @@ function TonKho({ filters }) {
               sortValue: (r) => r.dang_ve,
               render: (r) => fmt.num(r.dang_ve),
             },
-            {
-              key: 'ton_du_kien',
-              label: 'Tồn dự kiến',
-              className: 'num',
-              sort: true,
-              sortValue: (r) => r.ton_du_kien,
-              render: (r) => fmt.num(r.ton_du_kien),
-            },
           ]}
         />
+      </div>
       </div>
     </div>
   );

@@ -28,6 +28,10 @@ function banNgay(ten, kho) {
       AND coalesce(${kho}::text, '') ~* 'chế[[:space:]]*tác|che[[:space:]]*tac' THEN 60 ELSE 30 END)`;
 }
 
+/** VN: số bán gộp mọi kho theo SPU — mã còn bán ở 1 kho bất kỳ thì không tồn xấu ở kho nào. Global: theo từng kho. */
+const GOP_BAN = SCHEMA === 'vietnam';
+const DRY = process.argv.includes('--dry'); // chạy thử: in kết quả rồi ROLLBACK
+
 const argSnap = process.argv[2] && /^\d{4}-\d{2}-\d{2}$/.test(process.argv[2]) ? process.argv[2] : null;
 
 async function ensureTable(c) {
@@ -76,7 +80,7 @@ async function main() {
         `
         WITH ref AS (SELECT $1::date AS snap),
         metric AS (
-          SELECT f.spu_key, f.kho,
+          SELECT f.spu_key, ${GOP_BAN ? "''::text AS kho" : 'f.kho'},
                  ${
                    SCHEMA === 'vietnam'
                      ? `coalesce(sum(CASE
@@ -92,7 +96,7 @@ async function main() {
             SCHEMA === 'vietnam' ? '60 days' : '1 month'
           }')::date AND ref.snap
             ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
-          GROUP BY f.spu_key, f.kho
+          GROUP BY f.spu_key${GOP_BAN ? '' : ', f.kho'}
         ),
         first_import AS (
           SELECT spu_key, kho, min(ngay) FILTER (WHERE coalesce(import_qty, 0) <> 0) AS ngay_nhap_dau
@@ -107,7 +111,7 @@ async function main() {
                  coalesce(max(m.don_30), 0)::numeric AS don_30
           FROM ${fq('fact_ton_kho_moi_nhat')} t
           JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-          LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = t.kho
+          LEFT JOIN metric m ON m.spu_key = t.spu_key${GOP_BAN ? '' : ' AND m.kho = t.kho'}
           CROSS JOIN ref
           WHERE t.ngay = ref.snap
             ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : `AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = t.kho)`}
@@ -133,7 +137,7 @@ async function main() {
         FROM base b
         LEFT JOIN first_import fi ON fi.spu_key = b.spu_key AND fi.kho = b.kho
         CROSS JOIN ref
-        WHERE b.sl_30 = 0            -- Tồn xấu = không bán trong 30 ngày tại kho đó
+        WHERE b.sl_30 = 0            -- Tồn xấu = không bán trong 30 ngày (VN: ở mọi kho; Global: tại kho đó)
         ON CONFLICT (ngay_snapshot, spu_key, kho) DO UPDATE SET
           ten_san_pham = EXCLUDED.ten_san_pham,
           ton_qty = EXCLUDED.ton_qty,
@@ -143,10 +147,11 @@ async function main() {
           ngay_nhap_dau = EXCLUDED.ngay_nhap_dau,
           ky_trong_thang = EXCLUDED.ky_trong_thang,
           thang = EXCLUDED.thang
-        RETURNING kho`,
+        RETURNING kho, spu_key`,
         [snap]
       );
-      await client.query('COMMIT');
+      await client.query(DRY ? 'ROLLBACK' : 'COMMIT');
+      if (DRY) console.log(`[chạy thử, không ghi] ${snap}: ${new Set(ins.rows.map((r) => r.spu_key)).size} mã`);
 
       const byKho = {};
       for (const r of ins.rows) byKho[r.kho] = (byKho[r.kho] || 0) + 1;
