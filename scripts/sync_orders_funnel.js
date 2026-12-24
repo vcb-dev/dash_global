@@ -46,11 +46,15 @@ const WANTED = new Set(Object.keys(KHO_MAP));
 const DON_THANH_TOAN_NOT = new Map([['18979904159917', '18826716086445']]);
 
 /**
- * «Xuất kho» theo quy ước vận hành: Thái = «Đã gửi hàng» (2); Nhật = «Chờ chuyển hàng» (9), hoặc (2) nếu đơn đi thẳng.
+ * «Xuất kho» theo quy ước vận hành: «Đã gửi hàng» (2) và «Chờ chuyển hàng» (9) đều là đã xuất.
+ * Ngày xuất = ngày «Chờ chuyển hàng»; đơn không qua bước đó thì lấy ngày «Đã gửi hàng».
+ * Thái áp dụng cho đơn «Chờ chuyển hàng» từ THAI_CHO_CHUYEN_TU; đơn trước đó giữ ngày «Đã gửi hàng» để số tháng cũ không đổi.
  * KHÔNG dùng time_send_partner làm ngày xuất: mốc đó có cả ở đơn mới «Đã xác nhận» / «Chờ hàng», chưa rời kho.
  */
 const STATUS_XUAT_THAI = new Set([2]);
 const STATUS_XUAT_NHAT = new Set([2, 9]);
+const STATUS_CHO_CHUYEN = 9;
+const THAI_CHO_CHUYEN_TU = '2026-12-18';
 const STATUS_TC = new Set([3]); // delivered (+ received_money nếu có trong history)
 const STATUS_HOAN = 5; // returned — POS «Thời gian cập nhật trạng thái: Đã hoàn»
 const STATUS_HUY = 6; // canceled — «Đã hủy»
@@ -202,7 +206,10 @@ async function main() {
         if (!kho) continue;
         const ngay = toVnDate(o.inserted_at);
         const ngayTc = firstStatusAt(o.status_history, STATUS_TC);
-        let ngayXuat = firstStatusAt(o.status_history, kho === 'KHO THÁI LAN' ? STATUS_XUAT_THAI : STATUS_XUAT_NHAT);
+        const thai = kho === 'KHO THÁI LAN';
+        let ngayXuat = firstStatusAt(o.status_history, thai ? STATUS_XUAT_THAI : STATUS_XUAT_NHAT);
+        const ngayChoChuyen = thai ? firstStatusAt(o.status_history, STATUS_CHO_CHUYEN) : null;
+        if (ngayChoChuyen && ngayChoChuyen >= THAI_CHO_CHUYEN_TU && (!ngayXuat || ngayChoChuyen < ngayXuat)) ngayXuat = ngayChoChuyen;
         if (!ngayXuat && ngayTc) {
           // Khách đã nhận mà POS không ghi bước xuất (đơn cũ): chắc chắn đã xuất → lấy ngày gửi đối tác, trễ nhất là ngày nhận.
           const gui = toVnDate(o.time_send_partner);
