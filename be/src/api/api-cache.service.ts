@@ -45,7 +45,7 @@ const HEAVY_PATHS = new Set([
 const KEY_FIELDS = [
   'from', 'to', 'kho', 'phan_khuc', 'phan_nhom', 'ma_cu_moi', 'spu', 'ngay_snapshot',
   'trang_thai_day', 'flag_eta', 'trang_thai', 'tuoi_cho', 'lead_bucket', 'cau_noi',
-  'pheu_buoc', 'do_theo', 'bucket', 'key', 'kh_key',
+  'pheu_buoc', 'do_theo', 'bucket', 'key', 'kh_key', 'moc_pk',
 ];
 const FILTERS_KEY_FIELDS = ['ma_cu_moi', 'kho', 'phan_khuc'];
 

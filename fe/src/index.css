@@ -2283,6 +2283,12 @@ table.data tr.row-click:hover td {
   overflow: auto;
 }
 .sp-top-table .badge { white-space: nowrap; }
+.sp-top-table table.data .sp-ten { width: 50%; }
+.sp-top-table.sp-top-nho table.data th,
+.sp-top-table.sp-top-nho table.data td { font-size: 0.64rem; padding: 2px 6px !important; line-height: 1.2; }
+.sp-top-table.sp-top-nho td.sp-ma { white-space: nowrap; }
+.sp-top-table.sp-top-nho .badge { font-size: 0.6rem; padding: 0 6px; }
+.sp-top-table.sp-top-nho .th-search-input { height: 18px; font-size: 0.62rem; }
 .sp-asof { font-weight: 500; font-size: 0.72rem; }
 /* Màn rộng: hai bảng Top kéo dài hết phần màn còn lại, cuộn bên trong bảng */
 @media (min-width: 1101px) {

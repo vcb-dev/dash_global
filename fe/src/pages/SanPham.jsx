@@ -78,7 +78,13 @@ function nhomDat80(rows) {
   return out;
 }
 
-function SanPham({ filters }) {
+function tenKhoNgan(kho) {
+  const ten = { 'KHO NHẬT BẢN': 'Nhật có VAT', 'KHO NHẬT BẢN KHÔNG VAT': 'Nhật không VAT', 'KHO THÁI LAN': 'Thái' };
+  return String(kho || '').split('|').map((k) => ten[k] || k).join(', ');
+}
+
+function SanPham({ filters, project }) {
+  const isGlobal = project === 'global';
   const applyChartFilter = useChartFilter();
   const { data, error, loading, refreshing } = useApi('/api/san-pham', filters);
   // Ô DT đầu trang lấy thẳng từ Tổng quan để số tiền và % luôn trùng với «DT chốt» bên đó.
@@ -122,7 +128,7 @@ function SanPham({ filters }) {
       return undefined;
     }
     let cancelled = false;
-    const q = { ...filters, phan_khuc: pkFocus };
+    const q = { ...filters, phan_khuc: pkFocus, ...(isGlobal ? { moc_pk: 1 } : {}) };
     const cached = peekApi('/api/spu-by-pk', q);
     setPkDetail(cached);
     setPkLoading(!cached);
@@ -141,7 +147,7 @@ function SanPham({ filters }) {
     return () => {
       cancelled = true;
     };
-  }, [pkFocus, filters]);
+  }, [pkFocus, filters, isGlobal]);
 
   const pkIn = useMemo(
     () =>
@@ -309,7 +315,15 @@ function SanPham({ filters }) {
 
       <div className="grid-2">
         <div className="card sp-pk-card">
-          <h2>Phân khúc SPU</h2>
+          <h2>
+            Phân khúc SPU
+            {isGlobal && data.asOf ? (
+              <span className="muted sp-asof" title="Hàng (CHẾ TÁC) tính 60 ngày">
+                {' '}
+                (theo số bán 30 ngày đến {data.asOf.split('-').reverse().join('/')})
+              </span>
+            ) : null}
+          </h2>
           <div className="sp-pk-split overview-spu-split">
             <div className="overview-spu-donut">
               <ChartCanvas draw={drawPk} />
@@ -421,21 +435,30 @@ function SanPham({ filters }) {
 
       <div className="grid-2 sp-top-grid">
         <div className="card">
-          <h2>Top SPU có doanh thu cao nhất</h2>
+          <h2>
+            Top SPU có doanh thu cao nhất
+            {isGlobal && data.asOf ? (
+              <span className="muted sp-asof" title="Tính gộp mọi kho. Hàng (CHẾ TÁC) tính 60 ngày.">
+                {' '}
+                (phân khúc theo số bán 30 ngày đến {data.asOf.split('-').reverse().join('/')})
+              </span>
+            ) : null}
+          </h2>
           <DataTable
             searchPlaceholder="Tìm SPU…"
-            wrapClassName="sp-top-table"
+            wrapClassName={isGlobal ? 'sp-top-table sp-top-nho' : 'sp-top-table'}
             rows={topDt}
             columns={[
-              { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
+              { key: 'phan_khuc', label: 'Phân khúc', render: (r) => (r.phan_khuc ? <BadgePk pk={r.phan_khuc} /> : '') },
               {
                 key: 'spunew',
                 label: 'SPU',
+                className: isGlobal ? 'sp-ma' : '',
                 search: true,
                 searchValue: (r) => r.spunew || r.spu_key || '',
                 render: (r) => r.spunew || r.spu_key || '',
               },
-              { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+              { key: 'ten_san_pham', label: 'Tên sản phẩm', className: isGlobal ? 'sp-ten' : '' },
               {
                 key: 'dt',
                 label: 'Doanh thu',
@@ -447,31 +470,49 @@ function SanPham({ filters }) {
               },
               {
                 key: 'sl',
-                label: 'SL bán',
+                label: isGlobal ? 'SL kỳ lọc' : 'SL bán',
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.sl,
                 render: (r) => fmt.num(r.sl),
               },
+              ...(isGlobal
+                ? [
+                    {
+                      key: 'sl_30',
+                      label: 'SL 30 ngày',
+                      className: 'num',
+                      sort: true,
+                      sortValue: (r) => r.sl_30,
+                      render: (r) => fmt.num(r.sl_30),
+                    },
+                  ]
+                : []),
             ]}
           />
         </div>
         <div className="card">
-          <h2>Top SPU có giá trị tồn xấu cao nhất</h2>
+          <h2 title={isGlobal ? 'Tính theo từng kho, hai kho Nhật tính chung — giống trang Tồn kho cuối kỳ.' : undefined}>
+            Top SPU có giá trị tồn xấu cao nhất
+          </h2>
           <DataTable
             searchPlaceholder="Tìm SPU…"
-            wrapClassName="sp-top-table"
+            wrapClassName={isGlobal ? 'sp-top-table sp-top-nho' : 'sp-top-table'}
             rows={topTon}
             columns={[
-              { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
+              ...(isGlobal
+                ? []
+                : [{ key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> }]),
               {
                 key: 'spunew',
                 label: 'SPU',
+                className: isGlobal ? 'sp-ma' : '',
                 search: true,
                 searchValue: (r) => r.spunew || r.spu_key || '',
                 render: (r) => r.spunew || r.spu_key || '',
               },
               { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+              ...(isGlobal ? [{ key: 'kho', label: 'Kho', render: (r) => tenKhoNgan(r.kho) }] : []),
               {
                 key: 'gt',
                 label: 'GT tồn',

@@ -1193,7 +1193,7 @@ export default function App() {
               ) : null}
               {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} project={project} /> : null}
               {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
-              {page === 'san-pham' ? <SanPham filters={filters} /> : null}
+              {page === 'san-pham' ? <SanPham filters={filters} project={project} /> : null}
               {page === 'ton-kho' ? <TonKho filters={filters} /> : null}
               {page === 'day-ton-xau' ? (
                 <DayTonXau
