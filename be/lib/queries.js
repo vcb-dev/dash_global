@@ -59,7 +59,7 @@ function sqlTonKhoDimIn(dimAlias = 'd', tonAlias = 't', opts = {}) {
 /** Chip kho / phân nhóm / mã / SPU trên fact tồn (phan_khuc động xử lý riêng). */
 function sqlTonKhoChipWhere(q, params, alias = 't', dimAlias = 'd') {
   let sql = sqlTonKhoScope(alias);
-  if (q.kho && q.kho !== 'All') sql += ` AND ${alias}.kho = ${pushParams(params, q.kho)}`;
+  if (q.kho && q.kho !== 'All') sql += ` AND ${alias}.kho = ${pushKho(params, q.kho)}`;
   sql += dimWhere({ ...q, phan_khuc: 'All' }, params, dimAlias);
   return sql;
 }
@@ -217,6 +217,27 @@ function sqlGiuDtPred(spuExpr, tenExpr) {
   return `(${spuExpr} IN (${SPU_GIU_DT_SQL}) OR upper(coalesce(${tenExpr},'')) = 'XIVANGVANG')`;
 }
 
+/** Global: bộ lọc Kho có thể gồm nhiều kho, nối bằng «|» (vd. hai kho Nhật). VN luôn một kho. */
+function laNhieuKho(kho) {
+  return currentSchema() === 'global' && String(kho || '').includes('|');
+}
+
+/** Vế phải của «cột kho = …» khi tham số `ref` đang giữ giá trị lọc `kho`. */
+function sqlGiaTriKho(ref, kho) {
+  return laNhieuKho(kho) ? `ANY(string_to_array(${ref}::text, '|'))` : ref;
+}
+
+function pushKho(params, kho) {
+  return sqlGiaTriKho(pushParams(params, kho), kho);
+}
+
+/** Cột kho thuộc cùng nhóm với (các) kho đang lọc — hai kho Nhật là một nhóm. */
+function sqlThuocNhomKho(col, ref, kho) {
+  return laNhieuKho(kho)
+    ? `${sqlNhomKho(col)} IN (SELECT ${sqlNhomKho('k.ten')} FROM unnest(string_to_array(${ref}::text, '|')) k(ten))`
+    : `${sqlNhomKho(col)} = ${sqlNhomKho(`${ref}::text`)}`;
+}
+
 function pushParams(params, value) {
   params.push(value);
   return `$${params.length}`;
@@ -248,7 +269,7 @@ function factFilters(q, params, alias = 'f', dimAlias = 'dfl', opts = {}) {
   let join = '';
   let where = '';
   if (!opts.skipKho && q.kho && q.kho !== 'All') {
-    where += ` AND ${alias}.kho = ${pushParams(params, q.kho)}`;
+    where += ` AND ${alias}.kho = ${pushKho(params, q.kho)}`;
   }
   if (q.spu && q.spu !== 'All') {
     where += ` AND ${alias}.spu_key = ${pushParams(params, q.spu)}`;
@@ -296,7 +317,7 @@ function spuActiveTrongKy(params, from, to, alias = 'd', kho, tonAsOf) {
   let khoTon = '';
   let khoTonMax = '';
   if (kho && kho !== 'All') {
-    const k = pushParams(params, kho);
+    const k = pushKho(params, kho);
     khoBan = ` AND f.kho = ${k}`;
     khoTon = ` AND t.kho = ${k}`;
     khoTonMax = ` AND t2.kho = ${k}`;
@@ -336,7 +357,7 @@ function sqlSpuActiveCte(params, from, to, kho, tonAsOf) {
   let khoTon = '';
   let khoTonMax = '';
   if (kho && kho !== 'All') {
-    const k = pushParams(params, kho);
+    const k = pushKho(params, kho);
     khoBan = ` AND f.kho = ${k}`;
     khoTon = ` AND t.kho = ${k}`;
     khoTonMax = ` AND t2.kho = ${k}`;
@@ -581,7 +602,7 @@ function sqlOverviewDtChotOrderAgg(q, params) {
   const o = 'o';
   let where = `WHERE ${o}.ngay BETWEEN $1::date AND $2::date AND ${sqlOrderOverviewDtChotPred(o)}`;
   if (q.kho && q.kho !== 'All') {
-    where += ` AND ${o}.kho = ${pushParams(params, q.kho)}`;
+    where += ` AND ${o}.kho = ${pushKho(params, q.kho)}`;
   }
   where += sqlOverviewOrderScope(q, params, o);
   return `
@@ -595,7 +616,7 @@ function sqlOverviewDtChotOrderDaily(q, params) {
   const o = 'o';
   let where = `WHERE ${o}.ngay BETWEEN $1::date AND $2::date AND ${sqlOrderOverviewDtChotPred(o)}`;
   if (q.kho && q.kho !== 'All') {
-    where += ` AND ${o}.kho = ${pushParams(params, q.kho)}`;
+    where += ` AND ${o}.kho = ${pushKho(params, q.kho)}`;
   }
   where += sqlOverviewOrderScope(q, params, o);
   return `
@@ -645,7 +666,7 @@ function sqlOverviewByMaOrderAgg(q, params) {
   const dAge = maMoiProductDays();
   let where = `WHERE ${o}.ngay BETWEEN $1::date AND $2::date AND ${sqlOrderOverviewDtChotPred(o)}`;
   if (q.kho && q.kho !== 'All') {
-    where += ` AND ${o}.kho = ${pushParams(params, q.kho)}`;
+    where += ` AND ${o}.kho = ${pushKho(params, q.kho)}`;
   }
   where += sqlOverviewOrderScope(q, params, o);
   const maLbl = `CASE
@@ -804,7 +825,7 @@ function sqlOverviewVnRollup(q, params) {
   const lineRev =
     'greatest(coalesce(ct.so_luong,0)*coalesce(ct.gia_niem_yet,0)-coalesce(ct.tong_giam_dong,0),0)';
   let extra = '';
-  if (q.kho && q.kho !== 'All') extra += ` AND o.kho = ${pushParams(params, q.kho)}`;
+  if (q.kho && q.kho !== 'All') extra += ` AND o.kho = ${pushKho(params, q.kho)}`;
   extra += sqlOverviewOrderScope(q, params, 'o');
   const dAge = maMoiProductDays();
   const maLbl = `CASE
@@ -1000,7 +1021,7 @@ async function filterOptions(q = {}) {
     }
     if (q.kho && q.kho !== 'All') {
       w += ` AND EXISTS (SELECT 1 FROM ${fq('fact_ton_kho_moi_nhat')} t
-                         WHERE t.spu_key = d.spu_key AND t.kho = ${pushParams(params, q.kho)})`;
+                         WHERE t.spu_key = d.spu_key AND t.kho = ${pushKho(params, q.kho)})`;
     }
     if (includePhanKhuc && q.phan_khuc && q.phan_khuc !== 'All') {
       w += ` AND d.phan_khuc = ${pushParams(params, q.phan_khuc)}`;
@@ -1266,7 +1287,7 @@ async function overviewImplSpuOnly(q, ctx) {
   const bind = (p) => {
     const skPh = pushParams(p, sk);
     if (q.kho && q.kho !== 'All') {
-      const k = pushParams(p, q.kho);
+      const k = pushKho(p, q.kho);
       khoF = ` AND f.kho = ${k}`;
       khoT += ` AND t.kho = ${k}`;
       khoO = ` AND o.kho = ${k}`;
@@ -1298,10 +1319,11 @@ async function overviewImplSpuOnly(q, ctx) {
 
   const pOrd = [];
   bind(pOrd);
-  pushParams(pOrd, from);
-  pushParams(pOrd, to);
-  pushParams(pOrd, prevFrom);
-  pushParams(pOrd, prevTo);
+  // Có lọc kho thì $2 là kho, nên phải giữ đúng số thứ tự của từng ngày.
+  const pOFrom = pushParams(pOrd, from);
+  const pOTo = pushParams(pOrd, to);
+  const pOPrevFrom = pushParams(pOrd, prevFrom);
+  const pOPrevTo = pushParams(pOrd, prevTo);
 
   const [
     dimRes,
@@ -1396,23 +1418,23 @@ async function overviewImplSpuOnly(q, ctx) {
         `
       SELECT
         coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $2::date AND $3::date
+          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN ${pOFrom}::date AND ${pOTo}::date
         ), 0)::float AS dt_xuat,
         coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $4::date AND $5::date
+          WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN ${pOPrevFrom}::date AND ${pOPrevTo}::date
         ), 0)::float AS dt_xuat_prev,
         coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE ${sqlTcPred('o', '$2', '$3')}
+          WHERE ${sqlTcPred('o', pOFrom, pOTo)}
         ), 0)::float AS dt_tc,
         coalesce(sum((${sqlOrderDtClean('o')})) FILTER (
-          WHERE ${sqlTcPred('o', '$4', '$5')}
+          WHERE ${sqlTcPred('o', pOPrevFrom, pOPrevTo)}
         ), 0)::float AS dt_tc_prev
       FROM ${fq('fact_don_hang_moi_nhat')} o
       ${sqlJoinOrderDtClean('o')}
       WHERE o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
         AND (
-          (o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN $4::date AND $3::date)
-          OR (o.ngay_thanh_cong BETWEEN $4::date AND $3::date)
+          (o.ngay_xuat IS NOT NULL AND o.ngay_xuat BETWEEN ${pOPrevFrom}::date AND ${pOTo}::date)
+          OR (o.ngay_thanh_cong BETWEEN ${pOPrevFrom}::date AND ${pOTo}::date)
         )
         ${khoO}${scopeOrd}`,
         pOrd
@@ -1444,7 +1466,7 @@ async function overviewImplSpuOnly(q, ctx) {
       const tcFrom = pushParams(pTc, from);
       const tcTo = pushParams(pTc, to);
       let khoTc = '';
-      if (q.kho && q.kho !== 'All') khoTc = ` AND o.kho = ${pushParams(pTc, q.kho)}`;
+      if (q.kho && q.kho !== 'All') khoTc = ` AND o.kho = ${pushKho(pTc, q.kho)}`;
       return dbQuery(
         `
       SELECT coalesce(sum(${sqlOrderDtClean('o')}), 0)::float AS dt, count(*)::int AS don
@@ -1731,7 +1753,7 @@ async function maTrungGianLucChot(from, to, kho) {
     if (!ok.rows[0]?.ok) return null;
     const params = [from, to];
     let khoW = '';
-    if (kho && kho !== 'All') khoW = ` AND o.kho = ${pushParams(params, kho)}`;
+    if (kho && kho !== 'All') khoW = ` AND o.kho = ${pushKho(params, kho)}`;
     const base = `
       FROM ${fq('fact_ma_trung_gian')} t
       JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = t.order_id
@@ -1844,7 +1866,7 @@ async function overviewImpl(q) {
     const pToBo = pushParams(spuPBo, to);
     let banKho = '';
     if (q.kho && q.kho !== 'All') {
-      banKho = `AND f.kho = ${pushParams(spuPBo, q.kho)}`;
+      banKho = `AND f.kho = ${pushKho(spuPBo, q.kho)}`;
     }
 
     const pMa = [from, to];
@@ -1869,7 +1891,7 @@ async function overviewImpl(q) {
     const ffPo = factFilters(q, pPo, 'po', 'd', { skipKho: true });
     const pTc = [from, to];
     let khoTc = '';
-    if (q.kho && q.kho !== 'All') khoTc = ` AND o.kho = ${pushParams(pTc, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoTc = ` AND o.kho = ${pushKho(pTc, q.kho)}`;
 
     const querySpuByPk = () => {
       const pPk = spuP.slice();
@@ -1881,7 +1903,7 @@ async function overviewImpl(q) {
       let pkKhoOrd = '';
       let pkKhoTon = sqlTonKhoScope('t');
       if (q.kho && q.kho !== 'All') {
-        const pkK = pushParams(pPk, q.kho);
+        const pkK = pushKho(pPk, q.kho);
         pkKhoSale = ` AND f.kho = ${pkK}`;
         pkKhoTon += ` AND t.kho = ${pkK}`;
         pkKhoOrd = ` AND o.kho = ${pkK}`;
@@ -1983,7 +2005,7 @@ async function overviewImpl(q) {
 
     const pDailyDon = [prevFrom, to];
     let khoDailyDon = '';
-    if (q.kho && q.kho !== 'All') khoDailyDon = ` AND o.kho = ${pushParams(pDailyDon, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoDailyDon = ` AND o.kho = ${pushKho(pDailyDon, q.kho)}`;
     let ctJoinDailyDon = `LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id`;
     if (q.spu && q.spu !== 'All') {
       const ps = pushParams(pDailyDon, q.spu);
@@ -1993,7 +2015,7 @@ async function overviewImpl(q) {
       if (!asOfYmd) return null;
       const pSnap = [asOfYmd];
       let wTon = sqlTonKhoScope('t');
-      if (q.kho && q.kho !== 'All') wTon += ` AND t.kho = ${pushParams(pSnap, q.kho)}`;
+      if (q.kho && q.kho !== 'All') wTon += ` AND t.kho = ${pushKho(pSnap, q.kho)}`;
       wTon += dimWhere(q, pSnap, 'd');
       return (
         await dbQuery(
@@ -2086,7 +2108,7 @@ async function overviewImpl(q) {
         const pBo = spuPBo.slice();
         const pTonBo = pushParams(pBo, tonAsOf);
         let tonKhoBo = sqlTonKhoScope('t');
-        if (q.kho && q.kho !== 'All') tonKhoBo += ` AND t.kho = ${pushParams(pBo, q.kho)}`;
+        if (q.kho && q.kho !== 'All') tonKhoBo += ` AND t.kho = ${pushKho(pBo, q.kho)}`;
         return dbQuery(
           `
       WITH ${sqlSpuActiveCte(pBo, from, to, q.kho, tonAsOf)}
@@ -2131,7 +2153,7 @@ async function overviewImpl(q) {
       () => {
         const pKho = [from, to];
         let khoOd = '';
-        if (q.kho && q.kho !== 'All') khoOd = ` AND o.kho = ${pushParams(pKho, q.kho)}`;
+        if (q.kho && q.kho !== 'All') khoOd = ` AND o.kho = ${pushKho(pKho, q.kho)}`;
         let ctJoinKho = `LEFT JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id`;
         if (q.spu && q.spu !== 'All') {
           const ps = pushParams(pKho, q.spu);
@@ -2428,7 +2450,7 @@ async function overviewImpl(q) {
 
     const pOrdDt = [from, to, prevFrom, prevTo];
     let khoOrd = '';
-    if (q.kho && q.kho !== 'All') khoOrd = ` AND o.kho = ${pushParams(pOrdDt, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoOrd = ` AND o.kho = ${pushKho(pOrdDt, q.kho)}`;
     const scopeOrd = sqlOverviewOrderScope(q, pOrdDt);
 
     const [dailyDonSpRes, ordDtRes, tonKpiRow, tonKpiPrevRow] = await Promise.all([
@@ -2635,7 +2657,7 @@ async function sanPham(q) {
 
     function buildSaleWhere(params) {
       let where = '';
-      if (q.kho && q.kho !== 'All') where += ` AND f.kho = ${pushParams(params, q.kho)}`;
+      if (q.kho && q.kho !== 'All') where += ` AND f.kho = ${pushKho(params, q.kho)}`;
       where += dimWhere(q, params, 'd');
       return where;
     }
@@ -2649,8 +2671,8 @@ async function sanPham(q) {
     let wBothCur = '';
     let wBothPrev = '';
     if (q.kho && q.kho !== 'All') {
-      wBothCur += ` AND f.kho = ${pushParams(pBoth, q.kho)}`;
-      wBothPrev += ` AND f.kho = ${pushParams(pBoth, q.kho)}`;
+      wBothCur += ` AND f.kho = ${pushKho(pBoth, q.kho)}`;
+      wBothPrev += ` AND f.kho = ${pushKho(pBoth, q.kho)}`;
     }
     wBothCur += dimWhere(q, pBoth, 'd');
     wBothPrev += dimWhere(q, pBoth, 'd');
@@ -2806,7 +2828,7 @@ async function sanPham(q) {
     if (!asOf) {
       const pSnap = [];
       let khoSnap = '';
-      if (q.kho && q.kho !== 'All') khoSnap = ` AND t.kho = ${pushParams(pSnap, q.kho)}`;
+      if (q.kho && q.kho !== 'All') khoSnap = ` AND t.kho = ${pushKho(pSnap, q.kho)}`;
       asOf = (
         await dbQuery(
           `SELECT max(t.ngay)::text AS d FROM ${fq('fact_ton_kho_moi_nhat')} t WHERE 1=1 ${khoSnap}`,
@@ -2848,10 +2870,10 @@ async function sanPham(q) {
       let wSale = '';
       let wMetricKho = sqlTonKhoScope('f');
       if (q.kho && q.kho !== 'All') {
-        wTon += ` AND t.kho = ${pushParams(pTon, q.kho)}`;
-        wSale += ` AND f.kho = ${pushParams(pTon, q.kho)}`;
+        wTon += ` AND t.kho = ${pushKho(pTon, q.kho)}`;
+        wSale += ` AND f.kho = ${pushKho(pTon, q.kho)}`;
         // VN: số bán luôn gộp mọi kho, kể cả khi lọc 1 kho (lọc kho chỉ áp cho tồn).
-        if (!gopKho) wMetricKho += ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`${pushParams(pTon, q.kho)}::text`)}`;
+        if (!gopKho) wMetricKho += ` AND ${sqlThuocNhomKho('f.kho', pushParams(pTon, q.kho), q.kho)}`;
       }
       const qNoPk = { ...q, phan_khuc: 'All' };
       wTon += dimWhere(qNoPk, pTon, 'd');
@@ -3007,7 +3029,7 @@ async function sanPham(q) {
 async function tonCuoiKyNgay(from, to, kho) {
   const p = [from, to];
   let khoSql = '';
-  if (kho && kho !== 'All') khoSql = ` AND t.kho = ${pushParams(p, kho)}`;
+  if (kho && kho !== 'All') khoSql = ` AND t.kho = ${pushKho(p, kho)}`;
 
   let asOf = (
     await dbQuery(
@@ -3022,7 +3044,7 @@ async function tonCuoiKyNgay(from, to, kho) {
   if (!asOf) {
     const p2 = [to];
     let kho2 = '';
-    if (kho && kho !== 'All') kho2 = ` AND t.kho = ${pushParams(p2, kho)}`;
+    if (kho && kho !== 'All') kho2 = ` AND t.kho = ${pushKho(p2, kho)}`;
     asOf = (
       await dbQuery(
         `SELECT max(t.ngay)::text AS d
@@ -3044,9 +3066,9 @@ function tonKhoCte(q, asOf) {
   let wTon = sqlTonKhoScope('t');
   let wMetricKho = sqlTonKhoScope('f');
   if (q.kho && q.kho !== 'All') {
-    wTon += ` AND t.kho = ${pushParams(p, q.kho)}`;
+    wTon += ` AND t.kho = ${pushKho(p, q.kho)}`;
     // VN: phân khúc luôn theo số bán gộp mọi kho, kể cả khi lọc 1 kho (lọc kho chỉ áp cho tồn).
-    if (currentSchema() !== 'vietnam') wMetricKho += ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`${pushParams(p, q.kho)}::text`)}`;
+    if (currentSchema() !== 'vietnam') wMetricKho += ` AND ${sqlThuocNhomKho('f.kho', pushParams(p, q.kho), q.kho)}`;
   }
   const qNoPk = { ...q, phan_khuc: 'All' };
   wTon += dimWhere(qNoPk, p, 'd');
@@ -3110,7 +3132,7 @@ async function tonKhoLuongKyDim(q, from, to, asOf) {
     cteSql = cte.baseCte;
     p.push(...cte.p);
   } else if (q.kho && q.kho !== 'All') {
-    wTon += ` AND t.kho = ${pushParams(p, q.kho)}`;
+    wTon += ` AND t.kho = ${pushKho(p, q.kho)}`;
   }
 
   if (runKeys) {
@@ -3171,7 +3193,7 @@ async function tonKhoCoTheBan(q, asOf) {
   const { p, baseCte } = tonKhoCte({ ...q, phan_khuc: 'All' }, asOf);
   const pNgay = pushParams(p, snap.ngay);
   let w = sqlTonKhoScope('c');
-  if (q.kho && q.kho !== 'All') w += ` AND c.kho = ${pushParams(p, q.kho)}`;
+  if (q.kho && q.kho !== 'All') w += ` AND c.kho = ${pushKho(p, q.kho)}`;
   w += dimWhere({ ...q, phan_khuc: 'All' }, p, 'd');
   // Mã đang bán mà chưa có trong dim_spu vẫn hiện (nhãn «Chưa có danh mục»), trừ hộp HK/H0.
   w += ` AND ((d.spu_key IS NULL AND c.spu_key !~* '^(HK|H0)') OR (true ${sqlTonKhoDimIn('d', 'c', { q })}))`;
@@ -3238,7 +3260,7 @@ async function tonKho(q) {
   if (currentSchema() === 'global' && asOf && !asOfPrev) {
     const pSpan = [from, to];
     let khoSpan = '';
-    if (q.kho && q.kho !== 'All') khoSpan = ` AND t.kho = ${pushParams(pSpan, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoSpan = ` AND t.kho = ${pushKho(pSpan, q.kho)}`;
     const span = (
       await dbQuery(
         `SELECT min(t.ngay)::text AS mn, max(t.ngay)::text AS mx
@@ -3347,7 +3369,7 @@ async function tonKho(q) {
       (() => {
         const pDaily = [from, to];
         let wDaily = sqlTonKhoScope('t');
-        if (q.kho && q.kho !== 'All') wDaily += ` AND t.kho = ${pushParams(pDaily, q.kho)}`;
+        if (q.kho && q.kho !== 'All') wDaily += ` AND t.kho = ${pushKho(pDaily, q.kho)}`;
         wDaily += dimWhere({ ...q, phan_khuc: 'All' }, pDaily, 'd');
         return dbQuery(
           `
@@ -3508,7 +3530,7 @@ async function tonKhoChiTiet(q) {
                (f.sl + coalesce(po.dang_ve, 0))::float AS ton_du_kien
         FROM filtered f
         LEFT JOIN po ON po.spu_key = f.spu_key
-        WHERE f.kho = ${pushParams(p, kho)}
+        WHERE f.kho = ${pushKho(p, kho)}
           AND f.phan_khuc = ${pPk}
         ORDER BY f.gt DESC NULLS LAST, f.sl DESC
         LIMIT 1000`,
@@ -3745,10 +3767,10 @@ async function hanhDong(q) {
     let khoSqlF = '';
     let khoSqlBan = ''; // xét bán được: hai kho Nhật tính chung
     if (q.kho && q.kho !== 'All') {
-      khoSqlT = ` AND t.kho = $${p.length + 1}`;
-      khoSqlF = ` AND f.kho = $${p.length + 1}`;
-      khoSqlBan = ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`$${p.length + 1}::text`)}`;
-      p.push(q.kho);
+      const kp = pushParams(p, q.kho);
+      khoSqlT = ` AND t.kho = ${sqlGiaTriKho(kp, q.kho)}`;
+      khoSqlF = ` AND f.kho = ${sqlGiaTriKho(kp, q.kho)}`;
+      khoSqlBan = ` AND ${sqlThuocNhomKho('f.kho', kp, q.kho)}`;
     }
     const extra = [];
     if (q.phan_nhom && q.phan_nhom !== 'All') {
@@ -4088,8 +4110,8 @@ async function spuByPhanKhuc(q) {
     let khoTon = '';
     let khoSale = '';
     if (q.kho && q.kho !== 'All') {
-      khoTon = `AND t.kho = ${pushParams(p, q.kho)}`;
-      khoSale = `AND f.kho = ${pushParams(p, q.kho)}`;
+      khoTon = `AND t.kho = ${pushKho(p, q.kho)}`;
+      khoSale = `AND f.kho = ${pushKho(p, q.kho)}`;
     }
     const pAsOf = asOf ? pushParams(p, asOf) : null;
     const pkExpr = `coalesce(nullif(btrim(d.phan_khuc), ''), '(trống)')`;
@@ -4253,7 +4275,7 @@ async function phanTichDoanhThu(q) {
     function kpiDonSp(fromD, toD) {
       const pd = [fromD, toD];
       let khoD = '';
-      if (q.kho && q.kho !== 'All') khoD = ` AND o.kho = ${pushParams(pd, q.kho)}`;
+      if (q.kho && q.kho !== 'All') khoD = ` AND o.kho = ${pushKho(pd, q.kho)}`;
       return dbQuery(
           `
           SELECT count(DISTINCT o.order_id)::int AS so_don,
@@ -4271,7 +4293,7 @@ async function phanTichDoanhThu(q) {
     const mkDonSpPrev = () => kpiDonSp(prevFrom, prevTo);
 
     const rangeParams = q.kho && q.kho !== 'All' ? [from, to, prevFrom, prevTo, q.kho] : [from, to, prevFrom, prevTo];
-    const khoF5 = q.kho && q.kho !== 'All' ? ' AND f.kho = $5' : '';
+    const khoF5 = q.kho && q.kho !== 'All' ? ` AND f.kho = ${sqlGiaTriKho('$5', q.kho)}` : '';
 
     function bridgeDim(expr) {
       return dbQuery(
@@ -4377,7 +4399,7 @@ async function phanTichDoanhThu(q) {
     let khoO = '';
     const pKh = [from, to];
     if (q.kho && q.kho !== 'All') {
-      khoO = ` AND o.kho = ${pushParams(pKh, q.kho)}`;
+      khoO = ` AND o.kho = ${pushKho(pKh, q.kho)}`;
     }
     const khHangBan = `AND ${sqlOrderHasHangBan('o')}`;
     const mkKhach = () => dbQuery(
@@ -4467,7 +4489,7 @@ async function phanTichDoanhThu(q) {
     // ---- Kênh ----
     const pKenh = [from, to, prevFrom, prevTo];
     let khoK = '';
-    if (q.kho && q.kho !== 'All') khoK = ` AND o.kho = $5`;
+    if (q.kho && q.kho !== 'All') khoK = ` AND o.kho = ${sqlGiaTriKho('$5', q.kho)}`;
     const kenhParams = q.kho && q.kho !== 'All' ? [...pKenh, q.kho] : pKenh;
     const mkByKenh = () => dbQuery(
         `
@@ -4507,7 +4529,7 @@ async function phanTichDoanhThu(q) {
     // ---- Giá / KM (từ dòng đơn) ----
     const pKm = [from, to];
     let khoCt = '';
-    if (q.kho && q.kho !== 'All') khoCt = ` AND ct.kho = ${pushParams(pKm, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoCt = ` AND ct.kho = ${pushKho(pKm, q.kho)}`;
     const mkKm = () => dbQuery(
         `
         SELECT
@@ -4545,7 +4567,7 @@ async function phanTichDoanhThu(q) {
     const { prevFrom: huyPrevFrom, prevTo: huyPrevTo } = prevMonthAlign(from, to);
     const pTra = [from, to, huyPrevFrom, huyPrevTo];
     let khoTra = '';
-    if (q.kho && q.kho !== 'All') khoTra = ` AND o.kho = ${pushParams(pTra, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoTra = ` AND o.kho = ${pushKho(pTra, q.kho)}`;
     const mkTra = () => dbQuery(
         `
         SELECT
@@ -4785,7 +4807,7 @@ async function dayTonXau(q) {
     const invScopeT = sqlTonKhoScope('t');
     const pDates = [asOf];
     let khoDateWhere = '';
-    if (q.kho && q.kho !== 'All') khoDateWhere = ` AND t.kho = ${pushParams(pDates, q.kho)}`;
+    if (q.kho && q.kho !== 'All') khoDateWhere = ` AND t.kho = ${pushKho(pDates, q.kho)}`;
     // invDates và savedSnaps đều chỉ phụ thuộc asOf → chạy song song.
     // savedSnaps lỗi (chưa có bảng snapshot) thì trả [] để không chặn luồng.
     const [invDatesRes, savedSnapsRes] = await Promise.all([
@@ -4898,10 +4920,10 @@ async function dayTonXau(q) {
     let khoWhereDon = '';
     if (q.kho && q.kho !== 'All') {
       const kp = pushParams(p, q.kho);
-      khoWhereT = ` AND t.kho = ${kp}`;
+      khoWhereT = ` AND t.kho = ${sqlGiaTriKho(kp, q.kho)}`;
       // Lọc 1 kho Nhật: tồn lấy đúng kho đó, số bán lấy chung cả hai kho Nhật.
-      khoWhereF = ` AND ${sqlNhomKho('f.kho')} = ${sqlNhomKho(`${kp}::text`)}`;
-      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${kp}` : ` AND ${sqlNhomKho('ct.kho')} = ${sqlNhomKho(`${kp}::text`)}`;
+      khoWhereF = ` AND ${sqlThuocNhomKho('f.kho', kp, q.kho)}`;
+      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${kp}` : ` AND ${sqlThuocNhomKho('ct.kho', kp, q.kho)}`;
     }
 
     let dimExtraWhere = '';
@@ -5291,7 +5313,7 @@ async function pheoDoanhThu(q) {
 
     function orderExtraWhere(params, opts = {}) {
       let where = boDonHop;
-      if (q.kho && q.kho !== 'All') where += ` AND o.kho = ${pushParams(params, q.kho)}`;
+      if (q.kho && q.kho !== 'All') where += ` AND o.kho = ${pushKho(params, q.kho)}`;
       if (q.trang_thai && q.trang_thai !== 'All') {
         where += ` AND o.trang_thai_ten = ${pushParams(params, q.trang_thai)}`;
       }
@@ -5847,7 +5869,7 @@ async function pheoDoanhThu(q) {
     let whereSpuDt = '';
     let whereSpuO = '';
     if (q.kho && q.kho !== 'All') {
-      const k = pushParams(pSpu, q.kho);
+      const k = pushKho(pSpu, q.kho);
       whereSpuDt += ` AND f.kho = ${k}`;
       whereSpuO += ` AND o.kho = ${k}`;
     }
@@ -6154,8 +6176,8 @@ async function pheoDoanhThu(q) {
     const hoanByKho = hoanKhoRes.rows;
 
     const khoMap = new Map();
-    // Global, không lọc kho: hai kho Nhật chung một dòng (đơn chốt ghi ở kho có VAT nhưng xuất từ kho không VAT).
-    const gopNhat = currentSchema() === 'global' && !(q.kho && q.kho !== 'All');
+    // Global, không lọc kho hoặc đang chọn cả hai kho Nhật: hai kho Nhật chung một dòng (đơn chốt ghi ở kho có VAT nhưng xuất từ kho không VAT).
+    const gopNhat = currentSchema() === 'global' && (!q.kho || q.kho === 'All' || ['KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT'].every((k) => q.kho.split('|').includes(k)));
     const ensureKho = (khoGoc) => {
       const kho = gopNhat && ['KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT'].includes(khoGoc) ? KHO_NHAT_GOP : khoGoc;
       if (!khoMap.has(kho)) {
@@ -6527,7 +6549,7 @@ async function phanTichDtKhOrders(q) {
   const { from, to } = parseRange(q);
   const p = [from, to, khKey];
   let khoO = '';
-  if (q.kho && q.kho !== 'All') khoO = ` AND o.kho = ${pushParams(p, q.kho)}`;
+  if (q.kho && q.kho !== 'All') khoO = ` AND o.kho = ${pushKho(p, q.kho)}`;
   const dc = fq('dim_customer');
 
   const r = await dbQuery(
@@ -6623,7 +6645,7 @@ async function pheoOrders(q) {
   return withDb(async (c) => {
     const params = [from, to];
     let where = ` AND ${sqlDonKhongChiHop('o')}`;
-    if (q.kho && q.kho !== 'All') where += ` AND o.kho = ${pushParams(params, q.kho)}`;
+    if (q.kho && q.kho !== 'All') where += ` AND o.kho = ${pushKho(params, q.kho)}`;
     if (q.trang_thai && q.trang_thai !== 'All') {
       where += ` AND o.trang_thai_ten = ${pushParams(params, q.trang_thai)}`;
     }

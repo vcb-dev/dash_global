@@ -33,7 +33,7 @@ const Ico = {
 };
 
 function khoShort(kho) {
-  return String(kho || '').replace(/^KHO\s+/i, '') || '—';
+  return String(kho || '').split('|').map((k) => k.replace(/^KHO\s+/i, '')).join(' + ') || '—';
 }
 
 function kyShort(ky) {

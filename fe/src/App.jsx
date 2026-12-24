@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiOrigin, clearApiCache, getJson, getCurrentProject, setCurrentProject } from './lib/api';
 import { ChartFilterContext, toFullKho } from './lib/chartFilter';
+import KhoChon from './components/KhoChon';
 import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
 import DateRangeField, { defaultWeekToTodayRange } from './components/DateRangeField';
@@ -837,14 +838,15 @@ export default function App() {
   const BUOC_LABEL = { chot: 'Chốt', xuat: 'Xuất', thanh_cong: 'Thành công' };
   const chips = [];
   if (applied.kho !== 'All') {
-    const khoChip =
-      applied.kho === 'KHO NHẬT BẢN'
+    const tenKhoChip = (id) =>
+      id === 'KHO NHẬT BẢN'
         ? 'Nhật có VAT'
-        : applied.kho === 'KHO NHẬT BẢN KHÔNG VAT'
+        : id === 'KHO NHẬT BẢN KHÔNG VAT'
           ? 'Nhật không VAT'
-          : applied.kho === 'KHO THÁI LAN'
+          : id === 'KHO THÁI LAN'
             ? 'Thái'
-            : applied.kho.replace('KHO ', '');
+            : id.replace('KHO ', '');
+    const khoChip = applied.kho.split('|').map(tenKhoChip).join(' + ');
     chips.push({ key: 'kho', label: `Kho: ${khoChip}` });
   }
   if (applied.phan_khuc !== 'All') chips.push({ key: 'phan_khuc', label: `PK: ${applied.phan_khuc}` });
@@ -1086,6 +1088,9 @@ export default function App() {
                 : id === 'KHO NHẬT BẢN KHÔNG VAT' ? 'Nhật không VAT'
                 : id === 'KHO THÁI LAN' ? 'Thái'
                 : id;
+              if (project === 'global') {
+                return <KhoChon value={kho} khoList={khoList} labelFor={labelFor} onChange={setKhoNow} />;
+              }
               if (khoList.length <= 2) {
                 const opts = [{ id: 'All', label: 'Tất cả' }, ...khoList.map((id) => ({ id, label: labelFor(id) }))];
                 return (
