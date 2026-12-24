@@ -437,7 +437,7 @@ function SanPham({ filters, project }) {
         <div className="card">
           <h2>
             Top SPU có doanh thu cao nhất
-            {isGlobal && data.asOf ? (
+            {data.asOf ? (
               <span className="muted sp-asof" title="Tính gộp mọi kho. Hàng (CHẾ TÁC) tính 60 ngày.">
                 {' '}
                 (phân khúc theo số bán 30 ngày đến {data.asOf.split('-').reverse().join('/')})
@@ -458,7 +458,7 @@ function SanPham({ filters, project }) {
                 searchValue: (r) => r.spunew || r.spu_key || '',
                 render: (r) => r.spunew || r.spu_key || '',
               },
-              { key: 'ten_san_pham', label: 'Tên sản phẩm', className: isGlobal ? 'sp-ten' : '' },
+              { key: 'ten_san_pham', label: 'Tên sản phẩm', className: 'sp-ten' },
               {
                 key: 'dt',
                 label: 'Doanh thu',
@@ -470,24 +470,20 @@ function SanPham({ filters, project }) {
               },
               {
                 key: 'sl',
-                label: isGlobal ? 'SL kỳ lọc' : 'SL bán',
+                label: 'SL kỳ lọc',
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.sl,
                 render: (r) => fmt.num(r.sl),
               },
-              ...(isGlobal
-                ? [
-                    {
-                      key: 'sl_30',
-                      label: 'SL 30 ngày',
-                      className: 'num',
-                      sort: true,
-                      sortValue: (r) => r.sl_30,
-                      render: (r) => fmt.num(r.sl_30),
-                    },
-                  ]
-                : []),
+              {
+                key: 'sl_30',
+                label: 'SL 30 ngày',
+                className: 'num',
+                sort: true,
+                sortValue: (r) => r.sl_30,
+                render: (r) => fmt.num(r.sl_30),
+              },
             ]}
           />
         </div>

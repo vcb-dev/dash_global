@@ -2988,22 +2988,24 @@ async function sanPham(q) {
         );
     }
 
-    // Global: phân khúc của danh sách bán xét theo 30 ngày («(CHẾ TÁC)» 60) đến ngày chốt — cùng cách với biểu đồ Phân khúc SPU.
+    // Phân khúc + SL 30 ngày của danh sách bán: lùi từ ngày chốt, gộp mọi kho, theo quy tắc riêng của từng thị trường.
     const pkSpuP = isGlobal
       ? dbQuery(`SELECT d.spu_key, d.phan_khuc, d.sl_30_ngay FROM ${sqlDimPkGlobal(asOf || to)} d`)
-      : Promise.resolve({ rows: [] });
+      : dbQuery(
+          `WITH ${sqlDimPkTaiNgayCte('$1')}
+           SELECT d.spu_key, d.phan_khuc, coalesce(b.sl_30, 0) AS sl_30_ngay FROM dpk d LEFT JOIN dpk_ban b ON b.spu_key = d.spu_key`,
+          [asOf || to]
+        );
     const [byPkRes, topTonRes, saleRows, pkSpuRes] = await Promise.all([byPkP, topTonP, saleP, pkSpuP]);
     const topTon = topTonRes.rows || [];
     const [byNhomRes, byNhomPrevRes, topDtRes, kpiCurRes, kpiPrevRes, extraDtRes, extraDtPrevRes, dailyRes] = saleRows;
     const byPk = byPkRes.rows;
     const byNhom = byNhomRes.rows;
     const pkSpu = new Map(pkSpuRes.rows.map((r) => [r.spu_key, r]));
-    const topDt = isGlobal
-      ? topDtRes.rows.map((r) => {
-          const x = pkSpu.get(r.spu_key);
-          return { ...r, phan_khuc: x ? x.phan_khuc : null, sl_30: x ? Number(x.sl_30_ngay) || 0 : null };
-        })
-      : topDtRes.rows;
+    const topDt = topDtRes.rows.map((r) => {
+      const x = pkSpu.get(r.spu_key);
+      return { ...r, phan_khuc: x ? x.phan_khuc : null, sl_30: x ? Number(x.sl_30_ngay) || 0 : null };
+    });
     function countNhom80(rows) {
       if (!rows?.length) return 0;
       let cum = 0;
