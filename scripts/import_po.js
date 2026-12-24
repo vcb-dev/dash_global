@@ -89,6 +89,11 @@ const ngaySnapshot = ngayArg ? ngayArg : snapFromName ? snapFromName[1] : new Da
 const wb = XLSX.readFile(excelPath);
 const sheet = wb.Sheets[wb.SheetNames[0]];
 const raw = XLSX.utils.sheet_to_json(sheet, { defval: null, raw: true });
+// Thiếu cột team thì mọi PO sẽ rơi hết sang VN → dừng, không nạp.
+if (raw.length && !('Team đặt hàng' in raw[0]) && !('Team order' in raw[0])) {
+  console.error('File không có cột «Team order» / «Team đặt hàng» nên không chia được Global và VN. Xuất lại file có cột này.');
+  process.exit(2);
+}
 
 const cols = [
   'ngay', 'ma_po', 'loai_don', 'trang_thai', 'ngay_tao', 'ngay_dat', 'han_giao',

@@ -2146,8 +2146,8 @@ table.data tr.row-click:hover td {
 .sp-page .kpi-spark-card { min-height: 0; gap: 1px; }
 .sp-page .kpi-head { margin-bottom: 2px; }
 .sp-page .kpi { padding: 4px 6px; }
-.sp-page .kpi .label { font-size: 0.6rem; font-weight: 650; margin-bottom: 0; }
-.sp-page .kpi .value { font-size: 0.88rem; line-height: 1.1; }
+.sp-page .kpi .label { font-size: 0.7rem; font-weight: 650; margin-bottom: 0; }
+.sp-page .kpi .value { font-size: 1.4rem; font-weight: 800; line-height: 1.15; color: #0f172a; white-space: nowrap; }
 .sp-page .kpi-ico {
   width: 20px;
   height: 20px;
@@ -4347,7 +4347,9 @@ table.data tr.row-more button {
   .pheo-page .pheo-day { grid-column: span 7; order: 4; }
   .pheo-page .pheo-bridge-kho > .pheo-bridge { grid-column: span 6; order: 5; }
   .pheo-page .pheo-bridge-kho > .table-card { grid-column: span 11; order: 6; }
-  .pheo-page .pheo-bridge-kho.solo > .table-card { grid-column: span 17; }
+  /* Theo nhóm đơn (chỉ còn 2 thẻ): biểu đồ theo ngày ~3/5, bảng theo kho ~2/5 */
+  .pheo-page:has(.pheo-bridge-kho.solo) .pheo-day { grid-column: span 14; }
+  .pheo-page .pheo-bridge-kho.solo > .table-card { grid-column: span 10; }
   .pheo-page .pheo-bridge-kho-stack > :not(.pheo-bridge-kho) { grid-column: 1 / -1; order: 7; margin: 0; }
   .pheo-page .pheo-mid > .card.pheo-age > .chart-box.pheo-age-chart,
   .pheo-page .pheo-charts-row > .card > .chart-box {

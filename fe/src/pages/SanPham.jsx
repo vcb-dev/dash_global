@@ -219,10 +219,9 @@ function SanPham({ filters }) {
       <div className="kpi-row kpi-row-5">
         <SparkKpi
           label="DT chốt"
-          tip="Trùng với DT chốt ở Tổng quan: gồm cả mã trung gian. «Đã gắn mã» là phần có mã sản phẩm — các bảng, biểu đồ bên dưới chỉ chia phần này."
+          tip="Trùng với DT chốt ở Tổng quan, gồm cả DT mã trung gian. Các bảng, biểu đồ bên dưới chỉ chia phần đã có mã sản phẩm (không gồm mã trung gian)."
           icon={Ico.money}
           value={dtChot != null ? fmt.money(dtChot) : loiTongQuan ? '—' : '…'}
-          sub={`Đã gắn mã ${fmt.money(k.dt)}`}
           color="#5b4cdb"
           pct={tongQuan?.trend?.dt?.pct}
           spark={tongQuan?.trend?.dt?.spark || []}
@@ -239,7 +238,7 @@ function SanPham({ filters }) {
         />
         <Kpi
           label="DT mã trung gian"
-          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Đã nằm trong DT chốt, không nằm trong phần «Đã gắn mã».")}
+          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Đã nằm trong DT chốt, không nằm trong các bảng, biểu đồ bên dưới.")}
           hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
           sub={subMaTrungGian(k.dt_trung_gian_ct)}
           icon={Ico.tag}
@@ -248,7 +247,7 @@ function SanPham({ filters }) {
         />
         <SparkKpi
           label="DT XIVANGVANG"
-          tip="Đã gồm trong DT chốt, thuộc phần «Đã gắn mã»."
+          tip="Đã gồm trong DT chốt."
           icon={Ico.tag}
           value={fmt.money(k.dt_xivang)}
           color="#0f766e"

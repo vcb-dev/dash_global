@@ -45,7 +45,12 @@ const WANTED = new Set(Object.keys(KHO_MAP));
  */
 const DON_THANH_TOAN_NOT = new Map([['18979904159917', '18826716086445']]);
 
-const STATUS_XUAT = 2; // shipped
+/**
+ * «Xuất kho» theo quy ước vận hành: Thái = «Đã gửi hàng» (2); Nhật = «Chờ chuyển hàng» (9), hoặc (2) nếu đơn đi thẳng.
+ * KHÔNG dùng time_send_partner làm ngày xuất: mốc đó có cả ở đơn mới «Đã xác nhận» / «Chờ hàng», chưa rời kho.
+ */
+const STATUS_XUAT_THAI = new Set([2]);
+const STATUS_XUAT_NHAT = new Set([2, 9]);
 const STATUS_TC = new Set([3]); // delivered (+ received_money nếu có trong history)
 const STATUS_HOAN = 5; // returned — POS «Thời gian cập nhật trạng thái: Đã hoàn»
 const STATUS_HUY = 6; // canceled — «Đã hủy»
@@ -74,7 +79,9 @@ function fxOf(cur) {
 
 function toVnDate(iso) {
   if (!iso) return null;
-  const d = new Date(iso);
+  // POS trả giờ UTC nhưng không ghi múi giờ → phải thêm Z, không thì máy ở VN hiểu là giờ VN (đơn 0h–7h lùi 1 ngày).
+  const t = String(iso);
+  const d = new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(t) ? t : `${t}Z`);
   if (Number.isNaN(d.getTime())) return null;
   // POS timestamps are UTC; business day VN = UTC+7
   const vn = new Date(d.getTime() + 7 * 3600 * 1000);
@@ -194,10 +201,13 @@ async function main() {
           '';
         if (!kho) continue;
         const ngay = toVnDate(o.inserted_at);
-        const ngayXuat =
-          firstStatusAt(o.status_history, STATUS_XUAT) ||
-          (o.time_send_partner ? toVnDate(o.time_send_partner) : null);
         const ngayTc = firstStatusAt(o.status_history, STATUS_TC);
+        let ngayXuat = firstStatusAt(o.status_history, kho === 'KHO THÁI LAN' ? STATUS_XUAT_THAI : STATUS_XUAT_NHAT);
+        if (!ngayXuat && ngayTc) {
+          // Khách đã nhận mà POS không ghi bước xuất (đơn cũ): chắc chắn đã xuất → lấy ngày gửi đối tác, trễ nhất là ngày nhận.
+          const gui = toVnDate(o.time_send_partner);
+          ngayXuat = gui && gui < ngayTc ? gui : ngayTc;
+        }
         const ngayHoan = lastStatusAt(o.status_history, STATUS_HOAN);
         const ngayHuy = lastStatusAt(o.status_history, STATUS_HUY);
         const ngayHoan1p = lastStatusAt(o.status_history, STATUS_HOAN_1P);
@@ -373,8 +383,19 @@ async function main() {
     `dayWhCur=${rateByDayWhCur.size}`
   );
 
+  // POS quy đổi bằng tỷ giá cố định trên shop → dùng thẳng, không suy theo ngày. Suy ngược chỉ để cảnh báo khi POS đổi tỷ giá.
+  const CO_DINH = new Set(['VND', 'JPY', 'THB']);
+  for (const ccy of ['JPY', 'THB']) {
+    const rs = [...rateByDayWhCur].filter(([k]) => k.endsWith(`|${ccy}`)).map(([, r]) => r).sort((a, b) => a - b);
+    const giua = rs[rs.length >> 1];
+    if (giua && Math.abs(giua / FX_FALLBACK[ccy] - 1) > 0.03) {
+      console.warn(`CẢNH BÁO: tỷ giá ${ccy} trên POS ≈ ${giua.toFixed(4)}, script đang dùng ${FX_FALLBACK[ccy]} — kiểm tra cấu hình shop.`);
+    }
+  }
+
   function rateForOrder(o) {
     const ccy = String(o.order_currency || 'VND').toUpperCase();
+    if (CO_DINH.has(ccy)) return FX_FALLBACK[ccy];
     const k = `${o.ngay}|${o.warehouse_id}|${ccy}`;
     if (rateByDayWhCur.has(k)) return rateByDayWhCur.get(k);
     return currencyRate[ccy] != null ? currencyRate[ccy] : fxOf(ccy);
@@ -413,6 +434,13 @@ async function main() {
     `orders=${orderRows.length} có ngày xuất=${withXuat} có ngày TC=${withTc} ct=${items.length}`
   );
   console.log(`VND xuất(trong kỳ)=${Math.round(dtXuat)} TC(trong kỳ)=${Math.round(dtTc)}`);
+
+  const dryArg = process.argv.find((a) => a.startsWith('--dry='));
+  if (dryArg) {
+    fs.writeFileSync(dryArg.slice(6), JSON.stringify({ orderRows, items, tgLines }));
+    console.log('[dry] chỉ ghi file, không đụng DB');
+    return;
+  }
 
   const client = new Client({
     connectionString: ENV.SUPABASE_DB_URL,

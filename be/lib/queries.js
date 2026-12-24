@@ -205,7 +205,8 @@ function sqlVnBoSpuNotIn(spuExpr) {
 }
 
 /** Mã loại khỏi Tổng SPU + DT/đơn (thủ công) — bộ đo ni / phụ kiện gán tay */
-const SPU_BO_THU_CONG = ['C500391'];
+// C500391 = bộ đo ni; NRB001, MR01, MR02 = nước rửa bạc (quà kèm)
+const SPU_BO_THU_CONG = ['C500391', 'NRB001', 'MR01', 'MR02'];
 const SPU_BO_THU_CONG_SQL = SPU_BO_THU_CONG.map((s) => `'${s}'`).join(',');
 
 /** Luôn giữ trong DT (Xi vàng) dù loai_ma=Khác/Dịch vụ hoặc phan_khuc bị seed lại */
@@ -522,7 +523,6 @@ function overviewDtChotWhere(dimAlias = 'd') {
 function pheuDtChotFromFact(q, doTheo, hasSlice) {
   return (
     currentSchema() === 'global' &&
-    doTheo === 'phat_sinh' &&
     !hasSlice &&
     !(q.trang_thai && q.trang_thai !== 'All')
   );
@@ -901,7 +901,13 @@ function sqlTcPred(orderAlias, pFrom = '$1', pTo = '$2') {
  * Identity: xuất_kỳ − chưa_TC + (xuất_trước & TC_kỳ) = TC_kỳ.
  */
 function sqlTcEventPred(orderAlias, pFrom = '$1', pTo = '$2') {
-  return `${orderAlias}.ngay_thanh_cong BETWEEN ${pFrom}::date AND ${pTo}::date`;
+  // Cùng điều kiện ô KPI: giao xong rồi bị hoàn thì không còn là thành công.
+  return sqlTcPred(orderAlias, pFrom, pTo);
+}
+
+/** DT xuất trong kỳ ở Phễu: theo ngày xuất, bỏ đơn hủy / hoàn — như ô DT xuất ở Tổng quan. */
+function sqlXuatKyPred(orderAlias, pFrom = '$1', pTo = '$2') {
+  return `(${orderAlias}.ngay_xuat BETWEEN ${pFrom}::date AND ${pTo}::date AND ${orderAlias}.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN})`;
 }
 
 /** Join dim nếu chưa có — dùng cho KPI doanh thu tổng. */
@@ -1215,8 +1221,14 @@ async function overview(q) {
     }
   }
   if (hit?.value) {
-    if (Date.now() - hit.at >= OVERVIEW_CACHE_MS) refreshOverview(key, q).catch(() => {}); // lỗi đã log trong refreshOverview, vẫn trả bản cũ
-    return stampOverview(hit);
+    if (Date.now() - hit.at < OVERVIEW_CACHE_MS) return stampOverview(hit);
+    // Quá hạn: phải chờ số mới. Trả bản cũ ở đây thì api-cache lưu nhầm bản cũ thêm 10 phút (nó đã tự trả bản cũ cho người xem trong lúc chờ).
+    try {
+      await refreshOverview(key, q);
+    } catch {
+      return stampOverview(hit); // lỗi đã log trong refreshOverview
+    }
+    return stampOverview(overviewCache.get(key));
   }
   const value = await refreshOverview(key, q);
   const saved = overviewCache.get(key);
@@ -5332,20 +5344,20 @@ async function pheoDoanhThu(q) {
       }
       if (cauNoi && !opts.skipCau) {
         if (cauNoi === 'xuat_trong_ky') {
-          where += ` AND o.ngay_xuat BETWEEN $1::date AND $2::date`;
+          where += ` AND ${sqlXuatKyPred('o')}`;
         } else if (cauNoi === 'xuat_truoc_tc_trong_ky') {
           where += ` AND ${sqlTcEventPred('o')}
             AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat < $1::date`;
         } else if (cauNoi === 'xuat_trong_ky_chua_tc') {
-          where += ` AND o.ngay_xuat BETWEEN $1::date AND $2::date
-            AND (o.ngay_thanh_cong IS NULL OR o.ngay_thanh_cong > $2::date)`;
+          where += ` AND ${sqlXuatKyPred('o')}
+            AND NOT coalesce(${sqlTcEventPred('o')}, false)`;
         } else if (cauNoi === 'tc_trong_ky') {
           where += ` AND ${sqlTcEventPred('o')}`;
         }
       }
       if (pheoBuoc && !opts.skipBuoc) {
         if (pheoBuoc === 'chot') where += ` AND o.ngay BETWEEN $1::date AND $2::date`;
-        else if (pheoBuoc === 'xuat') where += ` AND o.ngay_xuat BETWEEN $1::date AND $2::date`;
+        else if (pheoBuoc === 'xuat') where += ` AND ${sqlXuatKyPred('o')}`;
         else if (pheoBuoc === 'thanh_cong') {
           where += ` AND ${sqlTcEventPred('o')}`;
         }
@@ -5375,6 +5387,15 @@ async function pheoDoanhThu(q) {
     const whereDailyXuat = orderExtraWhere(pDailyXuat);
     const pDailyTc = [dailyFromEarly, to];
     const whereDailyTc = orderExtraWhere(pDailyTc);
+    // Nhóm đơn: bảng theo kho / theo mã và biểu đồ theo ngày phải bỏ đơn hủy, hoàn và cùng điều kiện như ô KPI.
+    const NHOM_BO_HUY = `o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`;
+    const nhomXuatPred = `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date AND ${NHOM_BO_HUY}`;
+    const nhomTcPred = `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date
+             AND (o.ngay_xuat IS NULL OR o.ngay_thanh_cong >= o.ngay_xuat) AND ${NHOM_BO_HUY}`;
+    // Biểu đồ theo ngày khi xem nhóm đơn: mỗi ngày = đơn CHỐT ngày đó, đến cuối kỳ đã xuất / thành công bao nhiêu.
+    const ngayTheoNhom = doTheo === 'nhom_don' && !hasSlice;
+    const cotNgayXuat = ngayTheoNhom ? 'o.ngay' : 'o.ngay_xuat';
+    const cotNgayTc = ngayTheoNhom ? 'o.ngay' : 'o.ngay_thanh_cong';
     const dailyChotFact = pheuDtChotFromFact(q, doTheo, hasSlice);
     const dailyChotP = dailyChotFact
       ? dbQuery(sqlOverviewDtChotFactDaily(q, pDailyChot), pDailyChot)
@@ -5392,24 +5413,22 @@ async function pheoDoanhThu(q) {
         );
     const dailyXuatP = dbQuery(
       `
-      SELECT o.ngay_xuat::text AS ngay,
+      SELECT ${cotNgayXuat}::text AS ngay,
              coalesce(sum(${tienDon(pDailyXuat)}),0)::float AS dt_xuat
       FROM ${fq('fact_don_hang_moi_nhat')} o
       ${sqlJoinOrderDtClean('o')}
-      WHERE o.ngay_xuat IS NOT NULL
-        AND o.ngay_xuat BETWEEN $1::date AND $2::date ${whereDailyXuat}
-      GROUP BY o.ngay_xuat ORDER BY o.ngay_xuat`,
+      WHERE ${ngayTheoNhom ? nhomXuatPred : sqlXuatKyPred('o')} ${whereDailyXuat}
+      GROUP BY ${cotNgayXuat} ORDER BY ${cotNgayXuat}`,
       pDailyXuat
     );
     const dailyTcP = dbQuery(
       `
-      SELECT o.ngay_thanh_cong::text AS ngay,
+      SELECT ${cotNgayTc}::text AS ngay,
              coalesce(sum(${tienDon(pDailyTc)}),0)::float AS dt_thanh_cong
       FROM ${fq('fact_don_hang_moi_nhat')} o
       ${sqlJoinOrderDtClean('o')}
-      WHERE o.ngay_thanh_cong IS NOT NULL
-        AND ${sqlTcEventPred('o')} ${whereDailyTc}
-      GROUP BY o.ngay_thanh_cong ORDER BY o.ngay_thanh_cong`,
+      WHERE ${ngayTheoNhom ? nhomTcPred : `o.ngay_thanh_cong IS NOT NULL AND ${sqlTcEventPred('o')}`} ${whereDailyTc}
+      GROUP BY ${cotNgayTc} ORDER BY ${cotNgayTc}`,
       pDailyTc
     );
 
@@ -5562,7 +5581,7 @@ async function pheoDoanhThu(q) {
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
         WHERE o.ngay_xuat IS NOT NULL
-          AND o.ngay_xuat BETWEEN $1::date AND $2::date ${whereXuat}`,
+          AND ${sqlXuatKyPred('o')} ${whereXuat}`,
           pXuat
         ),
         dbQuery(
@@ -5711,6 +5730,7 @@ async function pheoDoanhThu(q) {
     };
 
     // Nhóm đơn: % so sánh theo KPI cohort kỳ trước (không lấy tổng ngày phát sinh).
+    // Điều kiện phải y hệt cohort kỳ này (bỏ đơn hủy/hoàn, bỏ tiền hộp), không thì % lệch.
     if (doTheo === 'nhom_don' && !hasSlice) {
       const pPrior = [priorFrom, priorTo];
       const wherePrior = orderExtraWhere(pPrior);
@@ -5718,16 +5738,19 @@ async function pheoDoanhThu(q) {
         await dbQuery(
           `
         SELECT
-          coalesce(sum(${tienDonGoc(pPrior)}),0)::float AS dt_chot,
-          coalesce(sum(${tienDonGoc(pPrior)}) FILTER (
+          coalesce(sum(${tienDon(pPrior)}),0)::float AS dt_chot,
+          coalesce(sum(${tienDon(pPrior)}) FILTER (
             WHERE o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date
           ),0)::float AS dt_xuat,
-          coalesce(sum(${tienDonGoc(pPrior)}) FILTER (
+          coalesce(sum(${tienDon(pPrior)}) FILTER (
             WHERE o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date
+              AND (o.ngay_xuat IS NULL OR o.ngay_thanh_cong >= o.ngay_xuat)
           ),0)::float AS dt_thanh_cong
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
-        WHERE o.ngay BETWEEN $1::date AND $2::date ${wherePrior}`,
+        WHERE o.ngay BETWEEN $1::date AND $2::date
+          AND o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}
+          ${wherePrior}`,
           pPrior
         )
       ).rows[0];
@@ -5738,7 +5761,12 @@ async function pheoDoanhThu(q) {
         if (c > 0) return 1;
         return null;
       };
-      const pChot = Number(priorCohort?.dt_chot) || 0;
+      let pChot = Number(priorCohort?.dt_chot) || 0;
+      // Global: DT chốt kỳ này lấy từ fact_doanh_thu → kỳ trước cũng vậy.
+      if (currentSchema() === 'global' && !(q.trang_thai && q.trang_thai !== 'All')) {
+        const factPrior = sqlOverviewDtChotFactAgg(q, [priorFrom, priorTo]);
+        pChot = (await dbQuery(factPrior.sql, factPrior.params)).rows[0]?.dt || 0;
+      }
       const pXuat = Number(priorCohort?.dt_xuat) || 0;
       const pTc = Number(priorCohort?.dt_thanh_cong) || 0;
       trend.chot = { ...trend.chot, pct: pctDelta(dtChot, pChot), recent: dtChot, prior: pChot };
@@ -5850,13 +5878,13 @@ async function pheoDoanhThu(q) {
       tuoiCho || cauNoi === 'xuat_trong_ky_chua_tc'
         ? `FALSE`
         : doTheo === 'nhom_don'
-          ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date`
-          : `o.ngay_xuat BETWEEN $1::date AND $2::date`;
+          ? (hasSlice ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date` : nhomXuatPred)
+          : `${sqlXuatKyPred('o')}`;
     const tcSpuPred =
       tuoiCho || cauNoi === 'xuat_trong_ky_chua_tc'
         ? `FALSE`
         : doTheo === 'nhom_don'
-          ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date`
+          ? (hasSlice ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date` : nhomTcPred)
           : sqlTcEventPred('o');
     const chotSpuCte =
       doTheo === 'nhom_don' || hasSlice
@@ -5875,6 +5903,7 @@ async function pheoDoanhThu(q) {
           ${sqlJoinOrderDtClean('o')}
           LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
           WHERE o.ngay BETWEEN $1::date AND $2::date ${whereSpuO}
+            ${hasSlice ? '' : `AND ${NHOM_BO_HUY}`}
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
             ${notDichVuDt('d')}
             AND NOT ${sqlLaHopQuaPred('ct', 'd')}
@@ -6018,17 +6047,23 @@ async function pheoDoanhThu(q) {
 
     let chotByKhoSql;
     let chotByKhoParams;
-    if (doTheo === 'nhom_don') {
+    // Global, không lọc trạng thái: DT theo kho lấy cùng nguồn với ô KPI (fact_doanh_thu); còn lại tính theo đơn.
+    const khoTheoDon =
+      doTheo === 'nhom_don' &&
+      !(currentSchema() === 'global' && !(q.trang_thai && q.trang_thai !== 'All'));
+    if (khoTheoDon) {
       const pKhoChot = [from, to];
       const whereKhoChot = orderExtraWhere(pKhoChot, BO_SLICE);
       chotByKhoParams = pKhoChot;
       chotByKhoSql = `
         SELECT o.kho,
-               coalesce(sum(${tienDonGoc(pKhoChot)}),0)::float AS dt_chot,
+               coalesce(sum(${tienDon(pKhoChot)}),0)::float AS dt_chot,
                count(*)::int AS don_chot
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
-        WHERE o.ngay BETWEEN $1::date AND $2::date ${whereKhoChot}
+        WHERE o.ngay BETWEEN $1::date AND $2::date
+          AND ${NHOM_BO_HUY}
+          ${whereKhoChot}
         GROUP BY o.kho`;
     } else {
       chotByKhoParams = pKhoDt;
@@ -6046,14 +6081,14 @@ async function pheoDoanhThu(q) {
     const whereKhoXuat = orderExtraWhere(pKhoXuat, BO_SLICE);
     const khoXuatPred =
       doTheo === 'nhom_don'
-        ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date`
-        : `o.ngay_xuat BETWEEN $1::date AND $2::date`;
+        ? nhomXuatPred
+        : `${sqlXuatKyPred('o')}`;
 
     const pKhoTc = [from, to];
     const whereKhoTc = orderExtraWhere(pKhoTc, BO_SLICE);
     const khoTcPred =
       doTheo === 'nhom_don'
-        ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date`
+        ? nhomTcPred
         : sqlTcEventPred('o');
 
     const pKhoHoan = [from, to];
@@ -6066,7 +6101,7 @@ async function pheoDoanhThu(q) {
     const [bySpuRes, chotKhoRes, donKhoRes, xuatKhoRes, tcKhoRes, hoanKhoRes] = await Promise.all([
       dbQuery(bySpuSql, pSpu),
       dbQuery(chotByKhoSql, chotByKhoParams),
-      doTheo === 'nhom_don'
+      khoTheoDon
         ? { rows: [] }
         : dbQuery(
             `
@@ -6186,10 +6221,10 @@ async function pheoDoanhThu(q) {
         `
         SELECT
           coalesce(sum(${tienDon(pBridge)}) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
+            WHERE ${sqlXuatKyPred('o')}
           ),0)::float AS dt_xuat_trong_ky,
           count(*) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
+            WHERE ${sqlXuatKyPred('o')}
           )::int AS don_xuat_trong_ky,
           coalesce(sum(${tienDon(pBridge)}) FILTER (
             WHERE ${sqlTcEventPred('o')}
@@ -6200,12 +6235,12 @@ async function pheoDoanhThu(q) {
               AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat < $1::date
           )::int AS don_xuat_truoc_tc_trong_ky,
           coalesce(sum(${tienDon(pBridge)}) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
-              AND (o.ngay_thanh_cong IS NULL OR o.ngay_thanh_cong > $2::date)
+            WHERE ${sqlXuatKyPred('o')}
+              AND NOT coalesce(${sqlTcEventPred('o')}, false)
           ),0)::float AS dt_xuat_trong_ky_chua_tc,
           count(*) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
-              AND (o.ngay_thanh_cong IS NULL OR o.ngay_thanh_cong > $2::date)
+            WHERE ${sqlXuatKyPred('o')}
+              AND NOT coalesce(${sqlTcEventPred('o')}, false)
           )::int AS don_xuat_trong_ky_chua_tc,
           coalesce(sum(${tienDon(pBridge)}) FILTER (
             WHERE ${sqlTcEventPred('o')}
@@ -6216,7 +6251,7 @@ async function pheoDoanhThu(q) {
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
         WHERE (o.ngay BETWEEN $1::date AND $2::date
-            OR o.ngay_xuat BETWEEN $1::date AND $2::date
+            OR ${sqlXuatKyPred('o')}
             OR o.ngay_thanh_cong BETWEEN $1::date AND $2::date) ${whereBridge}`,
         pBridge
       ).then((r) => r.rows[0]);
@@ -6241,28 +6276,28 @@ async function pheoDoanhThu(q) {
               AND (o.ngay_xuat IS NULL OR o.ngay_xuat > $2::date)
           )::int AS don_chua_xuat_ky,
           coalesce(sum(${tienDon(pSplit)}) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
+            WHERE ${sqlXuatKyPred('o')}
               AND o.ngay BETWEEN $1::date AND $2::date
           ),0)::float AS dt_xuat_tu_chot_ky,
           count(*) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
+            WHERE ${sqlXuatKyPred('o')}
               AND o.ngay BETWEEN $1::date AND $2::date
           )::int AS don_xuat_tu_chot_ky,
           coalesce(sum(${tienDon(pSplit)}) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
+            WHERE ${sqlXuatKyPred('o')}
               AND o.ngay < $1::date
           ),0)::float AS dt_xuat_chot_truoc,
           count(*) FILTER (
-            WHERE o.ngay_xuat BETWEEN $1::date AND $2::date
+            WHERE ${sqlXuatKyPred('o')}
               AND o.ngay < $1::date
           )::int AS don_xuat_chot_truoc,
           coalesce(sum(${tienDon(pSplit)}) FILTER (
             WHERE ${sqlTcEventPred('o')}
-              AND o.ngay_xuat BETWEEN $1::date AND $2::date
+              AND ${sqlXuatKyPred('o')}
           ),0)::float AS dt_tc_tu_xuat_ky,
           count(*) FILTER (
             WHERE ${sqlTcEventPred('o')}
-              AND o.ngay_xuat BETWEEN $1::date AND $2::date
+              AND ${sqlXuatKyPred('o')}
           )::int AS don_tc_tu_xuat_ky,
           coalesce(sum(${tienDon(pSplit)}) FILTER (
             WHERE ${sqlTcEventPred('o')}
@@ -6275,7 +6310,7 @@ async function pheoDoanhThu(q) {
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
         WHERE (o.ngay BETWEEN $1::date AND $2::date
-            OR o.ngay_xuat BETWEEN $1::date AND $2::date
+            OR ${sqlXuatKyPred('o')}
             OR o.ngay_thanh_cong BETWEEN $1::date AND $2::date) ${whereSplit}`,
         pSplit
       ).then((r) => r.rows[0]);
@@ -6621,13 +6656,13 @@ async function pheoOrders(q) {
 
     let bucketWhere = '';
     if (bucket === 'xuat_trong_ky') {
-      bucketWhere = ` AND o.ngay_xuat BETWEEN $1::date AND $2::date`;
+      bucketWhere = ` AND ${sqlXuatKyPred('o')}`;
     } else if (bucket === 'xuat_truoc_tc_trong_ky') {
       bucketWhere = ` AND ${sqlTcEventPred('o')}
         AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat < $1::date`;
     } else if (bucket === 'xuat_trong_ky_chua_tc') {
-      bucketWhere = ` AND o.ngay_xuat BETWEEN $1::date AND $2::date
-        AND (o.ngay_thanh_cong IS NULL OR o.ngay_thanh_cong > $2::date)`;
+      bucketWhere = ` AND ${sqlXuatKyPred('o')}
+        AND NOT coalesce(${sqlTcEventPred('o')}, false)`;
     } else if (bucket === 'tc_trong_ky') {
       bucketWhere = ` AND ${sqlTcEventPred('o')}`;
     }
