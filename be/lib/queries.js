@@ -142,6 +142,33 @@ function sqlLaHangMoi(slExpr, ngayTaoExpr, asOfParam, tenExpr) {
     AND ${ngayTaoExpr} > (${asOfParam}::date - (${sqlTuoiMaDays(tenExpr)}) * INTERVAL '1 day')::date)`;
 }
 
+/**
+ * Global: hàng «(CHẾ TÁC)» chỉ xét tồn xấu khi đã nằm kho đủ 60 ngày (khách đặt mới làm, nên không tính theo ngày đặt).
+ * Ngày về kho = ngày gần nhất có nhập làm tồn tăng; khách hủy/hoàn, hàng quay lại kho thì đếm lại từ hôm đó.
+ * Trả bảng (spu_key, kho, ngay_ve) chỉ gồm mã mới về CHƯA đủ 60 ngày. Hai kho Nhật tính chung nên chuyển qua lại không tính là về mới.
+ */
+function sqlVeKhoChuaDu60(asOfParam, gopMoiKho = false) {
+  const m = `${asOfParam}::date`;
+  const kho = gopMoiKho ? "''::text" : sqlNhomKho('t9.kho');
+  return `(
+        SELECT x9.spu_key, x9.kho, max(x9.ngay) AS ngay_ve
+        FROM (
+          SELECT t9.spu_key, ${kho} AS kho, t9.ngay,
+                 sum(t9.inventory_qty) AS ton, sum(coalesce(t9.import_qty, 0)) AS nhap,
+                 lag(sum(t9.inventory_qty)) OVER (PARTITION BY t9.spu_key, ${kho} ORDER BY t9.ngay) AS ton_truoc
+          FROM ${fq('fact_ton_kho_moi_nhat')} t9
+          WHERE t9.ngay BETWEEN ${m} - ${PHAN_KHUC_BAN_NGAY_CHE_TAC + 1} AND ${m}
+          GROUP BY 1, 2, 3
+        ) x9
+        WHERE x9.ngay > ${m} - ${PHAN_KHUC_BAN_NGAY_CHE_TAC} AND x9.nhap > 0 AND x9.ton > coalesce(x9.ton_truoc, 0)
+        GROUP BY 1, 2
+      )`;
+}
+
+function sqlLaCheTacMoiVe(slExpr, tenExpr, ngayVeExpr) {
+  return `(coalesce(${slExpr}, 0) = 0 AND ${ngayVeExpr} IS NOT NULL AND ${sqlSpuLaCheTac(tenExpr)})`;
+}
+
 function sqlNgayTaoDuTuoiPk(ngayTaoExpr, asOfParam, tenExpr) {
   const days = sqlTuoiMaDays(tenExpr);
   return `(${ngayTaoExpr} IS NULL OR ${ngayTaoExpr} <= (${asOfParam}::date - (${days}) * INTERVAL '1 day')::date)`;
@@ -3082,8 +3109,10 @@ function tonKhoCte(q, asOf) {
   const mKho = currentSchema() === 'vietnam' ? (_c) => "''::text" : sqlNhomKho;
   // VN gộp tồn mọi kho theo SPU (1 dòng / mã); Global tách từng kho.
   const khoTon = currentSchema() === 'vietnam' ? `'${KHO_GOP_VN}'::text` : 't.kho';
+  const laGlobal = currentSchema() === 'global';
   const baseCte = `
-      WITH metric AS (
+      WITH ${laGlobal ? `ve_kho AS MATERIALIZED ${sqlVeKhoChuaDu60('$1')},
+      ` : ''}metric AS (
         SELECT f.spu_key, ${mKho('f.kho')} AS kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
@@ -3096,14 +3125,15 @@ function tonKhoCte(q, asOf) {
                sum(t.inventory_qty)::float AS sl,
                sum(t.inventory_value)::float AS gt,
                coalesce(m.sl_30, 0)::float AS sl_30,
-               CASE WHEN ${sqlLaHangMoi('m.sl_30', 'd.ngay_tao_ma', '$1', 'd.ten_san_pham')} THEN 'Hàng mới'
+               CASE WHEN ${laGlobal ? sqlLaCheTacMoiVe('m.sl_30', 'd.ten_san_pham', 've.ngay_ve') : sqlLaHangMoi('m.sl_30', 'd.ngay_tao_ma', '$1', 'd.ten_san_pham')} THEN 'Hàng mới'
                     ELSE ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: 't.kho' })} END AS phan_khuc
         FROM ${fq('fact_ton_kho_moi_nhat')} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
-        LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${mKho('t.kho')}
+        LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${mKho('t.kho')}${laGlobal ? `
+        LEFT JOIN ve_kho ve ON ve.spu_key = t.spu_key AND ve.kho = ${sqlNhomKho('t.kho')}` : ''}
         WHERE t.ngay = $1::date ${wTon}
           ${sqlTonKhoDimIn('d', 't', { q: qNoPk, requireInventoryQty: true })}
-        GROUP BY 1, 2, d.spunew, d.ten_san_pham, d.chung_loai, d.ngay_tao_ma, m.sl_30
+        GROUP BY 1, 2, d.spunew, d.ten_san_pham, d.chung_loai, d.ngay_tao_ma, m.sl_30${laGlobal ? ', ve.ngay_ve' : ''}
       ),
       filtered AS (
         SELECT * FROM base
@@ -3218,9 +3248,11 @@ async function tonKhoCoTheBan(q, asOf) {
         SELECT c.*, (c.ton_pos - c.co_the_ban)::float AS dang_giu,
                CASE WHEN c.thieu_dm THEN NULL ELSE coalesce(m.sl_30, 0) END::float AS sl_30,
                coalesce(po.dang_ve, 0)::float AS dang_ve,
-               CASE WHEN c.thieu_dm THEN 'Chưa có danh mục' ELSE ${sqlPkFromSlBan('m.sl_30', 'c.ten_san_pham', { kho: 'c.kho' })} END AS phan_khuc
+               CASE WHEN c.thieu_dm THEN 'Chưa có danh mục'
+                    WHEN ${sqlLaCheTacMoiVe('m.sl_30', 'c.ten_san_pham', 've.ngay_ve')} THEN 'Hàng mới' ELSE ${sqlPkFromSlBan('m.sl_30', 'c.ten_san_pham', { kho: 'c.kho' })} END AS phan_khuc
         FROM ctb c
         LEFT JOIN metric m ON m.spu_key = c.spu_key AND m.kho = ${sqlNhomKho('c.kho')}
+        LEFT JOIN ve_kho ve ON ve.spu_key = c.spu_key AND ve.kho = ${sqlNhomKho('c.kho')}
         LEFT JOIN po ON po.spu_key = c.spu_key
       ) x ${wPk}
       ORDER BY x.khach_cho DESC, x.co_the_ban, x.spu_key`,
@@ -3826,9 +3858,10 @@ async function hanhDong(q) {
                coalesce(m.don_30, 0)::float AS don_30,
                coalesce(ton.ton_sl, 0)::float AS ton_sl,
                coalesce(ton.ton_gt, 0)::float AS ton_gt,
-               ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: pkKhoExpr })} AS phan_khuc
+               ${gopKho ? '' : `CASE WHEN ${sqlLaCheTacMoiVe('m.sl_30', 'd.ten_san_pham', 've.ngay_ve')} THEN 'Hàng mới' ELSE `}${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: pkKhoExpr })}${gopKho ? '' : ' END'} AS phan_khuc
         FROM ton
-        FULL OUTER JOIN metric_chot m ON m.spu_key = ton.spu_key ${gopKho ? '' : 'AND m.kho = ton.kho'}
+        FULL OUTER JOIN metric_chot m ON m.spu_key = ton.spu_key ${gopKho ? '' : 'AND m.kho = ton.kho'}${gopKho ? '' : `
+        LEFT JOIN ${sqlVeKhoChuaDu60('$3')} ve ON ve.spu_key = ton.spu_key AND ve.kho = ton.kho`}
         JOIN ${fq('dim_spu')} d ON d.spu_key = coalesce(ton.spu_key, m.spu_key)
         WHERE coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
           AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới')
@@ -5052,8 +5085,10 @@ async function dayTonXau(q) {
                ts.ton_luc_chot, ts.gt_luc_chot
         FROM ton_snap ts
         JOIN ${fq('dim_spu')} d ON d.spu_key = ts.spu_key
-        LEFT JOIN metric_before m ON m.spu_key = ts.spu_key AND m.kho = ts.kho
-        WHERE coalesce(d.phan_khuc, '') <> 'Xi'
+        LEFT JOIN metric_before m ON m.spu_key = ts.spu_key AND m.kho = ts.kho${perKho ? `
+        LEFT JOIN ${sqlVeKhoChuaDu60('$1')} ve ON ve.spu_key = ts.spu_key AND ve.kho = ts.kho` : ''}
+        WHERE coalesce(d.phan_khuc, '') <> 'Xi'${perKho ? `
+          AND NOT ${sqlLaCheTacMoiVe('m.sl_30', 'd.ten_san_pham', 've.ngay_ve')}` : ''}
           ${sqlTonKhoDimIn('d', 'ts')}
           AND ${sqlNgayTaoDuTuoiPk('d.ngay_tao_ma', '$1', 'd.ten_san_pham')}
           AND coalesce(m.sl_30, 0) <= 0

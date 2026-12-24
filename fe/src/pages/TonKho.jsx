@@ -252,7 +252,7 @@ function TonKho({ filters }) {
           tip={
             gop
               ? 'Số SPU còn tồn mà không bán được ở kho nào trong 30 ngày (chế tác 60 ngày). Mã mới tạo chưa đủ số ngày đó nằm ở «Hàng mới».'
-              : 'Số SPU còn tồn mà không bán được trong 30 ngày (chế tác 60 ngày) ở ít nhất 1 kho. Hai kho Nhật tính chung: bán được ở kho này thì kho kia cũng tính là bán được. Mã tồn xấu ở nhiều kho chỉ đếm 1 lần.'
+              : 'Số SPU còn tồn mà không bán được trong 30 ngày (chế tác 60 ngày) ở ít nhất 1 kho. Hàng chế tác đếm 60 ngày từ hôm về kho, khách hủy/hoàn thì đếm lại từ hôm hàng quay về; chưa đủ ngày nằm ở «Hàng mới». Hai kho Nhật tính chung: bán được ở kho này thì kho kia cũng tính là bán được. Mã tồn xấu ở nhiều kho chỉ đếm 1 lần.'
           }
           icon={Ico.tag}
           value={fmt.num(k.so_ma_xau)}

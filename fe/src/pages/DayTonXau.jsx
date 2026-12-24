@@ -231,7 +231,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
           icon={Ico.tag}
           value={`${fmt.num(k.so_ma)} mã`}
           sub={`Tồn chốt ${fmt.num(k.ton_luc_chot)} SP · GT ${fmt.money(k.gt_luc_chot)}`}
-          tip="Mã còn tồn tại ngày chốt mà không bán được trong 30 ngày trước đó (chế tác 60 ngày). VN tính chung mọi kho; Global tính theo kho, riêng hai kho Nhật tính chung."
+          tip="Mã còn tồn tại ngày chốt mà không bán được trong 30 ngày trước đó (chế tác 60 ngày). VN tính chung mọi kho; Global tính theo kho, riêng hai kho Nhật tính chung; hàng chế tác Global đếm 60 ngày từ hôm về kho, khách hủy/hoàn thì đếm lại từ hôm hàng quay về."
         />
         <Kpi
           label={`Đã đẩy (bán đến ${ngayVn(k.ngay_kiem_tra)})`}
