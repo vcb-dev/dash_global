@@ -12,9 +12,22 @@ export class ApiController {
     req: FastifyRequest,
     reply: FastifyReply,
   ) {
-    const { body, maxAge } = await this.api.handle(pathname, query, req);
+    const { payload, maxAge } = await this.api.handlePayload(pathname, query, req);
     reply.header('Cache-Control', `private, max-age=${maxAge}`);
-    return body;
+    reply.header('Vary', 'Accept-Encoding, Cookie');
+    reply.type('application/json; charset=utf-8');
+    if (payload.etag) {
+      reply.header('ETag', payload.etag);
+      if (req.headers['if-none-match'] === payload.etag) return reply.code(304).send();
+    }
+    const accept = String(req.headers['accept-encoding'] || '');
+    const enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
+    if (enc && payload.json.length >= 1024) {
+      const buf = await payload.encode(enc);
+      reply.header('Content-Encoding', enc);
+      return reply.send(buf);
+    }
+    return reply.send(payload.json);
   }
 
   @Get('me')
@@ -30,7 +43,7 @@ export class ApiController {
   overview(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/overview', query, req, reply);
   }
@@ -39,7 +52,7 @@ export class ApiController {
   sanPham(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/san-pham', query, req, reply);
   }
@@ -48,7 +61,7 @@ export class ApiController {
   tonKho(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/ton-kho', query, req, reply);
   }
@@ -57,7 +70,7 @@ export class ApiController {
   tonKhoChiTiet(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/ton-kho-chitiet', query, req, reply);
   }
@@ -66,7 +79,7 @@ export class ApiController {
   hangDangVe(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/hang-dang-ve', query, req, reply);
   }
@@ -76,7 +89,7 @@ export class ApiController {
   duKienNhap(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/du-kien-nhap', query, req, reply);
   }
@@ -85,7 +98,7 @@ export class ApiController {
   dvkd(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/dvkd', query, req, reply);
   }
@@ -94,7 +107,7 @@ export class ApiController {
   hanhDong(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/hanh-dong', query, req, reply);
   }
@@ -103,7 +116,7 @@ export class ApiController {
   phanTichDt(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/phan-tich-dt', query, req, reply);
   }
@@ -118,7 +131,7 @@ export class ApiController {
   dayTonXau(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/day-ton-xau', query, req, reply);
   }
@@ -127,7 +140,7 @@ export class ApiController {
   pheuDoanhThu(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/pheu-doanh-thu', query, req, reply);
   }
@@ -154,7 +167,7 @@ export class ApiController {
   filters(
     @Query() query: Record<string, string>,
     @Req() req: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
+    @Res() reply: FastifyReply,
   ) {
     return this.sendCached('/api/filters', query, req, reply);
   }

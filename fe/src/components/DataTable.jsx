@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState } from 'react';
 
 // Chỉ vẽ từng đợt dòng; tìm kiếm / sắp xếp vẫn chạy trên toàn bộ dữ liệu.
 const PAGE_SIZE = 100;
+const COLLATOR = new Intl.Collator('vi');
 
 export default function DataTable({
   columns,
@@ -17,6 +18,8 @@ export default function DataTable({
   const [limit, setLimit] = useState(PAGE_SIZE);
   // Ô nhập phản hồi ngay, việc lọc bảng chạy sau.
   const deferredQ = useDeferredValue(q);
+  // columns thường truyền inline (mảng mới mỗi lần render) — chỉ lọc/sắp lại khi cấu hình cột thực sự đổi.
+  const colSig = columns.map((c) => `${c.key}:${c.search ? 1 : 0}:${c.sort ? 1 : 0}`).join('|');
 
   const visible = useMemo(() => {
     let list = rows || [];
@@ -36,11 +39,12 @@ export default function DataTable({
         const na = Number(va);
         const nb = Number(vb);
         if (Number.isFinite(na) && Number.isFinite(nb)) return (na - nb) * dir;
-        return String(va ?? '').localeCompare(String(vb ?? ''), 'vi') * dir;
+        return COLLATOR.compare(String(va ?? ''), String(vb ?? '')) * dir;
       });
     }
     return list;
-  }, [rows, deferredQ, sort, columns]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, deferredQ, sort, colSig]);
 
   function toggleSort(col) {
     if (!col.sort) return;

@@ -71,7 +71,102 @@ if (!process.env.SUPABASE_DB_URL && ENV.SUPABASE_DB_URL) {
 
 const prisma = getPrisma();
 
-const TRANSIENT_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
+/**
+ * Driver truy vấn: mặc định `pg` (node-postgres). Prisma $queryRawUnsafe qua pgbouncer tốn thêm ~300ms
+ * mỗi câu (đo: SELECT 1 = 359ms vs pg 45ms) — trang 25 câu như Overview chậm vài giây chỉ vì phí này.
+ * DB_DRIVER=prisma để quay về cách cũ. Kiểu trả về chỉnh giống Prisma (date/timestamp → Date UTC, int8 → BigInt)
+ * để JSON đầu ra không đổi.
+ */
+const DB_DRIVER = String(ENV.DB_DRIVER || 'pg').toLowerCase() === 'prisma' ? 'prisma' : 'pg';
+const pgTypes = require('pg').types;
+const { Decimal: PrismaDecimal } = require('@prisma/client').Prisma;
+const PRISMA_LIKE_PARSERS = {
+  20: (s) => BigInt(s),
+  1700: (s) => new PrismaDecimal(s),
+  1082: (s) => new Date(`${s}T00:00:00.000Z`),
+  1114: (s) => new Date(`${s.replace(' ', 'T')}Z`),
+};
+const prismaLikeTypes = {
+  getTypeParser: (oid, format) => PRISMA_LIKE_PARSERS[oid] || pgTypes.getTypeParser(oid, format),
+};
+
+function pgUrl(url) {
+  if (!url) return '';
+  const u = new URL(url);
+  for (const k of ['pgbouncer', 'connection_limit', 'pool_timeout', 'schema', 'sslmode']) u.searchParams.delete(k);
+  return u.toString();
+}
+
+let pgPool = null;
+function getPgPool() {
+  if (pgPool) return pgPool;
+  const { Pool } = require('pg');
+  pgPool = new Pool({
+    connectionString: pgUrl(POOL_URL || ENV.SUPABASE_DB_URL),
+    ssl: { rejectUnauthorized: false },
+    max: Math.max(2, Number(ENV.DB_MAX_CONCURRENT || 12)),
+    idleTimeoutMillis: 120_000,
+    connectionTimeoutMillis: 15_000,
+    keepAlive: true,
+    types: prismaLikeTypes,
+  });
+  // Lỗi trên kết nối rảnh (DB/pooler cắt) không được làm sập tiến trình.
+  pgPool.on('error', (e) => console.warn('[db] pg pool idle error:', e.message));
+  return pgPool;
+}
+
+/** pg gửi tham số không kiểu; vài câu cần Prisma suy kiểu — lỗi kiểu thì chạy lại câu đó bằng Prisma. */
+const PG_TYPE_ERR = new Set(['42P18', '42804', '42883', '42725', '08P01']);
+
+/** Prisma bỏ qua tham số thừa / không dùng; Postgres thì không. Giữ đúng các $n có dùng, đánh số lại liền mạch. */
+function compactParams(sql, params) {
+  const used = [...new Set([...sql.matchAll(/\$(\d+)(?!\d)/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
+  if (used.length === params.length && used.every((n, i) => n === i + 1)) return { sql, params };
+  const map = new Map(used.map((n, i) => [n, i + 1]));
+  return {
+    sql: sql.replace(/\$(\d+)(?!\d)/g, (_, n) => `$${map.get(Number(n))}`),
+    params: used.map((n) => params[n - 1]),
+  };
+}
+
+/**
+ * Pooler Supabase ép extra_float_digits=0 (15 chữ số) — Prisma đọc float nhị phân đủ 17 chữ số.
+ * SET LOCAL trong transaction ngắn để số trả về khớp Prisma tuyệt đối.
+ */
+async function pgQuery(sql, params) {
+  const c = await getPgPool().connect();
+  let broken = false;
+  try {
+    await c.query('BEGIN READ ONLY; SET LOCAL extra_float_digits = 3');
+    const r = await c.query(sql, params);
+    await c.query('COMMIT');
+    return r.rows;
+  } catch (e) {
+    try {
+      await c.query('ROLLBACK');
+    } catch {
+      broken = true;
+    }
+    throw e;
+  } finally {
+    c.release(broken);
+  }
+}
+
+async function runQuery(sql, params) {
+  if (DB_DRIVER === 'pg') {
+    try {
+      const q = compactParams(sql, params || []);
+      return await pgQuery(q.sql, q.params);
+    } catch (e) {
+      if (!PG_TYPE_ERR.has(e?.code)) throw e;
+      console.warn('[db] pg type error → prisma:', e.code, e.message);
+    }
+  }
+  return prisma.$queryRawUnsafe(sql, ...(params || []));
+}
+
+const TRANSIENT_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024', '57P01', '57P03', '08000', '08001', '08003', '08006', '53300']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DB_MAX_CONCURRENT = Math.max(2, Number(ENV.DB_MAX_CONCURRENT || 12));
 let dbActive = 0;
@@ -101,7 +196,7 @@ function withDbSlot(fn) {
 function isTransientDbErr(e) {
   if (TRANSIENT_CODES.has(e?.code)) return true;
   const msg = String(e?.message || '');
-  return /ECHECKOUTTIMEOUT|authentication did not complete|Can't reach database|connection pool|terminat(ed|ing) connection|Connection reset/i.test(msg);
+  return /ECHECKOUTTIMEOUT|ECONNRESET|ETIMEDOUT|EPIPE|authentication did not complete|Can't reach database|connection pool|terminat(ed|ing) connection|Connection (reset|terminated)|timeout exceeded when trying to connect/i.test(msg);
 }
 
 async function dbQuery(sql, params) {
@@ -109,7 +204,7 @@ async function dbQuery(sql, params) {
     let lastErr;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const rows = await prisma.$queryRawUnsafe(sql, ...(params || []));
+        const rows = await runQuery(sql, params);
         return { rows };
       } catch (e) {
         lastErr = e;
@@ -176,6 +271,7 @@ module.exports = {
   dbQuery,
   withDb,
   dbActiveLevel,
+  DB_DRIVER,
   parseRange,
   khoFilter,
   SYNC_RANGE_MIN,

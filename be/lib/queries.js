@@ -542,7 +542,7 @@ function sqlOverviewDtChotFactAgg(q, params) {
   const dim = ensureDimJoin(ff);
   const sql = `
     SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-    FROM ${sqlNguonDtTheoMa()} f
+    FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
     ${dim.join}
     WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
     ${overviewDtChotWhere(dim.dim)}`;
@@ -555,7 +555,7 @@ function sqlOverviewDtChotFactDaily(q, params) {
   return `
     SELECT f.ngay::text AS ngay,
            coalesce(sum(f.order_revenue_vnd),0)::float AS dt_chot
-    FROM ${sqlNguonDtTheoMa()} f
+    FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
     ${dim.join}
     WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
     ${overviewDtChotWhere(dim.dim)}
@@ -608,16 +608,29 @@ function sqlOverviewDtChotOrderDaily(q, params) {
 }
 
 /**
+ * Có lọc theo mã (phân khúc / nhóm / mã cũ-mới / SPU): planner đi từ danh sách mã và tra index — nhanh sẵn.
+ * Khi đó KHÔNG được ép «lọc ngày trước» (OFFSET 0): nó quét lại cả kỳ cho từng mã (đo: Tổng quan VN lọc PK 17s → 120s).
+ */
+function coLocTheoMa(q) {
+  return ['phan_khuc', 'phan_nhom', 'ma_cu_moi', 'spu'].some((k) => q[k] && q[k] !== 'All');
+}
+
+/**
  * Nguồn DT theo mã cho trang Sản phẩm (alias f). VN: chia tiền sau giảm của đơn xuống từng dòng, bỏ hủy/hoàn và
  * đơn chỉ có hộp — cùng cách tính DT chốt Tổng quan. Global: fact_doanh_thu (đã khớp Tổng quan).
  */
-function sqlNguonDtTheoMa() {
+function sqlNguonDtTheoMa(range, q) {
   if (currentSchema() !== 'vietnam') return fq('fact_doanh_thu_moi_nhat');
+  // range = [từ, đến] trùng điều kiện f.ngay bên ngoài: lọc đơn theo ngày TRƯỚC khi nối dòng đơn + dim_spu.
+  // OFFSET 0 chặn planner gộp subquery (nếu gộp, nó quét hết ~175k dòng đơn mọi ngày rồi mới lọc — chậm 2–5 lần).
+  const orders = range && q && !coLocTheoMa(q) && !(q.kho && q.kho !== 'All')
+    ? `(SELECT * FROM ${fq('fact_don_hang_moi_nhat')} WHERE ngay BETWEEN ${range[0]}::date AND ${range[1]}::date OFFSET 0)`
+    : fq('fact_don_hang_moi_nhat');
   return `(
     SELECT o.ngay, o.kho, ct.spu_key, ct.so_luong, 1 AS don_chot,
            CASE WHEN coalesce(_odc.rev_all,0) > 0 AND (${DV_LINE_OK})
                 THEN o.tong_sau_giam * (${ODC_LINE_REV} / _odc.rev_all) ELSE 0 END AS order_revenue_vnd
-    FROM ${fq('fact_don_hang_moi_nhat')} o
+    FROM ${orders} o
     ${sqlJoinOrderDtClean('o')}
     JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
     LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
@@ -1141,21 +1154,20 @@ function overviewDiskFile(key) {
   return path.join(OVERVIEW_CACHE_DIR, `${name}.json`);
 }
 
-function readOverviewDisk(key) {
+async function readOverviewDisk(key) {
   try {
-    const j = JSON.parse(fs.readFileSync(overviewDiskFile(key), 'utf8'));
+    const j = JSON.parse(await fs.promises.readFile(overviewDiskFile(key), 'utf8'));
     if (j && j.value && j.at) return { at: Number(j.at), value: j.value };
   } catch { /* chưa có bản lưu */ }
   return null;
 }
 
 function writeOverviewDisk(key, at, value) {
-  try {
-    fs.mkdirSync(OVERVIEW_CACHE_DIR, { recursive: true });
-    fs.writeFileSync(overviewDiskFile(key), JSON.stringify({ at, value }));
-  } catch (e) {
-    console.warn('[overview] cache write:', e.message);
-  }
+  const file = overviewDiskFile(key);
+  fs.promises
+    .mkdir(OVERVIEW_CACHE_DIR, { recursive: true })
+    .then(() => fs.promises.writeFile(file, JSON.stringify({ at, value })))
+    .catch((e) => console.warn('[overview] cache write:', e.message));
 }
 
 function stampOverview(entry) {
@@ -1195,8 +1207,9 @@ async function overview(q) {
   const key = overviewCacheKey(q);
   let hit = overviewCache.get(key);
   if (!hit?.value) {
-    const disk = readOverviewDisk(key);
-    if (disk) {
+    const disk = await readOverviewDisk(key);
+    hit = overviewCache.get(key);
+    if (!hit?.value && disk) {
       hit = { ...(hit || {}), at: disk.at, value: disk.value };
       overviewCache.set(key, hit);
     }
@@ -1323,7 +1336,7 @@ async function overviewImplSpuOnly(q, ctx) {
              coalesce(sum(f.don_chot), 0)::float AS don,
              coalesce(sum(f.so_luong), 0)::float AS sl,
              coalesce(sum(f.order_revenue_vnd) FILTER (WHERE d.phan_khuc = 'Mã trung gian'), 0)::float AS dt_tg
-      FROM ${sqlNguonDtTheoMa()} f
+      FROM ${sqlNguonDtTheoMa([pDFrom, pDTo], q)} f
       JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
       WHERE f.spu_key = $1 AND f.ngay BETWEEN ${pDFrom}::date AND ${pDTo}::date ${khoF}
         AND ${notDichVuDtPred('d')}
@@ -1397,7 +1410,7 @@ async function overviewImplSpuOnly(q, ctx) {
       dbQuery(
         `
       SELECT f.kho, sum(f.order_revenue_vnd)::float AS dt
-      FROM ${sqlNguonDtTheoMa()} f
+      FROM ${sqlNguonDtTheoMa([pKFrom, pKTo], q)} f
       JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
       WHERE f.spu_key = $1 AND f.ngay BETWEEN ${pKFrom}::date AND ${pKTo}::date ${khoF}
         AND ${notDichVuDtPred('d')}
@@ -1882,7 +1895,7 @@ async function overviewImpl(q) {
                    ELSE true
                  END AS tinh_vao_tong,
                  coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-          FROM ${sqlNguonDtTheoMa()} f
+          FROM ${sqlNguonDtTheoMa([pPkFrom, pPkTo], q)} f
           LEFT JOIN dpk d ON d.spu_key = f.spu_key
           WHERE f.ngay BETWEEN ${pPkFrom}::date AND ${pPkTo}::date
             ${pkKhoSale}
@@ -2032,7 +2045,7 @@ async function overviewImpl(q) {
         return dbQuery(
           `
           SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-          FROM ${sqlNguonDtTheoMa()} f
+          FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
           ${dimChot.join}
           WHERE f.ngay BETWEEN $1::date AND $2::date ${ffChot.where}
             ${overviewDtChotWhere(dimChot.dim)}`,
@@ -2126,7 +2139,7 @@ async function overviewImpl(q) {
         GROUP BY o.kho`
           : `
         SELECT f.kho, sum(f.order_revenue_vnd)::float AS dt
-        FROM ${sqlNguonDtTheoMa()} f
+        FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
         ${dimKho.join}
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ffKho.where}
           ${notDichVuDt(dimKho.dim)}
@@ -2176,7 +2189,7 @@ async function overviewImpl(q) {
           `
       SELECT ${maLbl} AS ma_cu_moi,
              sum(f.order_revenue_vnd)::float AS dt
-      FROM ${sqlNguonDtTheoMa()} f
+      FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
       ${dimMa.join}
       ${maJoin}
       WHERE f.ngay BETWEEN $1::date AND $2::date ${ffMa.where}
@@ -2200,7 +2213,7 @@ async function overviewImpl(q) {
              coalesce(sum(f.order_revenue_vnd) FILTER (
                WHERE ${dimDailyExt.dim}.phan_khuc = 'Mã trung gian'
              ),0)::float AS dt_tg
-      FROM ${sqlNguonDtTheoMa()} f
+      FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
       ${dimDailyExt.join}
       WHERE f.ngay BETWEEN $1::date AND $2::date ${ffDailyExt.where}
       GROUP BY f.ngay ORDER BY f.ngay`,
@@ -2227,7 +2240,7 @@ async function overviewImpl(q) {
         return dbQuery(
           `
           SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-          FROM ${sqlNguonDtTheoMa()} f
+          FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
           ${dimChotPrev.join}
           WHERE f.ngay BETWEEN $1::date AND $2::date ${ffChotPrev.where}
             ${overviewDtChotWhere(dimChotPrev.dim)}`,
@@ -2302,7 +2315,7 @@ async function overviewImpl(q) {
         ),
         ban AS (
           SELECT f.spu_key, sum(f.order_revenue_vnd)::float AS dt
-          FROM ${sqlNguonDtTheoMa()} f
+          FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
           WHERE f.ngay BETWEEN $1::date AND $2::date
           GROUP BY f.spu_key
         ),
@@ -2360,7 +2373,7 @@ async function overviewImpl(q) {
         ),
         ban AS (
           SELECT f.spu_key, sum(f.order_revenue_vnd)::float AS dt
-          FROM ${sqlNguonDtTheoMa()} f
+          FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
           WHERE f.ngay BETWEEN $1::date AND $2::date
           GROUP BY f.spu_key
         )
@@ -4204,7 +4217,7 @@ async function phanTichDoanhThu(q) {
     const mkKpiCur = () => kpiTheoDon ? mkKpiDon(from, to) : dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-        FROM ${sqlNguonDtTheoMa()} f
+        FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
         ${dim.join}
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ff.where}
           ${notDichVuDt(dim.dim)}`,
@@ -4217,7 +4230,7 @@ async function phanTichDoanhThu(q) {
     const mkKpiPrev = () => kpiTheoDon ? mkKpiDon(prevFrom, prevTo) : dbQuery(
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt
-        FROM ${sqlNguonDtTheoMa()} f
+        FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
         ${dimPrev.join}
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ffPrev.where}
           ${notDichVuDt(dimPrev.dim)}`,
@@ -4255,7 +4268,7 @@ async function phanTichDoanhThu(q) {
             SELECT ${expr} AS key,
                    sum(f.order_revenue_vnd)::float AS dt,
                    sum(f.don_chot)::float AS don
-            FROM ${sqlNguonDtTheoMa()} f
+            FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
             LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
             WHERE f.ngay BETWEEN $1::date AND $2::date ${khoF5}
               ${notDichVuDt('d')}
@@ -4265,7 +4278,7 @@ async function phanTichDoanhThu(q) {
             SELECT ${expr} AS key,
                    sum(f.order_revenue_vnd)::float AS dt,
                    sum(f.don_chot)::float AS don
-            FROM ${sqlNguonDtTheoMa()} f
+            FROM ${sqlNguonDtTheoMa(['$3', '$4'], q)} f
             LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
             WHERE f.ngay BETWEEN $3::date AND $4::date ${khoF5}
               ${notDichVuDt('d')}
@@ -5874,7 +5887,7 @@ async function pheoDoanhThu(q) {
                sum(f.order_revenue_vnd)::float AS dt_chot,
                sum(f.don_chot)::float AS don_chot,
                sum(f.so_luong)::float AS sl_chot
-        FROM ${sqlNguonDtTheoMa()} f
+        FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
         LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE f.ngay BETWEEN $1::date AND $2::date ${whereSpuDt}
           ${notDichVuDt('d')}
@@ -6022,7 +6035,7 @@ async function pheoDoanhThu(q) {
       chotByKhoSql = `
         SELECT f.kho,
                sum(f.order_revenue_vnd)::float AS dt_chot
-        FROM ${sqlNguonDtTheoMa()} f
+        FROM ${sqlNguonDtTheoMa(['$1', '$2'], q)} f
         ${dimKho.join}
         WHERE f.ngay BETWEEN $1::date AND $2::date ${ffKho.where}
           ${notDichVuDt(dimKho.dim)}

@@ -32,6 +32,8 @@ const PhanTichDt = lazy(IMPORT_PAGE['phan-tich-dt']);
 const PheuDoanhThu = lazy(IMPORT_PAGE['pheu-doanh-thu']);
 const SanPham = lazy(IMPORT_PAGE['san-pham']);
 const TonKho = lazy(IMPORT_PAGE['ton-kho']);
+// Tải JS trang đang mở song song với /api/me, /api/filters thay vì đợi xong mới tải.
+(IMPORT_PAGE[location.hash.replace('#', '')] || IMPORT_PAGE.overview)().catch(() => {});
 
 const PAGES = [
   {
@@ -731,6 +733,16 @@ export default function App() {
     applyPatchNow({ trang_thai_day: next });
   }
 
+  // Prop ổn định cho các trang (memo) — không để mỗi lần gõ / mở menu ở App vẽ lại cả trang.
+  const latestRef = useRef({});
+  latestRef.current = { setSnapNow, setDayStatusNow, applyPatchNow };
+  const onSnapChangeStable = useCallback((v) => latestRef.current.setSnapNow(v), []);
+  const onStatusChangeStable = useCallback((v) => latestRef.current.setDayStatusNow(v), []);
+  const openHangDangVeQuaHan = useCallback(() => {
+    latestRef.current.applyPatchNow({ flag_eta: 'Quá hạn' });
+    setPage('hang-dang-ve');
+  }, []);
+
   function clearChip(key) {
     if (key === 'day' && rangeBackup) {
       setFrom(rangeBackup.from);
@@ -1168,14 +1180,11 @@ export default function App() {
               {page === 'overview' ? (
                 <Overview
                   filters={filters}
-                  onOpenHangDangVeQuaHan={() => {
-                    applyPatchNow({ flag_eta: 'Quá hạn' });
-                    setPage('hang-dang-ve');
-                  }}
+                  onOpenHangDangVeQuaHan={openHangDangVeQuaHan}
                 />
               ) : null}
               {page === 'hanh-dong' ? (
-                <HanhDong filters={filters} project={project} onSnapChange={setSnapNow} />
+                <HanhDong filters={filters} project={project} onSnapChange={onSnapChangeStable} />
               ) : null}
               {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} project={project} /> : null}
               {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}
@@ -1185,8 +1194,8 @@ export default function App() {
                 <DayTonXau
                   filters={filters}
                   project={project}
-                  onSnapChange={setSnapNow}
-                  onStatusChange={setDayStatusNow}
+                  onSnapChange={onSnapChangeStable}
+                  onStatusChange={onStatusChangeStable}
                 />
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}

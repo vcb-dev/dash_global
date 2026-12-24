@@ -188,7 +188,9 @@ export async function api(path, filters = {}, opts = {}) {
     const json = await res.json();
     memory.set(key, { at: Date.now(), value: json });
     if (memory.size > 40) memory.delete(memory.keys().next().value);
-    rememberApi(key, json);
+    // Ghi localStorage lúc rảnh — không tranh main thread với lần render đầu khi dữ liệu vừa về.
+    const idle = (typeof window !== 'undefined' && window.requestIdleCallback) || ((f) => setTimeout(f, 300));
+    idle(() => rememberApi(key, json));
     return json;
   })();
 

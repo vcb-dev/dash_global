@@ -2,7 +2,31 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { CODE_REV, ENV } from '../../lib/db';
+
+type Entry = { at: number; value: unknown; json?: string; enc?: Map<string, Promise<Buffer>> };
+
+export type ApiPayload = {
+  json: string;
+  etag: string | null;
+  encode: (enc: 'br' | 'gzip') => Promise<Buffer>;
+};
+
+function compress(json: string, enc: 'br' | 'gzip'): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const done = (e: Error | null, b: Buffer) => (e ? reject(e) : resolve(b));
+    if (enc === 'br') {
+      zlib.brotliCompress(
+        json,
+        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: json.length } },
+        done,
+      );
+    } else {
+      zlib.gzip(json, { level: 6 }, done);
+    }
+  });
+}
 
 const API_CACHE_TTL = 600_000;
 const FILTERS_CACHE_TTL = 900_000;
@@ -34,7 +58,7 @@ class ApiDeadline extends Error {
 
 @Injectable()
 export class ApiCacheService {
-  private readonly store = new Map<string, { at: number; value: unknown }>();
+  private readonly store = new Map<string, Entry>();
   private readonly inflight = new Map<string, Promise<unknown>>();
   private readonly diskDir = path.join(process.cwd(), '.cache', 'api');
 
@@ -80,19 +104,48 @@ export class ApiCacheService {
     return path.join(this.diskDir, `${name}.json`);
   }
 
-  private readDisk(key: string): { at: number; value: unknown } | null {
+  private async readDisk(key: string): Promise<Entry | null> {
     try {
-      const j = JSON.parse(fs.readFileSync(this.diskFile(key), 'utf8'));
+      const j = JSON.parse(await fs.promises.readFile(this.diskFile(key), 'utf8'));
       if (j && j.value != null && j.at) return { at: Number(j.at), value: j.value };
     } catch { /* chưa có */ }
     return null;
   }
 
-  private writeDisk(key: string, at: number, value: unknown) {
-    try {
-      fs.mkdirSync(this.diskDir, { recursive: true });
-      fs.writeFile(this.diskFile(key), JSON.stringify({ at, value }), () => {});
-    } catch { /* bỏ qua */ }
+  private writeDisk(key: string, at: number, json: string) {
+    const file = this.diskFile(key);
+    fs.promises
+      .mkdir(this.diskDir, { recursive: true })
+      .then(() => fs.promises.writeFile(file, `{"at":${at},"value":${json}}`))
+      .catch(() => { /* bỏ qua */ });
+  }
+
+  private entryJson(entry: Entry) {
+    if (entry.json === undefined) entry.json = JSON.stringify(this.stamp(entry.value, entry.at));
+    return entry.json;
+  }
+
+  private payloadOf(key: string, entry: Entry | null, value: unknown): ApiPayload {
+    if (!entry) {
+      const json = JSON.stringify(value);
+      return { json, etag: null, encode: (enc) => compress(json, enc) };
+    }
+    const json = this.entryJson(entry);
+    const etag = `W/"${crypto.createHash('sha1').update(key).digest('hex').slice(0, 16)}-${entry.at}"`;
+    return {
+      json,
+      etag,
+      encode: (enc) => {
+        if (!entry.enc) entry.enc = new Map();
+        let p = entry.enc.get(enc);
+        if (!p) {
+          p = compress(json, enc);
+          entry.enc.set(enc, p);
+          p.catch(() => entry.enc?.delete(enc));
+        }
+        return p;
+      },
+    };
   }
 
   private stamp(value: unknown, at: number) {
@@ -132,9 +185,10 @@ export class ApiCacheService {
     const req = (async () => {
       const value = await fn();
       const at = Date.now();
+      const entry: Entry = { at, value };
       this.store.delete(key);
-      this.store.set(key, { at, value });
-      this.writeDisk(key, at, value);
+      this.store.set(key, entry);
+      this.writeDisk(key, at, this.entryJson(entry));
       if (this.store.size > MAX_ENTRIES) this.store.delete(this.store.keys().next().value);
       return value;
     })().finally(() => this.inflight.delete(key));
@@ -171,36 +225,55 @@ export class ApiCacheService {
     });
   }
 
-  async cachedJson<T>(pathname: string, query: Record<string, string>, fn: () => Promise<T>): Promise<T> {
+  /** entry ≠ null khi trả đúng bản trong store (đã/sẽ serialize + nén một lần, dùng lại cho mọi request). */
+  private async resolve(
+    pathname: string,
+    query: Record<string, string>,
+    fn: () => Promise<unknown>,
+  ): Promise<{ key: string; entry: Entry | null; value: unknown }> {
     const key = this.apiCacheKey(pathname, query);
     const ttl = this.cacheTtl(pathname);
     const maxStale = this.maxStale(pathname);
     let hit = this.store.get(key);
     if (!hit) {
-      const disk = this.readDisk(key);
-      if (disk && Date.now() - disk.at < maxStale) {
+      const disk = await this.readDisk(key);
+      hit = this.store.get(key);
+      if (!hit && disk && Date.now() - disk.at < maxStale) {
         hit = disk;
         this.store.set(key, disk);
       }
     }
     if (hit) {
       const age = Date.now() - hit.at;
-      if (age < ttl) return this.stamp(hit.value, hit.at) as T;
+      if (age < ttl) return { key, entry: hit, value: hit.value };
       if (age < maxStale) {
         this.load(key, fn).catch((e) => console.warn('cache refresh:', pathname, e?.message || e));
-        return this.stamp(hit.value, hit.at) as T;
+        return { key, entry: hit, value: hit.value };
       }
     }
 
     const computing = this.load(key, fn);
     const ms = this.deadlineMs(pathname);
     try {
-      return (await this.raceDeadline(computing, ms)) as T;
+      const value = await this.raceDeadline(computing, ms);
+      const saved = this.store.get(key);
+      return saved && saved.value === value ? { key, entry: saved, value } : { key, entry: null, value };
     } catch (e) {
       if (e instanceof ApiDeadline) {
-        return this.handleDeadline(pathname, query, key, computing, fn) as T;
+        return { key, entry: null, value: this.handleDeadline(pathname, query, key, computing, fn) };
       }
       throw e;
     }
+  }
+
+  async cachedJson<T>(pathname: string, query: Record<string, string>, fn: () => Promise<T>): Promise<T> {
+    const { entry, value } = await this.resolve(pathname, query, fn);
+    return (entry ? this.stamp(entry.value, entry.at) : value) as T;
+  }
+
+  /** Như cachedJson nhưng trả JSON đã serialize sẵn + ETag + bản nén dùng lại. */
+  async cachedPayload(pathname: string, query: Record<string, string>, fn: () => Promise<unknown>): Promise<ApiPayload> {
+    const { key, entry, value } = await this.resolve(pathname, query, fn);
+    return this.payloadOf(key, entry, value);
   }
 }

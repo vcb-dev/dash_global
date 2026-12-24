@@ -40,6 +40,11 @@ const INDEXES = [
   // — bỏ qua quét 74k dòng ở màn Phân tích DT (101s -> ~5s).
   ['vn_dim_cust_phone_trim', 'vietnam', 'dim_customer', 'btrim(phone)', false],
   ['vn_dim_cust_ckey_text', 'vietnam', 'dim_customer', '(customer_key::text)', false],
+  // Tồn 1 ngày JOIN dim_spu: chỉ có index lẻ (ngay), (spu_key) → planner lặp ~11k lần BitmapAnd (Tổng quan/Tồn kho 1,5–3,6s).
+  ['vn_mv_ftk_ngay_spu', 'vietnam', 'mv_fact_ton_kho', 'ngay, spu_key', false],
+  // Phễu: đơn xuất / thành công trong kỳ — không có index nên quét hết ~197k dòng đơn chi tiết mỗi lần.
+  ['vn_mv_fdh_ngay_xuat', 'vietnam', 'mv_fact_don_hang', 'ngay_xuat', false],
+  ['vn_mv_fdh_ngay_tc', 'vietnam', 'mv_fact_don_hang', 'ngay_thanh_cong', false],
 ];
 
 async function relExists(c, schema, rel) {
@@ -66,7 +71,8 @@ async function relExists(c, schema, rel) {
       const target = `"${schema}"."${rel}" (${col})`;
       const t = Date.now();
       try {
-        await c.query(`CREATE ${uniq ? 'UNIQUE ' : ''}INDEX IF NOT EXISTS ${name} ON ${target}`);
+        // Index thường: CONCURRENTLY — không chặn REFRESH/đọc trong lúc tạo.
+        await c.query(`CREATE ${uniq ? 'UNIQUE INDEX' : 'INDEX CONCURRENTLY'} IF NOT EXISTS ${name} ON ${target}`);
       } catch (e) {
         // UNIQUE thất bại (trùng) -> tạo index thường
         if (uniq) await c.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${target}`);

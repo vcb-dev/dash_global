@@ -4,7 +4,7 @@ import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
 import { duKienNhap } from '../../lib/duKienNhap';
 import { dvkd } from '../../lib/dvkd';
-import { ApiCacheService } from './api-cache.service';
+import { ApiCacheService, type ApiPayload } from './api-cache.service';
 import { resolveProject } from './project.util';
 
 type ReqLike = { headers: { cookie?: string } };
@@ -77,35 +77,64 @@ export class ApiService {
     return { body, maxAge };
   }
 
+  /** Như handle nhưng trả JSON serialize sẵn + ETag + nén dùng lại từ cache (không stringify/nén lại mỗi request). */
+  async handlePayload(
+    pathname: string,
+    query: Record<string, string>,
+    req: ReqLike,
+  ): Promise<{ payload: ApiPayload; maxAge: number }> {
+    const user = this.ensureUser(req);
+    const project = resolveProject(query, user);
+    const q = { ...query, __project: project };
+    const run = () => runWithSchema(project, () => this.dispatch(pathname, q));
+    const payload = await this.cache.cachedPayload(pathname, q, run);
+    const maxAge = pathname === '/api/filters' ? 60 : 30;
+    return { payload, maxAge };
+  }
+
   /** Các endpoint trọng tâm cần hâm sẵn — giữ pool DB nhẹ cho request người dùng thật. */
-  private warmTargets(from: string, to: string): Array<[string, Record<string, string>]> {
-    return [
+  private warmTargets(from: string, to: string, project: string): Array<[string, Record<string, string>]> {
+    const targets: Array<[string, Record<string, string>]> = [
       ['/api/overview', { from, to }],
       ['/api/pheu-doanh-thu', { from, to, do_theo: 'phat_sinh' }],
       ['/api/ton-kho', { from, to }],
       ['/api/day-ton-xau', { from, to }],
       ['/api/san-pham', { from, to }],
       ['/api/phan-tich-dt', { from, to }],
+      ['/api/hanh-dong', { from, to }],
     ];
+    // Chỉ VN có 2 trang này (FE ẩn ở Global). Nguồn ngoài đã có cache riêng (Sheet 10', Sapo 30') nên hâm không tăng lượt gọi.
+    if (project === 'vietnam') {
+      targets.push(['/api/du-kien-nhap', { from, to }], ['/api/dvkd', { from, to }]);
+    }
+    return targets;
   }
 
-  /** Khoảng hâm sẵn: WARM_FROM/TO nếu có; không thì ~WARM_DAYS ngày tính từ max dữ liệu (không hâm cả min–max). */
-  private warmDateRange(
+  /**
+   * Khoảng hâm sẵn: WARM_FROM/TO nếu có. Không thì đúng khoảng FE mở mặc định (defaultWeekToTodayRange ở
+   * fe/src/components/DateRangeField.jsx): đến = min(hôm nay giờ VN, max dữ liệu), từ = thứ Hai tuần đó.
+   * Trước đây hâm ~35 ngày → khóa cache không trùng lần mở đầu của FE nên hâm vô ích.
+   * WARM_DAYS (nếu đặt) hâm thêm ~N ngày tính từ max dữ liệu.
+   */
+  private warmDateRanges(
     bounds: { min?: string; max?: string } | null | undefined,
     envFrom: string,
     envTo: string,
-  ): { from: string; to: string } | null {
-    const to = envTo || bounds?.max || '';
-    if (!to) return null;
-    if (envFrom) return { from: envFrom, to };
-    const maxDays = Math.max(7, Math.min(90, Number(ENV.WARM_DAYS || 35)));
-    const minBound = bounds?.min || to;
-    const end = new Date(`${to}T12:00:00Z`);
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() - (maxDays - 1));
-    let from = start.toISOString().slice(0, 10);
-    if (from < minBound) from = minBound;
-    return { from, to };
+  ): Array<{ from: string; to: string }> {
+    const todayVn = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 10);
+    const to = envTo || (bounds?.max && bounds.max < todayVn ? bounds.max : todayVn);
+    if (envFrom) return [{ from: envFrom, to }];
+    const clampMin = (ymd: string) => (bounds?.min && ymd < bounds.min ? bounds.min : ymd);
+    const monday = new Date(`${to}T00:00:00Z`);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const ranges = [{ from: clampMin(monday.toISOString().slice(0, 10)), to }];
+    if (ENV.WARM_DAYS && bounds?.max) {
+      const maxDays = Math.max(7, Math.min(90, Number(ENV.WARM_DAYS)));
+      const start = new Date(`${bounds.max}T12:00:00Z`);
+      start.setUTCDate(start.getUTCDate() - (maxDays - 1));
+      ranges.push({ from: clampMin(start.toISOString().slice(0, 10)), to: bounds.max });
+    }
+    return ranges;
   }
 
   /** Hâm sẵn tất cả endpoint cho từng dự án (WARM_FROM/WARM_TO hoặc WARM_DAYS). Chạy tuần tự từng trang. */
@@ -133,13 +162,12 @@ export class ApiService {
         const filters = (await load('/api/filters', {}).catch(() => null)) as {
           date_bounds?: { min?: string; max?: string };
         } | null;
-        const range = this.warmDateRange(filters?.date_bounds, envFrom, envTo);
-        if (!range) continue;
-        const { from, to } = range;
-        for (const [pathname, query] of this.warmTargets(from, to)) {
-          await load(pathname, query).catch((e) =>
-            console.warn('warm cache:', project, pathname, e?.message || e),
-          );
+        for (const { from, to } of this.warmDateRanges(filters?.date_bounds, envFrom, envTo)) {
+          for (const [pathname, query] of this.warmTargets(from, to, project)) {
+            await load(pathname, query).catch((e) =>
+              console.warn('warm cache:', project, pathname, e?.message || e),
+            );
+          }
         }
       } catch (e) {
         console.warn('warm cache:', project, e.message);
