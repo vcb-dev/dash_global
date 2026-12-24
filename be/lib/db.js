@@ -112,6 +112,11 @@ function getPgPool() {
   });
   // Lỗi trên kết nối rảnh (DB/pooler cắt) không được làm sập tiến trình.
   pgPool.on('error', (e) => console.warn('[db] pg pool idle error:', e.message));
+  // pg-pool gỡ listener 'error' khi kết nối đang được dùng → rớt mạng giữa truy vấn phát 'error' không ai nghe
+  // → Node tắt cả BE. Gắn listener cố định cho mọi kết nối; truy vấn đang chạy vẫn nhận lỗi và được thử lại.
+  pgPool.on('connect', (client) => {
+    client.on('error', (e) => console.warn('[db] pg connection error:', e.message));
+  });
   return pgPool;
 }
 
