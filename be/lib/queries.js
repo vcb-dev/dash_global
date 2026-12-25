@@ -5090,11 +5090,12 @@ async function dayTonXau(q) {
         SELECT ol.spu AS spu_key,
                ${perKho ? "coalesce(l.name, '') AS kho," : "''::text AS kho,"}
                coalesce(sum(ol.quantity) FILTER (WHERE ${isValidVnSaleSql}), 0)::float AS sl_ban_sau_chot,
-               coalesce(sum(ol.line_amount) FILTER (WHERE ${isValidVnSaleSql}), 0)::float AS dt_sau_chot,
+               coalesce(sum(ol.line_amount * (1 - coalesce(dd.ty_le,0))) FILTER (WHERE ${isValidVnSaleSql}), 0)::float AS dt_sau_chot,
                coalesce(sum(ol.quantity) FILTER (WHERE ${isXuatHuySql}), 0)::float AS sl_xuat_huy,
                count(DISTINCT ol.order_key) FILTER (WHERE ${isValidVnSaleSql})::float AS line_chot
         FROM ${fq('fact_order_line')} ol
         JOIN ${fq('fact_order')} o ON o.order_key = ol.order_key
+        LEFT JOIN ${fq('don_doi_tam')} dd ON dd.k = o.order_key::text -- đơn đổi hàng: xem donDoi.js
         LEFT JOIN ${fq('dim_location')} l ON l.location_key = ol.location_key
         WHERE o.cancelled_at IS NULL
           AND ol.date_key > $1::date AND ol.date_key <= $2::date

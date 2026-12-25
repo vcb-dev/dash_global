@@ -81,12 +81,13 @@ async function crossSell(q = {}) {
   const r = await dbQuery(
     `WITH l AS (
        SELECT o.order_name AS order_id, o.date_key::text AS ngay, coalesce(o.tags,'') AS tags,
-              o.staff_key::text AS nv, o.subtotal_price::float AS tien,
+              o.staff_key::text AS nv, greatest(o.subtotal_price - coalesce(dd.tru,0),0)::float AS tien,
               ol.spu AS spu_key, coalesce(ol.title,'') AS ten, ol.quantity::float AS sl,
-              coalesce(ol.line_amount,0)::float AS dt,
+              (coalesce(ol.line_amount,0) * (1 - coalesce(dd.ty_le,0)))::float AS dt,
               coalesce(ol.spu = ANY($3::text[]), false) AS tx
        FROM vietnam.fact_order_line ol
        JOIN vietnam.fact_order o ON o.order_key = ol.order_key
+       LEFT JOIN vietnam.don_doi_tam dd ON dd.k = o.order_key::text -- đơn đổi hàng: xem donDoi.js
        LEFT JOIN vietnam.dim_location l ON l.location_key = ol.location_key
        WHERE o.cancelled_at IS NULL
          AND ol.date_key > $1::date AND ol.date_key <= $2::date

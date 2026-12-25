@@ -37,6 +37,7 @@ const DEFAULT_SCHEMA = ENV.DB_SCHEMA || 'global';
 const ALLOWED_SCHEMAS = new Set(
   String(ENV.ALLOWED_SCHEMAS || 'global,vietnam').split(',').map((s) => s.trim()).filter(Boolean)
 );
+const donDoi = require('./donDoi');
 const reqCtx = new AsyncLocalStorage();
 
 function currentSchema() {
@@ -204,7 +205,14 @@ function isTransientDbErr(e) {
   return /ECHECKOUTTIMEOUT|ECONNRESET|ETIMEDOUT|EPIPE|authentication did not complete|Can't reach database|connection pool|terminat(ed|ing) connection|Connection (reset|terminated)|timeout exceeded when trying to connect/i.test(msg);
 }
 
+/** Doanh thu VN: bỏ phí ship, đơn đổi hàng chỉ tính phần khách trả thêm, đơn đã trả hết hàng là đơn hoàn — đặt ở đây để mọi trang dùng chung. */
 async function dbQuery(sql, params) {
+  if (!donDoi.canApDung(sql)) return dbQueryGoc(sql, params);
+  const kq = await donDoi.layDonDoi(async (s, p) => (await dbQueryGoc(s, p)).rows);
+  return dbQueryGoc(donDoi.thayBang(sql, kq.sql, kq.sqlHoan), params);
+}
+
+async function dbQueryGoc(sql, params) {
   return withDbSlot(async () => {
     let lastErr;
     for (let attempt = 1; attempt <= 3; attempt++) {
