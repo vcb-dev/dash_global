@@ -4261,7 +4261,7 @@ table.data tr.row-more button {
 }
 
 /* ---- Dự kiến nhập hàng (VN) ---- */
-.dkn-page .dkn-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.dkn-page .dkn-kpis { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
 .dkn-page .dkn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .dkn-page .chip {
   border: 1px solid var(--line);
@@ -4274,10 +4274,50 @@ table.data tr.row-more button {
 }
 .dkn-page .chip:hover { background: #eef3fa; }
 .dkn-page .chip.is-active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; }
-.dkn-page .table-card-head .chip { margin-left: 8px; }
+.dkn-page .table-card { padding: 8px 10px 10px; border-radius: 10px; }
+.dkn-page .table-card-head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.dkn-page .table-card .table-card-head h2 { margin: 0; font-size: 0.9rem; white-space: nowrap; }
+.dkn-page .dkn-csv { margin-left: auto; white-space: nowrap; }
+@media (max-width: 1500px) { .dkn-page .table-card-head .dkn-chips { order: 3; flex: 1 0 100%; } } /* màn nhỏ: nút Tải CSV luôn ngang tên bảng */
+.dkn-page .dkn-kpis .kpi .label { font-size: 0.7rem; margin: 0; white-space: nowrap; }
+.dkn-page .dkn-kpis .kpi-head { margin-bottom: 2px; }
+.dkn-page .dkn-kpis .kpi .kpi-tip { font-size: 0.7rem; margin-left: 3px; }
 .dkn-page .dkn-table td.num,
 .dkn-page .dkn-table th.num { text-align: right; white-space: nowrap; }
-.dkn-page .dkn-table td.dkn-ten { min-width: 220px; }
+/* 17 cột vừa khít chiều ngang: số hẹp, tên sản phẩm nhận phần còn lại */
+.dkn-page .dkn-table table.data { table-layout: fixed; width: 100%; min-width: 940px; }
+.dkn-page .dkn-table table.data :is(th, td) { padding: 4px; font-size: 0.7rem; line-height: 1.25; vertical-align: middle; overflow-wrap: break-word; }
+.dkn-page .dkn-table table.data th { white-space: normal; }
+.dkn-page .dkn-table table.data th.num { white-space: normal; }
+.dkn-page .dkn-table .th-tip,
+.dkn-page .dkn-table th.th-sort:not(.sorted) .sort-ind { display: none; }
+.dkn-page .dkn-table .badge { font-size: 0.6rem; padding: 1px 4px; white-space: nowrap; }
+.dkn-page .dkn-table .badge.badge-warn { white-space: normal; }
+.dkn-page .dkn-table .th-search-input { width: 100%; padding: 1px 5px; font-size: 0.64rem; }
+.dkn-page .dkn-table th:is(:nth-child(2), :nth-child(3)) .th-search-input { display: none; } /* một ô tìm dùng chung cho mã và tên */
+.dkn-page .dkn-table td.dkn-ten span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dkn-page .dkn-table th { width: 41px; }
+.dkn-page .dkn-table th:nth-child(1) { width: 105px; }
+.dkn-page .dkn-table td:is(:nth-child(1), :nth-child(3), :nth-child(15)) { white-space: nowrap; }
+.dkn-page .dkn-table th:nth-child(2) { width: auto; }
+.dkn-page .dkn-table th:nth-child(3) { width: 52px; }
+.dkn-page .dkn-table th:nth-child(8) { width: 45px; }
+.dkn-page .dkn-table th:nth-child(4) { width: 106px; }
+.dkn-page .dkn-table th:nth-child(15) { width: 60px; }
+.dkn-page .dkn-table th:nth-child(16) { width: 72px; }
+.dkn-page .dkn-table th:nth-child(17) { width: 62px; }
+@media (min-width: 1501px) {
+  .dkn-page .dkn-table table.data :is(th, td) { padding: 5px 7px; font-size: 0.8rem; }
+  .dkn-page .dkn-table .badge { font-size: 0.72rem; padding: 1px 7px; }
+  .dkn-page .dkn-table th { width: 58px; }
+  .dkn-page .dkn-table th:nth-child(1) { width: 132px; }
+  .dkn-page .dkn-table th:nth-child(3) { width: 72px; }
+  .dkn-page .dkn-table th:nth-child(4) { width: 136px; }
+  .dkn-page .dkn-table th:nth-child(8) { width: 62px; }
+  .dkn-page .dkn-table th:nth-child(15) { width: 80px; }
+  .dkn-page .dkn-table th:nth-child(16) { width: 190px; }
+  .dkn-page .dkn-table th:nth-child(17) { width: 150px; }
+}
 
 /* Dự kiến nhập hàng: bảng giãn hết chiều cao màn hình, cuộn trong bảng */
 .main:has(.dkn-page) {
@@ -4305,10 +4345,9 @@ table.data tr.row-more button {
   overflow: hidden;
   gap: 8px;
 }
-.dkn-page > .dkn-kpis,
-.dkn-page > .dkn-chips { flex: 0 0 auto; }
-.dkn-page .dkn-kpis .kpi { padding: 8px 12px; }
-.dkn-page .dkn-kpis .kpi .value { font-size: 1.15rem; }
+.dkn-page > .dkn-kpis { flex: 0 0 auto; }
+.dkn-page .dkn-kpis .kpi { padding: 5px 10px; min-height: 0; }
+.dkn-page .dkn-kpis .kpi .value { font-size: 1rem; }
 .dkn-page > .table-card {
   flex: 1 1 auto;
   min-height: 0;

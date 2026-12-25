@@ -22,7 +22,7 @@ function viDate(ymd) {
 
 function toCsv(rows) {
   const head = [
-    'Thứ tự', 'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Khách chờ', 'Đang về', 'PO nháp',
+    'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Khách chờ', 'Đang về', 'PO nháp',
     'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo mã gốc',
   ];
   const esc = (v) => {
@@ -31,7 +31,7 @@ function toCsv(rows) {
   };
   const lines = rows.map((r) =>
     [
-      r.stt, r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.co_the_ban ?? '', r.don_khach, r.dang_ve, r.po_nhap,
+      r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.co_the_ban ?? '', r.don_khach, r.dang_ve, r.po_nhap,
       r.b30, r.du_bao.toFixed(1), r.can_dat, r.sl_dat, r.eta ? viDate(r.eta) : '', r.ghi_chu, r.canh_bao,
     ].map(esc).join(',')
   );
@@ -112,9 +112,8 @@ function buildColumns(T, snap = {}) {
   };
 
   return [
-    { key: 'stt', label: 'TT', sort: true, className: 'num', tip: 'Thứ tự ưu tiên: bán chạy tồn ít lên đầu, cùng nhóm thì SL đặt lớn trước.' },
     { key: 'sku', label: 'Mã SKU', sort: true, search: true },
-    { key: 'ten', label: 'Tên sản phẩm', search: true, className: 'dkn-ten' },
+    { key: 'ten', label: 'Tên sản phẩm', search: true, className: 'dkn-ten', render: (r) => <span title={r.ten}>{String(r.ten || '').replace(/\s*-\s*Viễn Chí Bảo\s*$/i, '')}</span> },
     {
       key: 'ma_goc',
       label: 'Mã gốc',
@@ -227,8 +226,8 @@ function buildColumns(T, snap = {}) {
         </Why>
       ),
     },
-    { key: 'eta', label: 'ETA PO', sort: true, tip: 'Hạn giao sớm nhất của PO còn thiếu hàng.', render: (r) => (r.eta ? viDate(r.eta) : '—') },
-    { key: 'ghi_chu', label: 'Ghi chú', render: (r) => r.ghi_chu || '' },
+    { key: 'eta', label: 'ETA PO', sort: true, tip: 'Hạn giao sớm nhất của PO còn thiếu hàng.', render: (r) => (r.eta ? <span title={viDate(r.eta)}>{viDate(r.eta).replace(/\d{2}(\d{2})$/, '$1')}</span> : '—') },
+    { key: 'ghi_chu', label: 'Ghi chú', className: 'dkn-gc', render: (r) => r.ghi_chu || '' },
     {
       key: 'canh_bao',
       label: 'Cảnh báo',
@@ -270,7 +269,6 @@ function DuKienNhap({ filters }) {
 
   const s = data.summary || {};
   const ky = data.ky_ban || {};
-  const shownTotal = shown.reduce((t, r) => t + r.sl_dat, 0);
 
   return (
     <div className="page-stack dkn-page page-refetch-host">
@@ -289,37 +287,30 @@ function DuKienNhap({ filters }) {
         />
       </div>
 
-      <div className="dkn-chips">
-        <button type="button" className={`chip${!pl ? ' is-active' : ''}`} onClick={() => setPl('')}>
-          Tất cả · {fmt.num(s.so_sku)} SKU
-        </button>
-        {(data.theo_phan_loai || []).map((g) => (
-          <button
-            key={g.phan_loai}
-            type="button"
-            className={`chip${pl === g.phan_loai ? ' is-active' : ''}`}
-            onClick={() => setPl(pl === g.phan_loai ? '' : g.phan_loai)}
-          >
-            {g.phan_loai} · {fmt.num(g.so_sku)} SKU · {fmt.num(g.sl_dat)}
-          </button>
-        ))}
-      </div>
-
       <div className="card table-card">
         <div className="table-card-head">
-          <h2>
-            Kế hoạch nhập
-            {pl ? <span className="muted"> · {pl}</span> : null}
-          </h2>
-          <span className="muted">
-            {fmt.num(shown.length)} SKU · SL đặt {fmt.num(shownTotal)}{' '}
-            <button type="button" className="chip" onClick={() => downloadCsv(shown, ky.den)}>
-              Tải CSV
+          <h2>Kế hoạch nhập</h2>
+          <div className="dkn-chips">
+            <button type="button" className={`chip${!pl ? ' is-active' : ''}`} onClick={() => setPl('')}>
+              Tất cả · {fmt.num(s.so_sku)} SKU
             </button>
-          </span>
+            {(data.theo_phan_loai || []).map((g) => (
+              <button
+                key={g.phan_loai}
+                type="button"
+                className={`chip${pl === g.phan_loai ? ' is-active' : ''}`}
+                onClick={() => setPl(pl === g.phan_loai ? '' : g.phan_loai)}
+              >
+                {g.phan_loai} · {fmt.num(g.so_sku)} SKU · {fmt.num(g.sl_dat)}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="chip dkn-csv" onClick={() => downloadCsv(shown, ky.den)}>
+            Tải CSV
+          </button>
         </div>
         <DataTable
-          searchPlaceholder="Tìm SKU / mã gốc / tên…"
+          searchPlaceholder="Tìm mã, tên…"
           wrapClassName="dkn-table"
           rows={shown}
           columns={columns}
