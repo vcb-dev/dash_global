@@ -2000,6 +2000,26 @@ table.data tr.row-click:hover td {
   bottom: 0;
   z-index: 1;
 }
+/* Cross-sell đẩy tồn xấu (VN): bảng team bên trái, danh sách đơn bên phải */
+.csx-ket { font-size: 0.76rem; color: var(--ink); }
+.csx .seg-btn { padding: 3px 10px; font-size: 0.72rem; }
+.csx .muted.dtx-table-count { font-size: 0.7rem; }
+.csx-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+}
+.csx-body > .table-wrap { min-width: 0; }
+.csx-team tbody tr { cursor: pointer; }
+.csx-team tbody tr.is-selected td { background: #e8edff; font-weight: 700; }
+.csx-don .csx-tick { text-align: center; }
+.dtx-page .table-wrap.csx-don td.csx-tick { color: #16a34a; font-size: 0.95rem; line-height: 1; font-weight: 800; }
+.dtx-page .table-wrap.csx-don td.csx-mon { width: 45%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) {
+  .csx-body { grid-template-columns: minmax(0, 1fr); }
+}
 /* Màn đủ lớn: cả trang vừa một màn, bảng chiếm hết phần còn lại và cuộn bên trong */
 @media (min-width: 1101px) and (min-height: 620px) {
   .main:has(.dtx-page) { height: 100dvh; max-height: 100dvh; overflow: hidden; }

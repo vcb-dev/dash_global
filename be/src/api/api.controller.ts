@@ -103,6 +103,15 @@ export class ApiController {
     return this.sendCached('/api/dvkd', query, req, reply);
   }
 
+  @Get('cross-sell')
+  crossSell(
+    @Query() query: Record<string, string>,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    return this.sendCached('/api/cross-sell', query, req, reply);
+  }
+
   @Get('hanh-dong')
   hanhDong(
     @Query() query: Record<string, string>,

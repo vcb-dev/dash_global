@@ -4,6 +4,7 @@ import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
 import { duKienNhap } from '../../lib/duKienNhap';
 import { dvkd } from '../../lib/dvkd';
+import { crossSell } from '../../lib/crossSell';
 import { ApiCacheService, type ApiPayload } from './api-cache.service';
 import { resolveProject } from './project.util';
 
@@ -57,6 +58,7 @@ export class ApiService {
       '/api/filters': (q) => queries.filterOptions(q),
       '/api/du-kien-nhap': (q) => duKienNhap(q),
       '/api/dvkd': (q) => dvkd(q),
+      '/api/cross-sell': (q) => crossSell(q),
     };
     const fn = map[pathname];
     if (!fn) throw new NotFoundException({ error: 'not found' });

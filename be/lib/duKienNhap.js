@@ -516,4 +516,4 @@ async function duKienNhap(q = {}) {
   };
 }
 
-module.exports = { duKienNhap, THAM_SO };
+module.exports = { duKienNhap, sapoCreds, sapoFetch, THAM_SO };

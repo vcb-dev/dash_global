@@ -3,6 +3,7 @@ import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import CrossSellTonXau from '../components/CrossSellTonXau';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const Ico = {
@@ -84,6 +85,9 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const [chonKho, setChonKho] = useState(null);
 
   const isVn = project === 'vietnam';
+  // Chỉ VN: đơn cross-sell có đẩy được tồn xấu không (theo tag đơn Sapo).
+  const [xem, setXem] = useState('ma');
+  const xemCross = isVn && xem === 'cross';
   const perKho = data?.perKho !== false;
   const rows = data?.rows || [];
   const byKho = perKho ? data?.byKho || [] : [];
@@ -203,6 +207,22 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             )}
           </select>
         </label>
+        {isVn ? (
+          <div className="dtx-field">
+            <span>Xem</span>
+            <div className="seg">
+              {[
+                ['ma', 'Mã tồn xấu'],
+                ['cross', 'Cross-sell'],
+              ].map(([v, lab]) => (
+                <button key={v} type="button" className={`seg-btn${xem === v ? ' on' : ''}`} onClick={() => setXem(v)}>
+                  {lab}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {xemCross ? null : (
         <div className="dtx-field">
           <span>Trạng thái</span>
           <div className="seg">
@@ -223,6 +243,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             ))}
           </div>
         </div>
+        )}
       </div>
 
       <div className="kpi-row kpi-row-4">
@@ -231,7 +252,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
           icon={Ico.tag}
           value={`${fmt.num(k.so_ma)} mã`}
           sub={`Tồn chốt ${fmt.num(k.ton_luc_chot)} SP · GT ${fmt.money(k.gt_luc_chot)}`}
-          tip="Mã còn tồn tại ngày chốt mà không bán được trong 30 ngày trước đó (chế tác 60 ngày). VN tính chung mọi kho; Global tính theo kho, riêng hai kho Nhật tính chung; hàng chế tác Global đếm 60 ngày từ hôm về kho, khách hủy/hoàn thì đếm lại từ hôm hàng quay về."
+          tip={`Mã còn tồn tại ngày chốt mà không bán được trong 30 ngày trước đó (chế tác 60 ngày). ${isVn ? 'Tính gộp tất cả các kho.' : 'Hàng chế tác đếm 60 ngày từ hôm về kho; khách hủy/hoàn thì đếm lại từ hôm hàng quay về. Tính theo từng kho, hai kho Nhật tính chung.'}`}
         />
         <Kpi
           label={`Đã đẩy (bán đến ${ngayVn(k.ngay_kiem_tra)})`}
@@ -316,6 +337,9 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
         </div>
       ) : null}
 
+      {xemCross ? (
+        <CrossSellTonXau filters={filters} />
+      ) : (
       <div className="card table-card dtx-detail">
         <div className="table-card-head dtx-detail-head">
           <div className="dtx-detail-title">
@@ -380,7 +404,9 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               className: 'num',
               sort: true,
               sortValue: (r) => r.sl_ban_sau_chot,
-              tip: 'SL bán tại kho đó (hai kho Nhật tính chung) sau ngày chốt → cuối kỳ (không bù tồn; có thể lớn hơn tồn chốt nếu bán/điều chuyển từ nguồn khác).',
+              tip: isVn
+                ? 'SL bán của mã, gộp tất cả các kho, từ sau ngày chốt đến cuối kỳ. Có thể lớn hơn tồn chốt nếu có hàng nhập thêm.'
+                : 'SL bán tại kho đó (hai kho Nhật tính chung) từ sau ngày chốt đến cuối kỳ. Có thể lớn hơn tồn chốt nếu nhập thêm hoặc điều chuyển.',
               render: (r) => fmt.num(r.sl_ban_sau_chot),
             },
             {
@@ -414,7 +440,9 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               className: 'num',
               sort: true,
               sortValue: (r) => r.sl_giam_ton,
-              tip: 'Tồn chốt − tồn cuối kỳ tại cùng kho (số tồn kho thực giảm), không phải SL đẩy.',
+              tip: isVn
+                ? 'Tồn chốt − tồn cuối kỳ, gộp tất cả các kho (số tồn thực giảm), không phải SL đẩy.'
+                : 'Tồn chốt − tồn cuối kỳ tại cùng kho (số tồn thực giảm), không phải SL đẩy.',
               render: (r) => fmt.num(r.sl_giam_ton),
             },
           ]}
@@ -433,6 +461,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
           ]}
         />
       </div>
+      )}
     </div>
   );
 }
