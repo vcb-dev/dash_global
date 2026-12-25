@@ -117,6 +117,27 @@ function sapoCreds() {
   };
 }
 
+/** Gọi Sapo (chỉ GET): bị giới hạn lượt gọi (429), lỗi máy chủ hoặc quá giờ thì chờ rồi gọi lại, tối đa 4 lần. */
+async function sapoFetch(url, auth) {
+  for (let lan = 1; ; lan++) {
+    let res = null;
+    let loi = null;
+    try {
+      res = await fetch(url, { headers: { Authorization: auth }, signal: AbortSignal.timeout(10000) });
+    } catch (e) {
+      loi = e;
+    }
+    if (res && res.status !== 429 && res.status < 500) return res;
+    if (lan >= 4) {
+      if (loi) throw loi;
+      return res;
+    }
+    if (res) await res.arrayBuffer().catch(() => {});
+    const cho = Number(res?.headers.get('retry-after')) || lan;
+    await new Promise((r) => setTimeout(r, Math.min(cho, 5) * 1000));
+  }
+}
+
 const RETURNS_TTL = 30 * 60 * 1000;
 let returnsCache = null; // { key, at, rows: [{ ngay, sku, qty }] }
 
@@ -133,7 +154,7 @@ async function sapoReturns(fromYmd, toYmd) {
   const rows = [];
   for (let page = 1; page <= 40; page++) {
     const u = `${c.base}/order_returns.json?limit=250&page=${page}&created_on_min=${minIso}&created_on_max=${maxIso}`;
-    const res = await fetch(u, { headers: { Authorization: c.auth } });
+    const res = await sapoFetch(u, c.auth);
     if (!res.ok) throw new Error(`Sapo order_returns ${res.status}`);
     const list = (await res.json()).order_returns || [];
     for (const r of list) {
