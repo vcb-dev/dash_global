@@ -1,11 +1,13 @@
 /**
  * Hai kho Sapo giữ hàng cho Global: «Global Vat» và «Kho Global No Vat». Chỉ đọc từ schema vietnam.
  *
- * Hàng ở đây chưa chuyển sang Thái / Nhật nên POS không thấy. Tồn các trang đã cộng qua nguonTon.js; file này chỉ
- * cho biết mỗi mã đang có bao nhiêu ở đây để trang Hành động báo chuyển kho. Bỏ hộp, nước rửa, dịch vụ.
+ * Hàng ở đây chưa chuyển sang Thái / Nhật nên POS không thấy. Tồn hai kho này vẫn tính bên Việt Nam, không cộng
+ * vào Global; file này chỉ cho biết mỗi mã đang có bao nhiêu ở đây để trang Hành động báo chuyển kho. Bỏ hộp, nước rửa, dịch vụ.
  */
 const { dbQuery } = require('./db');
-const { SAPO_VAT: KHO_VAT, SAPO_KHONG_VAT: KHO_KHONG_VAT } = require('./nguonTon');
+
+const KHO_VAT = 'Global Vat';
+const KHO_KHONG_VAT = 'Kho Global No Vat';
 
 /** Tồn 2 kho tại ngày `asOf`; ngày đó chưa nạp Sapo thì lấy ngày gần nhất trước đó. */
 async function tonKhoSapoGlobal(asOf) {

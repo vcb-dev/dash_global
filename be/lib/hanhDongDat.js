@@ -5,16 +5,14 @@
  * - «Đã đặt» = số đang về đủ bù phần thiếu để có 15 ngày bán. Việt Nam tính gộp các kho.
  *   Global: PO không ghi hàng về kho nào nên số đang về là chung, phải đủ bù cho cả Thái và Nhật.
  *   Hàng Sapo giữ cho Global (khoSapoGlobal.js) đủ bù thì báo «Có ở kho Global»: chuyển kho, không cần đặt.
- *   Dòng của chính kho Global là «Hàng dự trữ»: kho này không bán nên không tính là thiếu.
  * - Hàng chế tác làm theo đơn khách, mã ghi (Dừng bán) (Dừng nhập) (Hủy) (Đổi mã): không báo «Chưa đặt».
  */
 const { dbQuery, currentSchema } = require('./db');
 const queries = require('./queries');
 const { tonKhoSapoGlobal } = require('./khoSapoGlobal');
-const { KHO_GLOBAL_GOP } = require('./nguonTon');
 
 const NGAY_DU = 15;
-const THU_TU = { 'Chưa đặt': 0, 'Đặt chưa đủ': 1, 'Có ở kho Global': 2, 'Đã đặt': 3, 'Theo đơn khách': 4, 'Ngừng nhập': 5, 'Đủ hàng': 6, 'Hàng dự trữ': 7 };
+const THU_TU = { 'Chưa đặt': 0, 'Đặt chưa đủ': 1, 'Có ở kho Global': 2, 'Đã đặt': 3, 'Theo đơn khách': 4, 'Ngừng nhập': 5, 'Đủ hàng': 6 };
 
 const laCheTac = (ten) => /\(\s*ch[ếe]\s*t[áa]c\s*\)/i.test(String(ten || '').normalize('NFC'));
 const laNgung = (ten) => /\(\s*(dừng(\s*(bán|nhập))?|h[uủ][yỷ]|đổi\s*mã)\s*\)/i.test(String(ten || '').normalize('NFC'));
@@ -25,7 +23,6 @@ const moiDong = (d) => [...d.banChay.rows, ...d.banCham.rows, ...d.tonXau.rows];
 function trangThai(r, thieuCaMa, khoSapo) {
   const ve = Number(r.dang_ve) || 0;
   if (r.phan_khuc === 'Tồn xấu') return ve > 0 ? 'Vẫn đang đặt' : 'Không đặt';
-  if (r.kho === KHO_GLOBAL_GOP) return 'Hàng dự trữ';
   if (!sapHet(r)) return 'Đủ hàng';
   if (khoSapo > 0 && khoSapo >= thieuCaMa) return 'Có ở kho Global';
   if (ve <= 0) return laCheTac(r.ten_san_pham) ? 'Theo đơn khách' : laNgung(r.ten_san_pham) ? 'Ngừng nhập' : 'Chưa đặt';
@@ -58,7 +55,7 @@ async function hanhDongDat(q = {}) {
   // VN bán gộp các kho: lọc 1 kho thì vẫn xét tồn của cả mã, không báo thiếu khi kho khác còn hàng.
   const caMa = currentSchema() === 'vietnam' && coLoc ? new Map(moiDong(ca).map((r) => [r.spu_key, r])) : null;
   const thieu = new Map();
-  for (const r of moiDong(ca)) if (sapHet(r) && r.kho !== KHO_GLOBAL_GOP) thieu.set(r.spu_key, (thieu.get(r.spu_key) || 0) + canThem(r));
+  for (const r of moiDong(ca)) if (sapHet(r)) thieu.set(r.spu_key, (thieu.get(r.spu_key) || 0) + canThem(r));
 
   for (const k of ['banChay', 'banCham', 'tonXau']) {
     const pack = data[k];

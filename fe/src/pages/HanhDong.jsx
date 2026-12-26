@@ -13,7 +13,6 @@ const DAT_CLASS = {
   'Có ở kho Global': 'dat-da-dat',
   'Đã đặt': 'dat-da-dat',
   'Đủ hàng': 'stock-con',
-  'Hàng dự trữ': 'stock-con',
 };
 const DAT_RANK = {
   'Chưa đặt': 0,
@@ -24,14 +23,13 @@ const DAT_RANK = {
   'Theo đơn khách': 4,
   'Ngừng nhập': 5,
   'Đủ hàng': 6,
-  'Hàng dự trữ': 7,
-  'Không đặt': 8,
+  'Không đặt': 7,
 };
 const TIP_DAT =
   'Chưa đặt: hết hoặc còn dưới 15 ngày bán mà chưa có PO. Đặt chưa đủ: có PO nhưng về hết vẫn chưa đủ 15 ngày bán. Đã đặt: PO đủ bù, chờ hàng về. Theo đơn khách: hàng chế tác. Ngừng nhập: tên mã ghi Dừng bán, Dừng nhập, Hủy hoặc Đổi mã.';
-const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: Sapo đang giữ đủ hàng, chuyển kho là được. Hàng dự trữ: dòng của chính kho Global, chờ chuyển sang Thái / Nhật.`;
+const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: Sapo đang giữ đủ hàng, chuyển kho là được.`;
 const TIP_KHO_SAPO =
-  'Hàng Sapo đang giữ cho Global (Global Vat + Kho Global No Vat), chưa chuyển sang Thái / Nhật. Dùng chung cho cả hai kho. Tồn của kho này nằm ở dòng «Kho Global».';
+  'Hàng Sapo đang giữ cho Global (Global Vat + Kho Global No Vat), chưa chuyển sang Thái / Nhật. Dùng chung cho cả hai kho, không cộng vào Tồn.';
 const TIP_VE = 'PO không ghi về kho nào nên số này là chung cho cả Thái và Nhật.';
 
 function chuThichDat(r) {
@@ -42,13 +40,13 @@ function chuThichDat(r) {
   if (r.dat === 'Đã đặt' || r.dat === 'Vẫn đang đặt') {
     return ngay ? `${r.dat_qua_han ? 'quá hẹn' : 'hẹn giao'} ${ngay}/${thang}` : 'chưa có ngày giao';
   }
-  if (r.dat === 'Không đặt' || r.dat === 'Hàng dự trữ') return '';
+  if (r.dat === 'Không đặt') return '';
   if (r.dat === 'Có ở kho Global') return `có ${fmt.num(r.kho_sapo)}, chuyển kho`;
   return con;
 }
 
 const tenKhoGon = (kho) =>
-  /NHẬT/.test(kho || '') ? 'Nhật Bản' : /THÁI/.test(kho || '') ? 'Thái Lan' : /GLOBAL/.test(kho || '') ? 'Kho Global' : kho || '—';
+  /NHẬT/.test(kho || '') ? 'Nhật Bản' : /THÁI/.test(kho || '') ? 'Thái Lan' : kho || '—';
 
 const COT = [
   { key: 'spu_key', label: 'SPU', search: true },
