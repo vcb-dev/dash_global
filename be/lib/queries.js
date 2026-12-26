@@ -176,10 +176,10 @@ function sqlNgayTaoDuTuoiPk(ngayTaoExpr, asOfParam, tenExpr) {
 
 /**
  * CTE dpk: danh mục SPU với phân khúc tính TẠI NGÀY CHỐT — cùng quy tắc trang Tồn kho cuối kỳ (VN, gộp mọi kho).
- * dim_spu.phan_khuc luôn tính theo hôm nay nên lệch khi lọc kỳ cũ. Global giữ phân khúc của dim_spu.
+ * dim_spu.phan_khuc luôn tính theo hôm nay nên lệch khi lọc kỳ cũ. Global: có `moc` (YYYY-MM-DD) thì tính tại ngày đó, không có thì giữ nhãn của dim_spu.
  */
-function sqlDimPkTaiNgayCte(asOfParam) {
-  if (currentSchema() !== 'vietnam') return `dpk AS (SELECT * FROM ${fq('dim_spu')})`;
+function sqlDimPkTaiNgayCte(asOfParam, moc = null) {
+  if (currentSchema() !== 'vietnam') return `dpk AS MATERIALIZED (SELECT * FROM ${sqlDimPkGlobal(moc)} dg)`;
   return `dpk_ban AS (
       SELECT f.spu_key, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', asOfParam, 'd.ten_san_pham', 'f.kho')} AS sl_30
       FROM ${fq('fact_doanh_thu_moi_nhat')} f
@@ -292,6 +292,12 @@ function sqlOverviewDtChotFromJoin(q, params, factAlias = 'f', dimAlias = 'dfl')
   return { ff, dimKpi, join: dimKpi.join, dim: dimKpi.dim, where: ff.where };
 }
 
+/** Lọc phân khúc. Tổng quan Global đưa sẵn danh sách mã tính tại ngày chốt (_pk_spu) vì nhãn trong dim_spu cũ. */
+function sqlLocPhanKhuc(q, params, alias) {
+  if (Array.isArray(q._pk_spu)) return ` AND ${alias}.spu_key = ANY(${pushParams(params, q._pk_spu)}::text[])`;
+  return ` AND ${alias}.phan_khuc = ${pushParams(params, q.phan_khuc)}`;
+}
+
 function factFilters(q, params, alias = 'f', dimAlias = 'dfl', opts = {}) {
   let join = '';
   let where = '';
@@ -306,7 +312,7 @@ function factFilters(q, params, alias = 'f', dimAlias = 'dfl', opts = {}) {
   const needMa = q.ma_cu_moi && q.ma_cu_moi !== 'All';
   if (needPk || needNhom || needMa) {
     join = ` JOIN ${fq('dim_spu')} ${dimAlias} ON ${dimAlias}.spu_key = ${alias}.spu_key`;
-    if (needPk) where += ` AND ${dimAlias}.phan_khuc = ${pushParams(params, q.phan_khuc)}`;
+    if (needPk) where += sqlLocPhanKhuc(q, params, dimAlias);
     if (needNhom) where += ` AND ${dimAlias}.chung_loai = ${pushParams(params, q.phan_nhom)}`;
     if (needMa) {
       where += ` AND coalesce(nullif(btrim(${dimAlias}.ma_cu_moi),''),'Mã cũ') = ${pushParams(params, q.ma_cu_moi)}`;
@@ -318,7 +324,7 @@ function factFilters(q, params, alias = 'f', dimAlias = 'dfl', opts = {}) {
 function dimWhere(q, params, alias = 'd') {
   let where = '';
   if (q.phan_khuc && q.phan_khuc !== 'All') {
-    where += ` AND ${alias}.phan_khuc = ${pushParams(params, q.phan_khuc)}`;
+    where += sqlLocPhanKhuc(q, params, alias);
   }
   if (q.phan_nhom && q.phan_nhom !== 'All') {
     where += ` AND ${alias}.chung_loai = ${pushParams(params, q.phan_nhom)}`;
@@ -1365,7 +1371,7 @@ async function overviewImplSpuOnly(q, ctx) {
   ] = await overviewQueryParallel([
     () =>
       dbQuery(
-        `SELECT d.* FROM ${fq('dim_spu')} d WHERE d.spu_key = $1 LIMIT 1`,
+        `SELECT d.* FROM ${sqlDimPkGlobal(tonAsOf || to)} d WHERE d.spu_key = $1 LIMIT 1`,
         [sk]
       ),
     () =>
@@ -1852,6 +1858,11 @@ async function overviewImpl(q) {
     prevTo
   );
 
+  if (currentSchema() === 'global' && q.phan_khuc && q.phan_khuc !== 'All') {
+    const ma = await dbQuery(`SELECT d.spu_key FROM ${sqlDimPkGlobal(tonAsOf || to)} d WHERE d.phan_khuc = $1`, [q.phan_khuc]);
+    q = { ...q, _pk_spu: ma.rows.map((r) => r.spu_key) };
+  }
+
   if (isOverviewSpuOnly(q)) {
     return overviewImplSpuOnly(q, {
       from,
@@ -1938,7 +1949,7 @@ async function overviewImpl(q) {
       return dbQuery(
         `
         WITH ${sqlSpuActiveCte(pPk, from, to, q.kho, tonAsOf)},
-        ${sqlDimPkTaiNgayCte(pPkMoc)},
+        ${sqlDimPkTaiNgayCte(pPkMoc, tonAsOf || to)},
         spu_ok AS (
           SELECT d.spu_key, coalesce(nullif(btrim(d.phan_khuc), ''), '(trống)') AS phan_khuc,
                  CASE
@@ -4297,7 +4308,7 @@ async function spuByPhanKhuc(q) {
                  THEN 'Chưa gán phân khúc trên dim (phan_khuc trống)'
                ELSE coalesce(d.phan_khuc, '')
              END AS ly_do
-      FROM ${q.moc_pk ? sqlDimPkGlobal(asOf || to) : fq('dim_spu')} d
+      FROM ${sqlDimPkGlobal(asOf || to)} d
       LEFT JOIN first_import fi ON fi.spu_key = d.spu_key
       LEFT JOIN ton ON ton.spu_key = d.spu_key
       LEFT JOIN sale ON sale.spu_key = d.spu_key
