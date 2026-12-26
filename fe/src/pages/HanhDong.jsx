@@ -27,9 +27,9 @@ const DAT_RANK = {
 };
 const TIP_DAT =
   'Chưa đặt: hết hoặc còn dưới 15 ngày bán mà chưa có PO. Đặt chưa đủ: có PO nhưng về hết vẫn chưa đủ 15 ngày bán. Đã đặt: PO đủ bù, chờ hàng về. Theo đơn khách: hàng chế tác. Ngừng nhập: tên mã ghi Dừng bán, Dừng nhập, Hủy hoặc Đổi mã.';
-const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: Sapo đang giữ đủ hàng, chuyển kho là được.`;
+const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: Việt Nam đang giữ hộ đủ hàng, chuyển kho là được.`;
 const TIP_KHO_SAPO =
-  'Hàng Sapo đang giữ cho Global (Global Vat + Kho Global No Vat), chưa chuyển sang Thái / Nhật. Dùng chung cho cả hai kho, không cộng vào Tồn.';
+  'Hàng Việt Nam đang giữ hộ Global (Global Vat + Kho Global No Vat bên Sapo), chưa chuyển sang Thái / Nhật. Dùng chung cho cả hai kho, không cộng vào Tồn.';
 const TIP_VE = 'PO không ghi về kho nào nên số này là chung cho cả Thái và Nhật.';
 
 function chuThichDat(r) {
@@ -41,8 +41,18 @@ function chuThichDat(r) {
     return ngay ? `${r.dat_qua_han ? 'quá hẹn' : 'hẹn giao'} ${ngay}/${thang}` : 'chưa có ngày giao';
   }
   if (r.dat === 'Không đặt') return '';
-  if (r.dat === 'Có ở kho Global') return `có ${fmt.num(r.kho_sapo)}, chuyển kho`;
+  if (r.dat === 'Có ở kho Global') return 'chuyển kho';
   return con;
+}
+
+/** Mã đang thiếu mà Việt Nam còn giữ hộ hàng của Global: ghi rõ ở kho nào, bao nhiêu. */
+function ghiChuKhoSapo(r) {
+  if (r.dat === 'Đủ hàng' || r.dat === 'Không đặt') return '';
+  const kho = [
+    r.kho_sapo_vat > 0 ? `${fmt.num(r.kho_sapo_vat)} ở Global Vat` : '',
+    r.kho_sapo_kvat > 0 ? `${fmt.num(r.kho_sapo_kvat)} ở Global No Vat` : '',
+  ].filter(Boolean);
+  return kho.length ? `VN giữ hộ ${kho.join(', ')}` : '';
 }
 
 const tenKhoGon = (kho) =>
@@ -86,6 +96,7 @@ const COT = [
       <div className="stock-alert-cell">
         <span className={`badge ${DAT_CLASS[r.dat] || ''}`}>{r.dat}</span>
         {chuThichDat(r) ? <div className="muted hd-dat-sub">{chuThichDat(r)}</div> : null}
+        {ghiChuKhoSapo(r) ? <div className="hd-dat-sub">{ghiChuKhoSapo(r)}</div> : null}
       </div>
     ),
   },
