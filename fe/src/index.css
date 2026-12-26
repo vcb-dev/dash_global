@@ -3369,6 +3369,7 @@ span.danger { color: var(--danger); font-weight: 600; }
   min-height: 0;
   font-size: 0.62rem;
 }
+.hd-action-badges.bon { grid-template-columns: repeat(4, auto); }
 .hd-action-badges > .badge {
   display: flex;
   align-items: center;
@@ -3406,7 +3407,9 @@ span.danger { color: var(--danger); font-weight: 600; }
   padding-right: 10px;
 }
 .hd-bottom-grid {
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
 .hd-bottom-grid > .card {
   min-width: 0;
@@ -3766,6 +3769,9 @@ table.data tfoot tr:hover td { background: #e8eef8; }
 .badge.stock-thieu { background: #fee2e2; color: #991b1b; }
 .badge.stock-sap-het { background: #ffedd5; color: #9a3412; }
 .badge.stock-con { background: #dcfce7; color: #166534; }
+.badge.dat-da-dat { background: #dbeafe; color: #1e40af; }
+.hanh-dong-page .hd-dat-sub { font-size: 0.66rem; line-height: 1.2; }
+.hanh-dong-page .hd-nowrap, .hanh-dong-page .hd-nowrap .badge { white-space: nowrap; }
 .stock-alert-cell { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 .stock-alert-sub { font-size: 0.72rem; line-height: 1.25; white-space: nowrap; }
 

@@ -1,9 +1,12 @@
 const { fq, withDb, dbQuery, parseRange, SYNC_RANGE_MIN, syncRangeMin, currentSchema, ENV, CODE_REV } = require('./db');
 const { nhomDungNeuSai } = require('./nhomMa');
+const { KHO_GLOBAL, KHO_GLOBAL_GOP, nguonTon, nguonBanTheoKho } = require('./nguonTon');
+
+const SQL_KHO_GLOBAL = KHO_GLOBAL.map((k) => `'${k}'`).join(', ');
 
 function sqlTonKhoScope(alias = 't') {
   if (currentSchema() === 'global') {
-    return ` AND ${alias}.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')`;
+    return ` AND ${alias}.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT', ${SQL_KHO_GLOBAL})`;
   }
   return '';
 }
@@ -12,11 +15,13 @@ const KHO_NHAT_GOP = 'KHO NHẬT BẢN (CẢ 2 KHO)';
 
 /**
  * Nhóm kho để xét bán được / tồn xấu. Global: hai kho Nhật (có VAT, không VAT) tính chung — bán ở kho này thì
- * kho kia cũng coi là bán được, vì hàng nằm kho không VAT nhưng đơn thường ghi ở kho có VAT. Kho khác giữ nguyên.
+ * kho kia cũng coi là bán được, vì hàng nằm kho không VAT nhưng đơn thường ghi ở kho có VAT.
+ * Hai kho Global (Sapo giữ hàng) cũng tính chung, xét theo số bán cả Thái + Nhật (nguonBanTheoKho). Kho khác giữ nguyên.
  */
 function sqlNhomKho(col) {
   if (currentSchema() !== 'global') return col;
-  return `(CASE WHEN ${col} IN ('KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT') THEN '${KHO_NHAT_GOP}' ELSE ${col} END)`;
+  return `(CASE WHEN ${col} IN ('KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT') THEN '${KHO_NHAT_GOP}'
+    WHEN ${col} IN (${SQL_KHO_GLOBAL}) THEN '${KHO_GLOBAL_GOP}' ELSE ${col} END)`;
 }
 
 /** Lọc IN dim_spu cho KPI tồn: Sản phẩm, bỏ TG/DV (Hàng mới vẫn tính tồn nếu còn SL).
@@ -156,7 +161,7 @@ function sqlVeKhoChuaDu60(asOfParam, gopMoiKho = false) {
           SELECT t9.spu_key, ${kho} AS kho, t9.ngay,
                  sum(t9.inventory_qty) AS ton, sum(coalesce(t9.import_qty, 0)) AS nhap,
                  lag(sum(t9.inventory_qty)) OVER (PARTITION BY t9.spu_key, ${kho} ORDER BY t9.ngay) AS ton_truoc
-          FROM ${fq('fact_ton_kho_moi_nhat')} t9
+          FROM ${gopMoiKho ? fq('fact_ton_kho_moi_nhat') : nguonTon()} t9
           WHERE t9.ngay BETWEEN ${m} - ${PHAN_KHUC_BAN_NGAY_CHE_TAC + 1} AND ${m}
           GROUP BY 1, 2, 3
         ) x9
@@ -363,7 +368,7 @@ function spuActiveTrongKy(params, from, to, alias = 'd', kho, tonAsOf) {
   }
   const tonDay = tonAsOf
     ? `${pushParams(params, tonAsOf)}::date`
-    : `(SELECT max(t2.ngay) FROM ${fq('fact_ton_kho_moi_nhat')} t2
+    : `(SELECT max(t2.ngay) FROM ${nguonTon()} t2
         WHERE t2.ngay BETWEEN ${pFrom}::date AND ${pTo}::date ${khoTonMax})`;
   return `
     AND (
@@ -379,7 +384,7 @@ function spuActiveTrongKy(params, from, to, alias = 'd', kho, tonAsOf) {
           )
       )
       OR EXISTS (
-        SELECT 1 FROM ${fq('fact_ton_kho_moi_nhat')} t
+        SELECT 1 FROM ${nguonTon()} t
         WHERE t.spu_key = ${alias}.spu_key
           ${khoTon}
           AND t.ngay = ${tonDay}
@@ -403,7 +408,7 @@ function sqlSpuActiveCte(params, from, to, kho, tonAsOf) {
   }
   const tonDay = tonAsOf
     ? `${pushParams(params, tonAsOf)}::date`
-    : `(SELECT max(t2.ngay) FROM ${fq('fact_ton_kho_moi_nhat')} t2
+    : `(SELECT max(t2.ngay) FROM ${nguonTon()} t2
         WHERE t2.ngay BETWEEN ${pFrom}::date AND ${pTo}::date ${khoTonMax})`;
   return `spu_active AS (
     SELECT DISTINCT f.spu_key
@@ -416,7 +421,7 @@ function sqlSpuActiveCte(params, from, to, kho, tonAsOf) {
       )
     UNION
     SELECT DISTINCT t.spu_key
-    FROM ${fq('fact_ton_kho_moi_nhat')} t
+    FROM ${nguonTon()} t
     WHERE t.ngay = ${tonDay} ${khoTon}
       AND coalesce(t.inventory_qty, 0) <> 0
   )`;
@@ -1077,7 +1082,7 @@ async function filterOptions(q = {}) {
       w += ` AND coalesce(nullif(btrim(d.ma_cu_moi),''),'Mã cũ') = ${pushParams(params, q.ma_cu_moi)}`;
     }
     if (q.kho && q.kho !== 'All') {
-      w += ` AND EXISTS (SELECT 1 FROM ${fq('fact_ton_kho_moi_nhat')} t
+      w += ` AND EXISTS (SELECT 1 FROM ${nguonTon()} t
                          WHERE t.spu_key = d.spu_key AND t.kho = ${pushKho(params, q.kho)})`;
     }
     if (includePhanKhuc && q.phan_khuc && q.phan_khuc !== 'All') {
@@ -1095,6 +1100,7 @@ async function filterOptions(q = {}) {
           { v: 'KHO NHẬT BẢN' },
           { v: 'KHO NHẬT BẢN KHÔNG VAT' },
           { v: 'KHO THÁI LAN' },
+          ...KHO_GLOBAL.map((v) => ({ v })),
         ]})
       : dbQuery(
           `SELECT kho AS v, count(*) AS n
@@ -1452,7 +1458,7 @@ async function overviewImplSpuOnly(q, ctx) {
         coalesce(sum(t.inventory_qty) FILTER (WHERE t.ngay = ${pTonCur}::date), 0)::float AS sl_ton,
         coalesce(sum(t.inventory_value) FILTER (WHERE t.ngay = ${pTonCur}::date), 0)::float AS gt_ton,
         ${tonPrevCols}
-      FROM ${fq('fact_ton_kho_moi_nhat')} t
+      FROM ${nguonTon()} t
       JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
       WHERE t.spu_key = $1
         ${tonNgaySql} ${khoT}
@@ -2026,7 +2032,7 @@ async function overviewImpl(q) {
           SELECT t.spu_key,
                  coalesce(sum(t.inventory_qty),0)::float AS sl_ton,
                  coalesce(sum(t.inventory_value),0)::float AS gt_ton
-          FROM ${fq('fact_ton_kho_moi_nhat')} t
+          FROM ${nguonTon()} t
           JOIN dpk d ON d.spu_key = t.spu_key
           WHERE t.ngay = ${pPkTon}::date ${pkKhoTon}
             ${sqlTonKhoDimIn('d', 't', { q, excludeHangMoi: false, requireInventoryQty: true })}
@@ -2090,7 +2096,7 @@ async function overviewImpl(q) {
           `
         SELECT coalesce(sum(t.inventory_qty),0)::float AS sl,
                coalesce(sum(t.inventory_value),0)::float AS gt
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
         WHERE t.ngay = $1::date
           ${sqlTonKhoDimIn('d', 't', { q, excludeHangMoi: false, requireInventoryQty: true })}
@@ -2197,7 +2203,7 @@ async function overviewImpl(q) {
         SELECT t.spu_key,
                sum(coalesce(t.inventory_qty,0))::float AS sl_ton,
                sum(coalesce(t.inventory_value,0))::float AS gt_ton
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         WHERE t.ngay = ${pTonBo}::date ${tonKhoBo}
         GROUP BY t.spu_key
       ) ton ON ton.spu_key = d.spu_key
@@ -2414,7 +2420,7 @@ async function overviewImpl(q) {
           `
         WITH ton AS (
           SELECT t.spu_key, sum(t.inventory_qty)::float AS sl_ton, sum(t.inventory_value)::float AS gt_ton
-          FROM ${fq('fact_ton_kho_moi_nhat')} t
+          FROM ${nguonTon()} t
           WHERE t.ngay = $3::date AND coalesce(t.inventory_qty, 0) <> 0 ${sqlTonKhoScope('t')}
           GROUP BY t.spu_key
         ),
@@ -2472,7 +2478,7 @@ async function overviewImpl(q) {
         `
         WITH ton AS (
           SELECT t.spu_key, sum(t.inventory_qty)::float AS sl_ton, sum(t.inventory_value)::float AS gt_ton
-          FROM ${fq('fact_ton_kho_moi_nhat')} t
+          FROM ${nguonTon()} t
           WHERE t.ngay = $3::date AND coalesce(t.inventory_qty, 0) <> 0 ${sqlTonKhoScope('t')}
           GROUP BY t.spu_key
         ),
@@ -2907,7 +2913,7 @@ async function sanPham(q) {
       if (q.kho && q.kho !== 'All') khoSnap = ` AND t.kho = ${pushKho(pSnap, q.kho)}`;
       asOf = (
         await dbQuery(
-          `SELECT max(t.ngay)::text AS d FROM ${fq('fact_ton_kho_moi_nhat')} t WHERE 1=1 ${khoSnap}`,
+          `SELECT max(t.ngay)::text AS d FROM ${nguonTon()} t WHERE 1=1 ${khoSnap}`,
           pSnap
         )
       ).rows[0]?.d || null;
@@ -3006,7 +3012,7 @@ async function sanPham(q) {
                    sum(t.inventory_value)::float AS gt,
                    sum(t.inventory_qty)::float AS sl_ton,
                    coalesce(m.sl_30, 0)::float AS sl_30
-            FROM ${fq('fact_ton_kho_moi_nhat')} t
+            FROM ${nguonTon()} t
             JOIN ${dimBan} d ON d.spu_key = t.spu_key
             LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${khoKey('t.kho')}
             WHERE t.ngay = $1::date ${wTon}
@@ -3148,7 +3154,7 @@ async function tonCuoiKyNgay(from, to, kho) {
   let asOf = (
     await dbQuery(
       `SELECT max(t.ngay)::text AS d
-       FROM ${fq('fact_ton_kho_moi_nhat')} t
+       FROM ${nguonTon()} t
        WHERE t.ngay BETWEEN $1::date AND $2::date ${khoSql}`,
       p
     )
@@ -3162,7 +3168,7 @@ async function tonCuoiKyNgay(from, to, kho) {
     asOf = (
       await dbQuery(
         `SELECT max(t.ngay)::text AS d
-         FROM ${fq('fact_ton_kho_moi_nhat')} t
+         FROM ${nguonTon()} t
          WHERE t.ngay <= $1::date ${kho2}`,
         p2
       )
@@ -3201,7 +3207,7 @@ function tonKhoCte(q, asOf) {
       WITH ${laGlobal ? `ve_kho AS MATERIALIZED ${sqlVeKhoChuaDu60('$1')},
       ` : ''}metric AS (
         SELECT f.spu_key, ${mKho('f.kho')} AS kho, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
-        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        FROM ${nguonBanTheoKho()} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')}
           ${wMetricKho}
@@ -3214,7 +3220,7 @@ function tonKhoCte(q, asOf) {
                coalesce(m.sl_30, 0)::float AS sl_30,
                CASE WHEN ${laGlobal ? sqlLaCheTacMoiVe('m.sl_30', 'd.ten_san_pham', 've.ngay_ve') : sqlLaHangMoi('m.sl_30', 'd.ngay_tao_ma', '$1', 'd.ten_san_pham')} THEN 'Hàng mới'
                     ELSE ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: 't.kho' })} END AS phan_khuc
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
         LEFT JOIN metric m ON m.spu_key = t.spu_key AND m.kho = ${mKho('t.kho')}${laGlobal ? `
         LEFT JOIN ve_kho ve ON ve.spu_key = t.spu_key AND ve.kho = ${sqlNhomKho('t.kho')}` : ''}
@@ -3297,7 +3303,7 @@ async function tonKhoLuongKyDim(q, from, to, asOf) {
       FROM (
         SELECT t.ngay, t.begin_qty, t.import_qty, t.sell_export_qty,
                min(t.ngay) OVER () AS dau_ngay
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         INNER JOIN keys k ON k.spu_key = t.spu_key AND k.kho = t.kho
         WHERE t.ngay BETWEEN $1::date AND $2::date ${wTon}
       ) s`;
@@ -3311,7 +3317,7 @@ async function tonKhoLuongKyDim(q, from, to, asOf) {
       FROM (
         SELECT t.ngay, t.begin_qty, t.import_qty, t.sell_export_qty,
                min(t.ngay) OVER () AS dau_ngay
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
         WHERE t.ngay BETWEEN $1::date AND $2::date ${wTon}
           AND coalesce(d.loai_ma,'') <> 'Hộp/Phụ kiện'
@@ -3395,6 +3401,8 @@ function ganCoTheBan(rows, ctb) {
     m.set(k, { co_the_ban: cu.co_the_ban + r.co_the_ban, khach_cho: cu.khach_cho + r.khach_cho });
   }
   return rows.map((r) => {
+    // Kho Global nằm bên Sapo, POS không có số «có thể bán».
+    if (KHO_GLOBAL.includes(r.kho) || r.kho === KHO_GLOBAL_GOP) return { ...r, co_the_ban: null, khach_cho: null };
     const x = m.get(`${r.kho}|${r.spu_key}`);
     return { ...r, co_the_ban: x ? x.co_the_ban : 0, khach_cho: x ? x.khach_cho : 0 };
   });
@@ -3417,7 +3425,7 @@ async function tonKho(q) {
     const span = (
       await dbQuery(
         `SELECT min(t.ngay)::text AS mn, max(t.ngay)::text AS mx
-         FROM ${fq('fact_ton_kho_moi_nhat')} t
+         FROM ${nguonTon()} t
          WHERE t.ngay BETWEEN $1::date AND $2::date ${khoSpan}`,
         pSpan
       )
@@ -3460,6 +3468,9 @@ async function tonKho(q) {
     const cteOnce = baseCte.replace('filtered AS (', 'filtered AS MATERIALIZED (');
     // Top bán chạy lấy từ số BÁN (không từ tồn) để mã bán chạy đã hết hàng vẫn hiện.
     const wTopBan = dimWhere({ ...q, phan_khuc: 'All' }, p, 'd') + sqlTonKhoDimIn('d', 't', { q });
+    // Kho Global không bán trực tiếp: chỉ hiện ở đây khi đang lọc riêng kho đó, để một mã không lặp hai dòng.
+    const chiKhoGlobal = String(q.kho || '').split('|').every((k) => KHO_GLOBAL.includes(k));
+    const boKhoGlobal = currentSchema() === 'global' && !chiKhoGlobal ? `AND m.kho <> '${KHO_GLOBAL_GOP}'` : '';
     const khoTop = currentSchema() === 'vietnam' ? `'${KHO_GOP_VN}'::text` : 'm.kho';
     const tonPackSql = `
         ${cteOnce},
@@ -3512,7 +3523,7 @@ async function tonKho(q) {
                SELECT spu_key, ${sqlNhomKho('kho')} AS kho, sum(sl) AS sl, sum(gt) AS gt FROM base GROUP BY 1, 2
              ) b ON b.spu_key = m.spu_key AND b.kho = ${khoTop}
              LEFT JOIN po ON po.spu_key = m.spu_key
-             WHERE m.sl_30 >= 30 ${wTopBan}
+             WHERE m.sl_30 >= 30 ${boKhoGlobal} ${wTopBan}
              ORDER BY m.sl_30 DESC, m.spu_key
              LIMIT 100
            ) s) AS top_ban_chay`;
@@ -3529,7 +3540,7 @@ async function tonKho(q) {
           SELECT t.ngay::text AS ngay,
                  coalesce(sum(t.inventory_value),0)::float AS gt,
                  coalesce(sum(t.inventory_qty),0)::float AS sl
-          FROM ${fq('fact_ton_kho_moi_nhat')} t
+          FROM ${nguonTon()} t
           JOIN ${fq('dim_spu')} d ON d.spu_key = t.spu_key
           WHERE t.ngay BETWEEN $1::date AND $2::date ${wDaily}
             ${sqlTonKhoDimIn('d', 't', { q, requireInventoryQty: true })}
@@ -3950,7 +3961,7 @@ async function hanhDong(q) {
                ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$5', 'd.ten_san_pham', 'f.kho')} AS sl_30,
                ${sqlSumSlInPkWindow('f.don_chot', 'f.ngay', '$5', 'd.ten_san_pham', 'f.kho')} AS don_30
                ${gopKho ? `, bool_or(${sqlKhoCheTac('f.kho')}) AS co_kho_che_tac` : ''}
-        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        FROM ${nguonBanTheoKho()} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE ${sqlMetricBanOuterWhere('f.ngay', '$5')}
           ${gopKho ? '' : khoSqlBan}
@@ -3962,7 +3973,7 @@ async function hanhDong(q) {
         SELECT t.spu_key, ${gopKho ? 'NULL::text AS kho' : `${sqlNhomKho('t.kho')} AS kho`},
                sum(t.inventory_qty)::float AS ton_sl,
                sum(t.inventory_value)::float AS ton_gt
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         WHERE t.ngay = $3::date ${khoSqlT}
           ${sqlTonKhoScope('t')}
           ${loaiTru('t')}
@@ -3985,7 +3996,12 @@ async function hanhDong(q) {
         WHERE coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
           AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới')
           AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'
-          AND (coalesce(ton.ton_sl, 0) <> 0 OR coalesce(m.sl_30, 0) > 0)
+          -- Hộp, khăn lau, nước rửa, bộ đo ni: không tính, như các trang khác
+          AND upper(d.spu_key) NOT IN (${SPU_BO_THU_CONG_SQL})
+          AND upper(left(btrim(d.spu_key), 2)) NOT IN ('HK', 'H0')
+          AND coalesce(d.ten_san_pham,'') !~* 'kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a|b[oộ][[:space:]]*đo[[:space:]]*ni|^h[ộo]p([[:space:]]|$)'
+          AND (coalesce(ton.ton_sl, 0) <> 0 OR coalesce(m.sl_30, 0) > 0)${gopKho ? '' : `
+          AND NOT (ton.spu_key IS NULL AND m.kho = '${KHO_GLOBAL_GOP}') -- kho Global chỉ hiện mã đang có hàng ở đó`}
       ),
       -- Đơn chốt & DT lấy theo bộ lọc Từ ngày → Đến ngày ($1..$2)
       ban AS (
@@ -4071,7 +4087,7 @@ async function hanhDong(q) {
       return [...map.values()].sort((a, b) => a.kho.localeCompare(b.kho, 'vi'));
     };
     const pack = (list) => ({
-      rows: list.slice(0, 80),
+      rows: list, // đủ mã để đếm đã đặt / chưa đặt
       total: {
         so_ma: list.length,
         ton_sl: sum(list, 'ton_sl'),
@@ -4160,7 +4176,7 @@ async function spuCheck(q) {
           SELECT t.spu_key, t.kho,
                  sum(t.inventory_qty)::float AS ton_sl,
                  sum(t.inventory_value)::float AS ton_gt
-          FROM ${fq('fact_ton_kho_moi_nhat')} t
+          FROM ${nguonTon()} t
           WHERE t.spu_key = ANY($1::text[]) AND t.ngay = $2::date
           GROUP BY t.spu_key, t.kho
           HAVING sum(t.inventory_qty) <> 0
@@ -4280,7 +4296,7 @@ async function spuByPhanKhuc(q) {
       ),
       ton AS (
         SELECT t.spu_key, sum(t.inventory_qty)::float AS ton_sl
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         WHERE ${pAsOf ? `t.ngay = ${pAsOf}::date` : 'false'} ${khoTon}
         GROUP BY t.spu_key
       ),
@@ -4969,7 +4985,7 @@ async function dayTonXau(q) {
     const [invDatesRes, savedSnapsRes] = await Promise.all([
       c.query(
         `SELECT DISTINCT t.ngay::text AS d
-         FROM ${fq('fact_ton_kho_moi_nhat')} t
+         FROM ${nguonTon()} t
          WHERE t.ngay <= $1::date ${invScopeT} ${khoDateWhere}
          ORDER BY d DESC`,
         pDates
@@ -5121,7 +5137,7 @@ async function dayTonXau(q) {
         SELECT f.spu_key,
                ${perKho ? `${sqlNhomKho('f.kho')} AS kho,` : "''::text AS kho,"}
                ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl_30
-        FROM ${fq('fact_doanh_thu_moi_nhat')} f
+        FROM ${nguonBanTheoKho()} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
         WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')}
           ${sqlTonKhoScope('f')} ${khoWhereF}
@@ -5197,7 +5213,7 @@ async function dayTonXau(q) {
                ${perKho ? `${sqlNhomKho('t.kho')} AS kho,` : "''::text AS kho,"}
                sum(t.inventory_qty)::float AS ton_luc_chot,
                sum(t.inventory_value)::float AS gt_luc_chot
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         WHERE t.ngay = $1::date
           ${sqlTonKhoScope('t')} ${khoWhereT}
         GROUP BY t.spu_key${perKho ? `, ${sqlNhomKho('t.kho')}` : ''}
@@ -5223,7 +5239,7 @@ async function dayTonXau(q) {
                ${perKho ? `${sqlNhomKho('t.kho')} AS kho,` : "''::text AS kho,"}
                sum(t.inventory_qty)::float AS ton_hien_tai,
                sum(t.inventory_value)::float AS gt_hien_tai
-        FROM ${fq('fact_ton_kho_moi_nhat')} t
+        FROM ${nguonTon()} t
         WHERE t.ngay = $2::date
           ${sqlTonKhoScope('t')} ${khoWhereT}
         GROUP BY t.spu_key${perKho ? `, ${sqlNhomKho('t.kho')}` : ''}
@@ -5278,7 +5294,7 @@ async function dayTonXau(q) {
             `SELECT ts.kho, count(*)::int AS so_ma_con_ton
              FROM (
                SELECT t.spu_key, ${sqlNhomKho('t.kho')} AS kho
-               FROM ${fq('fact_ton_kho_moi_nhat')} t
+               FROM ${nguonTon()} t
                WHERE t.ngay = $1::date AND $2::date IS NOT NULL
                  ${sqlTonKhoScope('t')} ${khoWhereT}
                GROUP BY 1, 2

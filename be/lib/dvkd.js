@@ -10,6 +10,7 @@
  *   Bỏ hộp, khăn lau, nước rửa bạc, dịch vụ, mã trung gian (như ô SL bán).
  */
 const { dbQuery, currentSchema } = require('./db');
+const { sqlBoKhoGlobalVn } = require('./nguonTon');
 const { loadTraffic } = require('./traffic');
 const { thongTinSpu } = require('./anhSpu');
 const { dvkdGlobal } = require('./dvkdGlobal');
@@ -164,7 +165,8 @@ async function loadTon(to) {
   if (!ngay) return { ngay: null, ngay_ctb: null, ton: new Map(), ctb: new Map() };
   const [ton, ctb] = await Promise.all([
     dbQuery(
-      'SELECT spu_key, sum(inventory_qty)::float AS sl FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay = $1::date GROUP BY 1',
+      `SELECT spu_key, sum(inventory_qty)::float AS sl FROM vietnam.fact_ton_kho_moi_nhat
+       WHERE ngay = $1::date AND ${sqlBoKhoGlobalVn('kho')} GROUP BY 1`,
       [ngay]
     ),
     dbQuery(
@@ -181,6 +183,7 @@ async function loadTon(to) {
          LEFT JOIN vietnam.dim_product p ON p.product_key = v.product_key
          WHERE i.snapshot_date = s.d AND i.available <> 0
            AND NOT EXISTS (SELECT 1 FROM vietnam.kho_loai_tru k WHERE k.kho = l.name)
+           AND ${sqlBoKhoGlobalVn('l.name')}
          GROUP BY 1
        ) x ON true`,
       [ngay]

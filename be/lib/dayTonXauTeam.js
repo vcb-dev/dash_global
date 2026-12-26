@@ -16,7 +16,7 @@ const { DON_VI_VN, DV_THAI, DV_NHAT, dvDon } = require('./donVi');
 
 const CHUA_RO = 'Chưa rõ đơn vị';
 const congNgay = (ymd, n) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-const dvKho = (kho) => (/^KHO NHẬT BẢN/.test(kho || '') ? DV_NHAT : /^KHO THÁI LAN/.test(kho || '') ? DV_THAI : CHUA_RO);
+const dvKho = (kho) => (/^KHO NHẬT BẢN/.test(kho || '') ? DV_NHAT : /^KHO THÁI LAN/.test(kho || '') ? DV_THAI : /^KHO GLOBAL/.test(kho || '') ? null : CHUA_RO); // kho Global không thuộc team nào
 
 /** VN: { spu → { đơn vị → { sl, dt, don } } }, cùng điều kiện với ban_sau / don_sau trong dayTonXau. */
 async function banTheoTeamVn(spus, snap, asOf, kho) {

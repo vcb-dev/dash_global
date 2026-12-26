@@ -120,7 +120,11 @@ const KHOS = [
   { id: 'KHO NHẬT BẢN', label: 'Nhật có VAT' },
   { id: 'KHO NHẬT BẢN KHÔNG VAT', label: 'Nhật không VAT' },
   { id: 'KHO THÁI LAN', label: 'Thái' },
+  { id: 'KHO GLOBAL CÓ VAT', label: 'Global có VAT' },
+  { id: 'KHO GLOBAL KHÔNG VAT', label: 'Global không VAT' },
 ];
+
+const tenKhoLoc = (id) => KHOS.find((k) => k.id === id)?.label;
 
 const INITIAL_DEFAULT_RANGE = defaultWeekToTodayRange();
 const RANGE_STORAGE_KEY = 'vcb_dash_range';
@@ -851,14 +855,7 @@ export default function App() {
   const BUOC_LABEL = { chot: 'Chốt', xuat: 'Xuất', thanh_cong: 'Thành công' };
   const chips = [];
   if (applied.kho !== 'All') {
-    const tenKhoChip = (id) =>
-      id === 'KHO NHẬT BẢN'
-        ? 'Nhật có VAT'
-        : id === 'KHO NHẬT BẢN KHÔNG VAT'
-          ? 'Nhật không VAT'
-          : id === 'KHO THÁI LAN'
-            ? 'Thái'
-            : id.replace('KHO ', '');
+    const tenKhoChip = (id) => tenKhoLoc(id) || id.replace('KHO ', '');
     const khoChip = applied.kho.split('|').map(tenKhoChip).join(' + ');
     chips.push({ key: 'kho', label: `Kho: ${khoChip}` });
   }
@@ -1096,11 +1093,7 @@ export default function App() {
               const khoList = (filterOpts.kho && filterOpts.kho.length)
                 ? filterOpts.kho
                 : KHOS.slice(1).map((k) => k.id);
-              const labelFor = (id) =>
-                id === 'KHO NHẬT BẢN' ? 'Nhật có VAT'
-                : id === 'KHO NHẬT BẢN KHÔNG VAT' ? 'Nhật không VAT'
-                : id === 'KHO THÁI LAN' ? 'Thái'
-                : id;
+              const labelFor = (id) => tenKhoLoc(id) || id;
               if (project === 'global') {
                 return <KhoChon value={kho} khoList={khoList} labelFor={labelFor} onChange={setKhoNow} />;
               }

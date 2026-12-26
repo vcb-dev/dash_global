@@ -1,35 +1,125 @@
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
-const CANH_BAO_CLASS = {
-  'Thiếu hàng': 'stock-thieu',
-  'Sắp hết hàng': 'stock-sap-het',
-  'Còn hàng': 'stock-con',
+/** Đã đặt hàng chưa (tính ở be/lib/hanhDongDat.js). */
+const DAT_CLASS = {
+  'Chưa đặt': 'stock-thieu',
+  'Đặt chưa đủ': 'stock-sap-het',
+  'Vẫn đang đặt': 'stock-sap-het',
+  'Có ở kho Global': 'dat-da-dat',
+  'Đã đặt': 'dat-da-dat',
+  'Đủ hàng': 'stock-con',
+  'Hàng dự trữ': 'stock-con',
 };
-
-const CANH_BAO_RANK = {
-  'Thiếu hàng': 0,
-  'Sắp hết hàng': 1,
-  'Còn hàng': 2,
+const DAT_RANK = {
+  'Chưa đặt': 0,
+  'Đặt chưa đủ': 1,
+  'Vẫn đang đặt': 1,
+  'Có ở kho Global': 2,
+  'Đã đặt': 3,
+  'Theo đơn khách': 4,
+  'Ngừng nhập': 5,
+  'Đủ hàng': 6,
+  'Hàng dự trữ': 7,
+  'Không đặt': 8,
 };
+const TIP_DAT =
+  'Chưa đặt: hết hoặc còn dưới 15 ngày bán mà chưa có PO. Đặt chưa đủ: có PO nhưng về hết vẫn chưa đủ 15 ngày bán. Đã đặt: PO đủ bù, chờ hàng về. Theo đơn khách: hàng chế tác. Ngừng nhập: tên mã ghi Dừng bán, Dừng nhập, Hủy hoặc Đổi mã.';
+const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: Sapo đang giữ đủ hàng, chuyển kho là được. Hàng dự trữ: dòng của chính kho Global, chờ chuyển sang Thái / Nhật.`;
+const TIP_KHO_SAPO =
+  'Hàng Sapo đang giữ cho Global (Global Vat + Kho Global No Vat), chưa chuyển sang Thái / Nhật. Dùng chung cho cả hai kho. Tồn của kho này nằm ở dòng «Kho Global».';
+const TIP_VE = 'PO không ghi về kho nào nên số này là chung cho cả Thái và Nhật.';
 
-function BadgeStock({ status }) {
-  const s = status || '—';
-  return <span className={`badge ${CANH_BAO_CLASS[s] || ''}`}>{s}</span>;
+function chuThichDat(r) {
+  const [, thang, ngay] = (r.dat_han || '').split('-');
+  const con =
+    r.dat_het ? 'hết hàng' : r.dat_con != null ? `còn ~${fmt.num(r.dat_con, 0)} ngày` : '';
+  if (r.dat === 'Đặt chưa đủ') return `cần thêm ${fmt.num(r.dat_thieu)}`;
+  if (r.dat === 'Đã đặt' || r.dat === 'Vẫn đang đặt') {
+    return ngay ? `${r.dat_qua_han ? 'quá hẹn' : 'hẹn giao'} ${ngay}/${thang}` : 'chưa có ngày giao';
+  }
+  if (r.dat === 'Không đặt' || r.dat === 'Hàng dự trữ') return '';
+  if (r.dat === 'Có ở kho Global') return `có ${fmt.num(r.kho_sapo)}, chuyển kho`;
+  return con;
 }
 
-function countCanhBao(rows) {
-  const out = { thieu: 0, sapHet: 0, con: 0 };
-  for (const r of rows || []) {
-    if (r.canh_bao === 'Thiếu hàng') out.thieu += 1;
-    else if (r.canh_bao === 'Sắp hết hàng') out.sapHet += 1;
-    else out.con += 1;
-  }
-  return out;
+const tenKhoGon = (kho) =>
+  /NHẬT/.test(kho || '') ? 'Nhật Bản' : /THÁI/.test(kho || '') ? 'Thái Lan' : /GLOBAL/.test(kho || '') ? 'Kho Global' : kho || '—';
+
+const COT = [
+  { key: 'spu_key', label: 'SPU', search: true },
+  { key: 'ten_san_pham', label: 'Tên sản phẩm' },
+  { key: 'phan_khuc', label: 'Phân khúc', className: 'hd-nowrap', render: (r) => <BadgePk pk={r.phan_khuc} /> },
+  { key: 'kho', label: 'Kho', className: 'hd-nowrap', render: (r) => tenKhoGon(r.kho) },
+  { key: 'ton_sl', label: 'Tồn', className: 'num', sort: true, render: (r) => fmt.num(r.ton_sl) },
+  {
+    key: 'kho_sapo',
+    label: 'Kho Global',
+    tip: TIP_KHO_SAPO,
+    className: 'num',
+    sort: true,
+    render: (r) => (
+      <span title={`Có VAT ${fmt.num(r.kho_sapo_vat)} · Không VAT ${fmt.num(r.kho_sapo_kvat)}`}>{fmt.num(r.kho_sapo)}</span>
+    ),
+  },
+  { key: 'don_ban', label: 'Đơn chốt', className: 'num', sort: true, render: (r) => fmt.num(r.don_ban) },
+  { key: 'sl_30', label: 'SL bán 30 ngày', className: 'num', sort: true, render: (r) => fmt.num(r.sl_30) },
+  { key: 'dt', label: 'Doanh thu', className: 'num', sort: true, render: (r) => fmt.moneyFull(r.dt) },
+  {
+    key: 'dang_ve',
+    label: 'Hàng đang về',
+    tip: TIP_VE,
+    className: 'num',
+    sort: true,
+    render: (r) => fmt.num(r.dang_ve),
+  },
+  {
+    key: 'dat',
+    label: 'Cảnh báo',
+    tip: TIP_DAT_GLOBAL,
+    className: 'hd-nowrap',
+    sort: true,
+    sortValue: (r) => DAT_RANK[r.dat] ?? 9,
+    render: (r) => (
+      <div className="stock-alert-cell">
+        <span className={`badge ${DAT_CLASS[r.dat] || ''}`}>{r.dat}</span>
+        {chuThichDat(r) ? <div className="muted hd-dat-sub">{chuThichDat(r)}</div> : null}
+      </div>
+    ),
+  },
+];
+
+const TIP_VN = { dang_ve: undefined, dat: TIP_DAT };
+const COT_VN = COT.filter((c) => c.key !== 'kho' && c.key !== 'kho_sapo').map((c) =>
+  c.key in TIP_VN ? { ...c, tip: TIP_VN[c.key] } : c
+);
+
+function ActionTable({ id, title, pack, showKho, compact }) {
+  const t = pack.total || {};
+  const rows = pack.rows || [];
+  const dem = pack.dem_dat || {};
+  const footer = [
+    { content: `Tổng ${fmt.num(t.so_ma ?? rows.length)} mã`, colSpan: showKho ? 4 : 3 },
+    { content: fmt.num(t.ton_sl), className: 'num' },
+    ...(showKho ? [{ content: fmt.num(t.kho_sapo), className: 'num' }] : []),
+    { content: fmt.num(t.don_ban), className: 'num' },
+    { content: '' },
+    { content: fmt.moneyFull(t.dt), className: 'num' },
+    { content: fmt.num(t.dang_ve), className: 'num' },
+    { content: dem['Chưa đặt'] ? `${fmt.num(dem['Chưa đặt'])} chưa đặt` : '' },
+  ];
+  return (
+    <div id={id} className={`card table-card hd-table-card${compact ? ' hd-table-compact' : ''}`}>
+      <div className="table-card-head">
+        <h2>{title}</h2>
+      </div>
+      <DataTable searchPlaceholder="Tìm SPU…" rows={rows} columns={showKho ? COT : COT_VN} footer={footer} />
+    </div>
+  );
 }
 
 function packStats(pack) {
@@ -40,7 +130,7 @@ function packStats(pack) {
     soMa,
     ton: t.ton_sl ?? 0,
     gt: t.ton_gt ?? 0,
-    cb: countCanhBao(rows),
+    dat: pack?.dem_dat || {},
   };
 }
 
@@ -75,135 +165,20 @@ function ActionCard({ targetId, tone, title, icon, stats, showAlert }) {
         </div>
       </div>
       {showAlert ? (
-        <div className="hd-action-badges">
-          <span className="badge stock-thieu">{fmt.num(stats.cb.thieu)} thiếu</span>
-          <span className="badge stock-sap-het">{fmt.num(stats.cb.sapHet)} sắp hết</span>
-          <span className="badge stock-con">{fmt.num(stats.cb.con)} còn</span>
+        <div className={`hd-action-badges${stats.dat['Có ở kho Global'] ? ' bon' : ''}`}>
+          <span className="badge stock-thieu">{fmt.num(stats.dat['Chưa đặt'] || 0)} chưa đặt</span>
+          <span className="badge stock-sap-het">{fmt.num(stats.dat['Đặt chưa đủ'] || 0)} đặt chưa đủ</span>
+          {stats.dat['Có ở kho Global'] ? (
+            <span className="badge dat-da-dat">{fmt.num(stats.dat['Có ở kho Global'])} kho Global</span>
+          ) : null}
+          <span className="badge dat-da-dat">{fmt.num(stats.dat['Đã đặt'] || 0)} đã đặt</span>
         </div>
       ) : (
-        <div className="hd-action-badges muted">Không cảnh báo tồn</div>
+        <div className="hd-action-badges muted">
+          {stats.dat['Vẫn đang đặt'] ? `${fmt.num(stats.dat['Vẫn đang đặt'])} mã vẫn đang đặt thêm` : 'Không cảnh báo tồn'}
+        </div>
       )}
     </button>
-  );
-}
-
-function ActionTable({ id, title, pack, showStockAlert = true, showKho = true, compact }) {
-  const t = pack.total || {};
-  const rows = pack.rows || [];
-  const soMa = t.so_ma != null ? t.so_ma : rows.length;
-  const cb = useMemo(() => countCanhBao(rows), [rows]);
-  const columns = useMemo(() => {
-    const cols = [
-      { key: 'spu_key', label: 'SPU', search: true },
-      { key: 'ten_san_pham', label: 'Tên sản phẩm' },
-      { key: 'phan_khuc', label: 'Phân khúc', render: (r) => <BadgePk pk={r.phan_khuc} /> },
-    ];
-    if (showKho) cols.push({ key: 'kho', label: 'Kho' });
-    cols.push(
-      {
-        key: 'ton_sl',
-        label: 'Tồn hiện',
-        className: 'num',
-        sort: true,
-        sortValue: (r) => r.ton_sl,
-        render: (r) => fmt.num(r.ton_sl),
-      },
-      {
-        key: 'ton_gt',
-        label: 'GT tồn',
-        className: 'num',
-        sort: true,
-        sortValue: (r) => r.ton_gt,
-        render: (r) => fmt.moneyFull(r.ton_gt),
-      },
-      {
-        key: 'dt',
-        label: 'Doanh thu',
-        className: 'num',
-        sort: true,
-        sortValue: (r) => r.dt,
-        render: (r) => fmt.moneyFull(r.dt),
-      },
-      {
-        key: 'don_ban',
-        label: 'Đơn chốt',
-        className: 'num',
-        sort: true,
-        sortValue: (r) => (r.don_ban != null ? r.don_ban : r.sl_ban),
-        render: (r) => fmt.num(r.don_ban != null ? r.don_ban : r.sl_ban),
-      },
-      {
-        key: 'sl_30',
-        label: 'SL 30n chốt',
-        className: 'num',
-        sort: true,
-        sortValue: (r) => (r.sl_30 != null ? r.sl_30 : r.don_30),
-        render: (r) => fmt.num(r.sl_30 != null ? r.sl_30 : r.don_30),
-      },
-    );
-    if (showStockAlert) {
-      cols.push({
-        key: 'canh_bao',
-        label: 'Cảnh báo tồn',
-        sort: true,
-        sortValue: (r) => CANH_BAO_RANK[r.canh_bao] ?? 9,
-        render: (r) => {
-          const sl30 = r.sl_30 != null ? r.sl_30 : r.don_30;
-          const cover =
-            r.cover_days != null && Number.isFinite(Number(r.cover_days))
-              ? `~${fmt.num(r.cover_days, 0)} ngày`
-              : '—';
-          return (
-            <div className="stock-alert-cell">
-              <BadgeStock status={r.canh_bao} />
-              <div className="muted stock-alert-sub">
-                chốt {fmt.num(sl30)} · tồn {fmt.num(r.ton_sl)} · {cover}
-              </div>
-            </div>
-          );
-        },
-      });
-    }
-    cols.push(
-      {
-        key: 'dang_ve',
-        label: 'Hàng đang về',
-        className: 'num col-dang-ve',
-        sort: true,
-        sortValue: (r) => r.dang_ve,
-        render: (r) => fmt.num(r.dang_ve),
-      },
-      { key: 'goi_y', label: 'Gợi ý' }
-    );
-    return cols;
-  }, [showStockAlert, showKho]);
-
-  const footer = [
-    { content: `Tổng ${fmt.num(soMa)} mã`, colSpan: showKho ? 4 : 3 },
-    { content: fmt.num(t.ton_sl), className: 'num' },
-    { content: fmt.moneyFull(t.ton_gt), className: 'num' },
-    { content: fmt.moneyFull(t.dt), className: 'num' },
-    { content: fmt.num(t.don_ban != null ? t.don_ban : t.sl_ban), className: 'num' },
-    { content: '' },
-  ];
-  if (showStockAlert) {
-    footer.push({
-      content: `${fmt.num(cb.thieu)} thiếu · ${fmt.num(cb.sapHet)} sắp hết`,
-      className: 'muted',
-    });
-  }
-  footer.push({ content: fmt.num(t.dang_ve), className: 'num' }, { content: '' });
-
-  return (
-    <div
-      id={id}
-      className={`card table-card hd-table-card${compact ? ' hd-table-compact' : ''}`}
-    >
-      <div className="table-card-head">
-        <h2>{title}</h2>
-      </div>
-      <DataTable searchPlaceholder="Tìm SPU…" rows={rows} columns={columns} footer={footer} />
-    </div>
   );
 }
 
@@ -292,7 +267,7 @@ function HanhDong({ filters, onSnapChange, project }) {
         showKho={!isVn}
       />
 
-      <div className="grid-2 hd-bottom-grid">
+      <div className="hd-bottom-grid">
         <ActionTable
           id="hd-theo-doi"
           title="Theo dõi (Bán chậm tại chốt)"
@@ -304,7 +279,6 @@ function HanhDong({ filters, onSnapChange, project }) {
           id="hd-xa-ton"
           title="Xả tồn / cắt đặt (Tồn xấu tại chốt)"
           pack={data.tonXau || { rows: [] }}
-          showStockAlert={false}
           showKho={!isVn}
           compact
         />

@@ -154,7 +154,12 @@ function TonKho({ filters }) {
           className: 'num',
           sort: true,
           sortValue: (r) => r.co_the_ban,
-          render: (r) => <b style={r.co_the_ban <= 0 ? { color: 'var(--danger)' } : undefined}>{fmt.num(r.co_the_ban)}</b>,
+          render: (r) =>
+            r.co_the_ban == null ? (
+              '—'
+            ) : (
+              <b style={r.co_the_ban <= 0 ? { color: 'var(--danger)' } : undefined}>{fmt.num(r.co_the_ban)}</b>
+            ),
         },
       ]
     : [];

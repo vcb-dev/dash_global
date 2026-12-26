@@ -5,6 +5,7 @@ import * as queries from '../../lib/queries';
 import { duKienNhap } from '../../lib/duKienNhap';
 import { dvkd } from '../../lib/dvkd';
 import { dayTonXauTeam } from '../../lib/dayTonXauTeam';
+import { hanhDongDat } from '../../lib/hanhDongDat';
 import { crossSell } from '../../lib/crossSell';
 import { ApiCacheService, type ApiPayload } from './api-cache.service';
 import { resolveProject } from './project.util';
@@ -48,7 +49,7 @@ export class ApiService {
       '/api/ton-kho': (q) => queries.tonKho(q),
       '/api/ton-kho-chitiet': (q) => queries.tonKhoChiTiet(q),
       '/api/hang-dang-ve': (q) => queries.hangDangVe(q),
-      '/api/hanh-dong': (q) => queries.hanhDong(q),
+      '/api/hanh-dong': (q) => hanhDongDat(q),
       '/api/phan-tich-dt': (q) => queries.phanTichDoanhThu(q),
       '/api/phan-tich-dt-kh': (q) => queries.phanTichDtKhOrders(q),
       '/api/day-ton-xau': (q) => dayTonXauTeam(q),
