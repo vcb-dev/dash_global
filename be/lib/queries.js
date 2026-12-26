@@ -2172,10 +2172,13 @@ async function overviewImpl(q) {
         GROUP BY t.spu_key
       ) ton ON ton.spu_key = d.spu_key
       WHERE (
-          coalesce(d.phan_khuc,'') IN ('Mã trung gian','Dịch vụ/Đặt hàng')
+          coalesce(d.phan_khuc,'') = 'Dịch vụ/Đặt hàng'
           OR coalesce(d.loai_ma,'Sản phẩm') IN ('Hộp/Phụ kiện','Khác/Dịch vụ')
           ${orBo}
-        ) ${spuDim}
+        )
+        -- Mã trung gian và xi vàng vẫn tính doanh thu nên không thuộc danh sách bỏ.
+        AND coalesce(d.phan_khuc,'') <> 'Mã trung gian'
+        AND NOT ${sqlGiuDtPred('d.spu_key', 'd.ten_san_pham')} ${spuDim}
       ORDER BY bo_thu_cong DESC, coalesce(ton.sl_ton,0) DESC, coalesce(ban.dt,0) DESC, d.phan_khuc, d.spu_key`,
           pBo
         );
