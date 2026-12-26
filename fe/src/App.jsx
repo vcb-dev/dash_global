@@ -77,12 +77,11 @@ const PAGES = [
   },
   {
     id: 'dvkd',
-    label: 'Đơn vị kinh doanh (K1–K5)',
+    label: 'Đơn vị kinh doanh',
     short: 'ĐVKD',
     group: 'Kinh doanh & sản phẩm',
-    title: 'Đơn vị kinh doanh (K1–K5)',
-    project: 'vietnam',
-    note: 'Doanh thu và đẩy tồn theo đơn vị K1–K5 — gán theo tag page trên đơn Sapo, danh sách kênh từ sheet BC1.',
+    title: 'Đơn vị kinh doanh',
+    labelGlobal: 'Đơn vị kinh doanh (Nhật, Thái)',
   },
   {
     id: 'ton-kho',
@@ -986,7 +985,7 @@ export default function App() {
                           setFiltersOpen(false);
                         }}
                       >
-                        <span className="nav-full">{p.label}</span>
+                        <span className="nav-full">{(project === 'global' && p.labelGlobal) || p.label}</span>
                         <span className="nav-short">{p.short || p.label}</span>
                       </a>
                     ))}
@@ -1023,7 +1022,7 @@ export default function App() {
           </button>
           {meta.title || meta.note ? (
             <div className="topbar-title">
-              {meta.title ? <h1>{meta.title}</h1> : null}
+              {meta.title ? <h1>{(project === 'global' && meta.labelGlobal) || meta.title}</h1> : null}
               <p className="page-note" hidden={!meta.note}>
                 {meta.note || ''}
               </p>
@@ -1145,6 +1144,8 @@ export default function App() {
                 ))}
               </select>
             </label>
+              </>
+            ) : null}
             <label className="field field-spu-search">
               Tìm SPU
               <input
@@ -1158,8 +1159,6 @@ export default function App() {
                 }}
               />
             </label>
-              </>
-            ) : null}
           </div>
         </div>
 

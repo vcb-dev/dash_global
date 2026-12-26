@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 const VI_MONTHS = [
   'Th 01', 'Th 02', 'Th 03', 'Th 04', 'Th 05', 'Th 06',
@@ -88,6 +88,7 @@ export function defaultWeekToTodayRange(bounds) {
 
 export default function DateRangeField({ from, to, onApply, bounds }) {
   const rootRef = useRef(null);
+  const popRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
@@ -116,6 +117,22 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
     function onDoc(e) { if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false); }
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
+  }, [open]);
+
+  // Mở từ mép trái ô ngày; thiếu chỗ bên phải thì dịch sang trái cho vừa màn hình.
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    function canh() {
+      const pop = popRef.current;
+      if (!pop || !rootRef.current) return;
+      const goc = rootRef.current.getBoundingClientRect().left;
+      const rong = document.documentElement.clientWidth;
+      const trai = Math.max(8, Math.min(goc, rong - pop.offsetWidth - 8));
+      pop.style.left = `${trai - goc}px`;
+    }
+    canh();
+    window.addEventListener('resize', canh);
+    return () => window.removeEventListener('resize', canh);
   }, [open]);
 
   function navMonth(delta) {
@@ -256,7 +273,7 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
         <span>{label}</span>
       </button>
       {open ? (
-        <div className="drf-pop" role="dialog" aria-label="Chọn khoảng ngày">
+        <div className="drf-pop" ref={popRef} role="dialog" aria-label="Chọn khoảng ngày">
           <ul className="drf-presets">
             {PRESETS.map((p) => {
               const eff = effectiveTodayYmd(bounds);

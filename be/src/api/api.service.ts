@@ -105,10 +105,10 @@ export class ApiService {
       ['/api/phan-tich-dt', { from, to }],
       ['/api/hanh-dong', { from, to }],
     ];
-    // Chỉ VN có 2 trang này (FE ẩn ở Global). Nguồn ngoài đã có cache riêng (Sheet 10', Sapo 30') nên hâm không tăng lượt gọi.
-    if (project === 'vietnam') {
-      targets.push(['/api/du-kien-nhap', { from, to }], ['/api/dvkd', { from, to }]);
-    }
+    // Nguồn ngoài đã có cache riêng (Sheet 10', Sapo 30') nên hâm không tăng lượt gọi.
+    targets.push(['/api/dvkd', { from, to }]);
+    // Chỉ VN có trang này (FE ẩn ở Global).
+    if (project === 'vietnam') targets.push(['/api/du-kien-nhap', { from, to }]);
     return targets;
   }
 

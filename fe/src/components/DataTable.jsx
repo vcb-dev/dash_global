@@ -12,10 +12,11 @@ export default function DataTable({
   wrapClassName = '',
   onRowClick,
   rowClassName,
+  pageSize = PAGE_SIZE,
 }) {
   const [sort, setSort] = useState({ key: null, dir: 'desc' });
   const [q, setQ] = useState('');
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [limit, setLimit] = useState(pageSize);
   // Ô nhập phản hồi ngay, việc lọc bảng chạy sau.
   const deferredQ = useDeferredValue(q);
   // columns thường truyền inline (mảng mới mỗi lần render) — chỉ lọc/sắp lại khi cấu hình cột thực sự đổi.
@@ -48,7 +49,7 @@ export default function DataTable({
 
   function toggleSort(col) {
     if (!col.sort) return;
-    setLimit(PAGE_SIZE);
+    setLimit(pageSize);
     setSort((s) =>
       s.key === col.key ? { key: col.key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key: col.key, dir: 'desc' }
     );
@@ -85,7 +86,7 @@ export default function DataTable({
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
                           setQ(e.target.value);
-                          setLimit(PAGE_SIZE);
+                          setLimit(pageSize);
                         }}
                       />
                     </div>
