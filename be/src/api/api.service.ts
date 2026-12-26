@@ -4,6 +4,7 @@ import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
 import { duKienNhap } from '../../lib/duKienNhap';
 import { dvkd } from '../../lib/dvkd';
+import { dayTonXauTeam } from '../../lib/dayTonXauTeam';
 import { crossSell } from '../../lib/crossSell';
 import { ApiCacheService, type ApiPayload } from './api-cache.service';
 import { resolveProject } from './project.util';
@@ -50,7 +51,7 @@ export class ApiService {
       '/api/hanh-dong': (q) => queries.hanhDong(q),
       '/api/phan-tich-dt': (q) => queries.phanTichDoanhThu(q),
       '/api/phan-tich-dt-kh': (q) => queries.phanTichDtKhOrders(q),
-      '/api/day-ton-xau': (q) => queries.dayTonXau(q),
+      '/api/day-ton-xau': (q) => dayTonXauTeam(q),
       '/api/pheu-doanh-thu': (q) => queries.pheoDoanhThu(q),
       '/api/pheu-orders': (q) => queries.pheoOrders(q),
       '/api/spu-check': (q) => queries.spuCheck(q),

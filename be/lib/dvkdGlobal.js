@@ -223,4 +223,4 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
   };
 }
 
-module.exports = { dvkdGlobal };
+module.exports = { dvkdGlobal, teamCuaKenh, DON_VI, TEN };

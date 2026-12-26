@@ -18,6 +18,14 @@ const { DON_VI_VN, soKenh, dvKenh, dvDon, gon } = require('./donVi');
 
 const DON_VI = DON_VI_VN.map((x) => x.dv);
 
+/** Kênh → đơn vị VN. dv = null: chưa có trong sheet hoặc trùng tên. bo: kênh của Global, Mỹ, đồ da. */
+function teamCuaKenhVn(id, ten) {
+  const ds = dvKenh(id, ten);
+  if (!ds.length) return { dv: null, bo: CHU_NHAT_THAI.test(ten || '') };
+  if (!ds.some((x) => DON_VI.includes(x))) return { dv: null, bo: true };
+  return { dv: ds.length === 1 ? ds[0] : null };
+}
+
 /** Traffic theo đơn vị × SPU và theo page, chỉ kênh của các đơn vị Việt Nam. */
 async function trafficTheoDonVi(t) {
   if (!t.ok) return { ok: false, loi: t.loi, rows: [], trang: [], chua_co: [] };
@@ -368,4 +376,4 @@ async function dvkd(q = {}) {
   };
 }
 
-module.exports = { dvkd };
+module.exports = { dvkd, teamCuaKenhVn };

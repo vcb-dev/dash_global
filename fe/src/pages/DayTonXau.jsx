@@ -4,6 +4,7 @@ import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import CrossSellTonXau from '../components/CrossSellTonXau';
+import DayTonXauTeam, { teamCoBan } from '../components/DayTonXauTeam';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const Ico = {
@@ -66,6 +67,18 @@ function badgeDay(row) {
   return <span className="badge badge-warn">{s || '—'}</span>;
 }
 
+/** Một team: «ĐVKD 2»; nhiều team: «Cửa hàng (5), ĐVKD 2 (1)». */
+function teamBan(row) {
+  const ds = teamCoBan(row);
+  if (!ds.length) return '—';
+  return ds.length === 1 ? ds[0].dv : ds.map((t) => `${t.dv} (${fmt.num(t.sl)})`).join(', ');
+}
+const tongVideo = (row, k) => (row.team_video || []).reduce((s, t) => s + t[k], 0);
+const chiTietVideo = (row) =>
+  (row.team_video || [])
+    .map((t) => `${t.dv}: ${fmt.num(t.video)} video, ${fmt.num(t.view)} lượt xem (${t.kenh.map((k) => k.ten).join(', ')})`)
+    .join('\n');
+
 function heatStyle(rows, key, rgb) {
   const vals = (rows || []).map((r) => Number(r[key]) || 0);
   const min = vals.length ? Math.min(...vals) : 0;
@@ -83,6 +96,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const { data, error, loading, refreshing } = useApi('/api/day-ton-xau', filters);
   // Bảng mặc định gộp mọi kho; chỉ lọc khi bấm vào ô kho.
   const [chonKho, setChonKho] = useState(null);
+  const [chuaVideo, setChuaVideo] = useState(false);
 
   const isVn = project === 'vietnam';
   // Chỉ VN: đơn cross-sell có đẩy được tồn xấu không (theo tag đơn Sapo).
@@ -97,10 +111,18 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
       : perKho
         ? chonKho
         : null;
-  const visibleRows = useMemo(
+  const rowsKho = useMemo(
     () => (perKho && chonKho ? rows.filter((r) => r.kho === chonKho) : rows),
     [perKho, rows, chonKho]
   );
+  const coTeam = !!data?.team;
+  const coTraffic = !!data?.team?.traffic_ok;
+  const rowsChuaVideo = useMemo(
+    () => (coTraffic ? rowsKho.filter((r) => !r.team_video?.length) : []),
+    [rowsKho, coTraffic]
+  );
+  const locVideo = coTraffic && chuaVideo;
+  const visibleRows = locVideo ? rowsChuaVideo : rowsKho;
   const selSummary = useMemo(() => {
     const so_ma = visibleRows.length;
     const so_ma_da_day = visibleRows.filter((r) => r.trang_thai_day === 'Đã đẩy').length;
@@ -183,7 +205,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   }
 
   return (
-    <div className="page-stack dtx-page page-refetch-host">
+    <div className={`page-stack dtx-page page-refetch-host${coTeam && !xemCross ? ' dtx-co-team' : ''}`}>
       <RefetchOverlay show={refreshing} />
       <div className="dtx-toolbar">
         <label className="dtx-field">
@@ -340,6 +362,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
       {xemCross ? (
         <CrossSellTonXau filters={filters} />
       ) : (
+      <>
       <div className="card table-card dtx-detail">
         <div className="table-card-head dtx-detail-head">
           <div className="dtx-detail-title">
@@ -355,6 +378,18 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
               >
                 Xem tất cả kho
               </button>
+            ) : null}
+            {coTraffic ? (
+              <div className="seg">
+                {[
+                  [false, 'Tất cả', rowsKho.length],
+                  [true, 'Chưa có video', rowsChuaVideo.length],
+                ].map(([v, lab, n]) => (
+                  <button key={lab} type="button" className={`seg-btn${locVideo === v ? ' on' : ''}`} onClick={() => setChuaVideo(v)}>
+                    {lab} {fmt.num(n)}
+                  </button>
+                ))}
+              </div>
             ) : null}
           </div>
         </div>
@@ -445,6 +480,36 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
                 : 'Tồn chốt − tồn cuối kỳ tại cùng kho (số tồn thực giảm), không phải SL đẩy.',
               render: (r) => fmt.num(r.sl_giam_ton),
             },
+            ...(coTeam
+              ? [
+                  {
+                    key: 'team_ban',
+                    label: 'Team bán',
+                    sort: true,
+                    sortValue: (r) => (r.team_ban?.length ? teamBan(r) : ''),
+                    tip: 'Team bán được mã này từ sau ngày chốt đến cuối kỳ. Trong ngoặc là số chiếc khi có nhiều team cùng bán.',
+                    render: (r) => teamBan(r),
+                  },
+                  {
+                    key: 'team_video',
+                    label: 'Video / view',
+                    className: 'num',
+                    sort: true,
+                    sortValue: (r) => (r.team_video?.length ? tongVideo(r, 'view') : -1),
+                    tip: `Video đăng từ ${ngayVn(data.team.tu)} đến ${ngayVn(data.team.den)}. Để chuột vào số để xem team và kênh.`,
+                    render: (r) =>
+                      !coTraffic ? (
+                        '—'
+                      ) : r.team_video?.length ? (
+                        <span title={chiTietVideo(r)}>
+                          {fmt.num(tongVideo(r, 'video'))} / {fmt.num(tongVideo(r, 'view'))}
+                        </span>
+                      ) : (
+                        <span className="muted">Chưa có</span>
+                      ),
+                  },
+                ]
+              : []),
           ]}
           footer={[
             {
@@ -458,9 +523,22 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
             { className: 'num', content: fmt.num(selSummary.don_chot) },
             { className: 'num', content: fmt.num(selSummary.ton_hien_tai) },
             { className: 'num', content: fmt.num(selSummary.sl_giam_ton) },
+            ...(coTeam
+              ? [
+                  { content: '' },
+                  {
+                    className: 'num',
+                    content: coTraffic
+                      ? `${fmt.num(visibleRows.reduce((s, r) => s + tongVideo(r, 'video'), 0))} / ${fmt.num(visibleRows.reduce((s, r) => s + tongVideo(r, 'view'), 0))}`
+                      : '—',
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
+      {coTeam ? <DayTonXauTeam rows={rowsKho} team={data.team} ngay={`${ngayVn(data.team.tu)} – ${ngayVn(data.team.den)}`} /> : null}
+      </>
       )}
     </div>
   );

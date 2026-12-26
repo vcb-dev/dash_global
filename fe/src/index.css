@@ -1981,6 +1981,13 @@ table.data tr.row-click:hover td {
   border-radius: inherit;
 }
 .dtx-table-count { font-size: 0.7rem; }
+.dtx-co-team > .table-card.dtx-detail { flex: 0 0 auto; min-height: 0; }
+.dtx-page.dtx-co-team .table-wrap.dtx-team { min-height: 0; max-height: 440px !important; }
+.dtx-chart.chart-box { min-height: 0; }
+.dtx-co-team .dtx-detail .muted { font-size: 0.68rem; }
+.dtx-co-team .dtx-detail-head .seg-btn { padding: 2px 9px; font-size: 0.68rem; }
+.dtx-page.dtx-co-team .table-wrap.dtx-table td.dtx-ten { min-width: 104px; }
+.dtx-page.dtx-co-team .table-wrap.dtx-table :is(th, td) { padding-left: 5px; padding-right: 5px; }
 .dtx-page .table-wrap.dtx-table {
   flex: 1 1 auto;
   min-height: 220px;
@@ -2032,10 +2039,11 @@ table.data tr.row-click:hover td {
 }
 /* Màn đủ lớn: cả trang vừa một màn, bảng chiếm hết phần còn lại và cuộn bên trong */
 @media (min-width: 1101px) and (min-height: 620px) {
-  .main:has(.dtx-page) { height: 100dvh; max-height: 100dvh; overflow: hidden; }
-  .main:has(.dtx-page) > .content { overflow: hidden; }
-  .dtx-page > .table-card.dtx-detail { flex: 1 1 0; min-height: 0; }
-  .dtx-page .table-wrap.dtx-table { flex: 1 1 0; min-height: 0; max-height: none !important; }
+  .main:has(.dtx-page:not(.dtx-co-team)) { height: 100dvh; max-height: 100dvh; overflow: hidden; }
+  .main:has(.dtx-page:not(.dtx-co-team)) > .content { overflow: hidden; }
+  /* Có bảng theo team ở dưới: trang cuộn bình thường */
+  .dtx-page:not(.dtx-co-team) > .table-card.dtx-detail { flex: 1 1 0; min-height: 0; }
+  .dtx-page:not(.dtx-co-team) .table-wrap.dtx-table { flex: 1 1 0; min-height: 0; max-height: none !important; }
 }
 
 .main:has(.hdv-page) {

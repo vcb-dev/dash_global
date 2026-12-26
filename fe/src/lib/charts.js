@@ -188,7 +188,7 @@ export function bar(canvas, labels, values, opts = {}) {
           tooltip: {
             callbacks: {
               title: (items) => labels[items[0]?.dataIndex ?? 0] ?? '',
-              label: (c) => tipFmt(c.raw),
+              label: (c) => (opts.tip ? opts.tip(c.dataIndex) : tipFmt(c.raw)),
             },
           },
         }),

@@ -4923,6 +4923,10 @@ async function phanTichDoanhThu(q) {
 }
 
 /** Trang Tồn xấu đã đẩy — cohort tồn cuối kỳ tại ngày chốt (mặc định 30 ngày trước) + tiến độ đẩy tới cuối kỳ. */
+// VN: loại đơn Xuất hủy (tags/note ~ xuất hủy) và đơn 0đ (subtotal_price <= 0: bảo hành/quà tặng) khỏi SL/DT đẩy.
+const SQL_XUAT_HUY_VN = `(lower(coalesce(o.tags,'')) ~ 'xuất\\s*h[uủ]y|xuat\\s*huy' OR lower(coalesce(o.note,'')) ~ 'xuất\\s*h[uủ]y|xuat\\s*huy')`;
+const SQL_BAN_THAT_VN = `(NOT ${SQL_XUAT_HUY_VN} AND coalesce(o.subtotal_price, 0) > 0)`;
+
 async function dayTonXau(q) {
   const { from, to } = parseRange(q);
   const shiftYmd = (ymd, days) => {
@@ -5091,9 +5095,8 @@ async function dayTonXau(q) {
       dimExtraWhere += ` AND ts.spu_key = ${pushParams(p, String(q.spu).trim().toUpperCase())}`;
     }
 
-    // VN: loại đơn Xuất hủy (tags/note ~ xuất hủy) và đơn 0đ (subtotal_price <= 0: bảo hành/quà tặng) khỏi SL/DT đẩy.
-    const isXuatHuySql = `(lower(coalesce(o.tags,'')) ~ 'xuất\\s*h[uủ]y|xuat\\s*huy' OR lower(coalesce(o.note,'')) ~ 'xuất\\s*h[uủ]y|xuat\\s*huy')`;
-    const isValidVnSaleSql = `(NOT ${isXuatHuySql} AND coalesce(o.subtotal_price, 0) > 0)`;
+    const isXuatHuySql = SQL_XUAT_HUY_VN;
+    const isValidVnSaleSql = SQL_BAN_THAT_VN;
 
     // VN: xét «tồn xấu» theo số bán gộp mọi kho, kể cả khi lọc 1 kho.
     const metricBeforeCte =
@@ -6883,6 +6886,7 @@ async function pheoOrders(q) {
 }
 
 module.exports = {
+  SQL_BAN_THAT_VN,
   mvOrderDtCleanDDL,
   overview,
   sanPham,
