@@ -358,7 +358,9 @@ export default function App() {
   const dateBounds = filterOpts.date_bounds;
 
   useEffect(() => {
-    if (!user || rangeReady || !dateBounds?.min || !dateBounds?.max) return;
+    if (!user || !dateBounds?.min || !dateBounds?.max) return;
+    // Khoảng đã chọn thì giữ, trừ khi vượt ngày cuối đã đủ dữ liệu (khoảng lưu từ lần mở trước, đổi thị trường).
+    if (rangeReady && to <= dateBounds.max) return;
     const { min, max } = dateBounds;
     const defRange = defaultWeekToTodayRange(dateBounds);
     const stillDefault =

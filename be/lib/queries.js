@@ -1043,6 +1043,24 @@ function overviewTrendPriorRange(from, to) {
   };
 }
 
+/**
+ * Ngày cuối đã đủ đơn. Nạp lúc 9h sáng ngày 26 thì ngày 26 mới có vài đơn → trả 25.
+ * Đủ = đơn của ngày đó được nạp sau khi ngày đó kết thúc (giờ VN), không dựa vào «hôm nay» vì có hôm không nạp.
+ */
+async function ngayDuDon() {
+  const sql =
+    currentSchema() === 'global'
+      ? `SELECT ngay AS d, max(lan_tai) AS nap FROM ${fq('fact_don_hang_moi_nhat')}
+         WHERE ngay = (SELECT max(ngay) FROM ${fq('fact_don_hang_moi_nhat')}) GROUP BY 1`
+      : `SELECT date_key AS d, max(synced_at) AS nap FROM ${fq('fact_order')}
+         WHERE date_key = (SELECT max(date_key) FROM ${fq('fact_order')}) GROUP BY 1`;
+  const r = await dbQuery(
+    `SELECT (CASE WHEN (x.nap AT TIME ZONE 'Asia/Ho_Chi_Minh')::date > x.d THEN x.d ELSE x.d - 1 END)::date::text AS ngay
+     FROM (${sql}) x`
+  );
+  return r.rows[0]?.ngay || null;
+}
+
 async function filterOptions(q = {}) {
   const todayVn = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 10);
   // Cascade: ma_cu_moi → kho → phan_khuc → phan_nhom. Lọc dim_spu theo filter trên.
@@ -1063,6 +1081,7 @@ async function filterOptions(q = {}) {
   };
   const pkBuilt = buildWhere(false);
   const nhomBuilt = buildWhere(true);
+  const duDonPromise = ngayDuDon().catch(() => null); // lỗi thì dùng mốc dữ liệu mới nhất
   // Kho list theo schema hiện tại: Global cố định 3 kho; VN lấy từ fact đơn.
   const khoListPromise =
     currentSchema() === 'global'
@@ -1125,6 +1144,9 @@ async function filterOptions(q = {}) {
     ].filter(Boolean);
     let dateMax = maxCandidates.length ? maxCandidates.reduce((a, b) => (a > b ? a : b)) : null;
     if (dateMax && dateMax > todayVn) dateMax = todayVn;
+    // Bỏ ngày mới nạp dở để «Đầu tháng đến nay» không dính ngày thiếu số.
+    const duDon = await duDonPromise;
+    if (duDon && dateMax && duDon < dateMax) dateMax = duDon;
 
     // dateMin = ngày sớm nhất có ít nhất 1 trong 2 nguồn (DT hoặc tồn),
     // cho phép user nhìn lại các kỳ cũ dù tồn đang sync lại.

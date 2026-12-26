@@ -54,16 +54,25 @@ function clamp(ymd, bounds) {
   return v;
 }
 
-/** «Đến nay» trên dash = hôm nay VN, hoặc mốc data mới nhất nếu sync chưa kịp. */
+/** «Đến nay» trên dash = ngày cuối đã đủ dữ liệu (API trả về ở bounds.max), thường là hôm qua. */
 export function effectiveTodayYmd(bounds) {
   const t = todayVnYmd();
   if (bounds?.max && bounds.max < t) return bounds.max;
   return t;
 }
 
+/** Tên ngày so với hôm nay thật, để mốc dữ liệu là hôm qua thì không ghi «Hôm nay». */
+function tenNgay(ymd) {
+  const t = todayVnYmd();
+  if (ymd === t) return 'Hôm nay';
+  if (ymd === addDays(t, -1)) return 'Hôm qua';
+  if (ymd === addDays(t, -2)) return 'Hôm kia';
+  return `Ngày ${formatVi(ymd).slice(0, 5)}`;
+}
+
 const PRESETS = [
-  { key: 'today', label: 'Hôm nay', calc: (eff) => [eff, eff] },
-  { key: 'yesterday', label: 'Hôm qua', calc: (eff) => [addDays(eff, -1), addDays(eff, -1)] },
+  { key: 'today', label: (eff) => tenNgay(eff), calc: (eff) => [eff, eff] },
+  { key: 'yesterday', label: (eff) => tenNgay(addDays(eff, -1)), calc: (eff) => [addDays(eff, -1), addDays(eff, -1)] },
   { key: '7d', label: '7 ngày qua', calc: (eff) => [addDays(eff, -6), eff] },
   { key: '30d', label: '30 ngày qua', calc: (eff) => [addDays(eff, -29), eff] },
   { key: '90d', label: '90 ngày qua', calc: (eff) => [addDays(eff, -89), eff] },
@@ -286,7 +295,7 @@ export default function DateRangeField({ from, to, onApply, bounds }) {
                     className={`drf-preset${active ? ' is-active' : ''}`}
                     onClick={() => applyPreset(p)}
                   >
-                    {p.label}
+                    {typeof p.label === 'function' ? p.label(eff) : p.label}
                   </button>
                 </li>
               );

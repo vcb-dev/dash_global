@@ -1,11 +1,14 @@
 /**
- * Kênh / page → đơn vị kinh doanh, theo tab «DANH SÁCH KÊNH THEO TEAM» của file Báo cáo doanh số chốt VCB.
+ * Kênh / page → đơn vị kinh doanh. Hai nguồn, xét theo thứ tự:
+ *   1. kenhDonViCrm.js: sheet phân kênh của CRM (chỉ có Facebook, Instagram).
+ *   2. kenhDonVi.js: tab «DANH SÁCH KÊNH THEO TEAM» của file Báo cáo doanh số chốt VCB, cho kênh nguồn 1 không có.
  *
  * - File đó có thông tin khách nên không mở công khai; danh sách kênh được chép ra kenhDonVi.js (bản 25/12/2026).
  *   Sheet đổi thì chép lại file này.
  * - Khớp theo thứ tự: ID page đã xác nhận → tên y hệt (không phân biệt hoa thường) → tên bỏ gạch / chấm / dấu cách thừa.
  *   Vẫn ra hai đơn vị thì không gán.
  */
+const KENH_CRM = require('./kenhDonViCrm');
 const KENH = require('./kenhDonVi');
 
 // Thứ tự = thứ tự hiện trên trang Việt Nam.
@@ -15,6 +18,7 @@ const DON_VI_VN = [
   { dv: 'ĐVKD 2', ten: 'Ngọc Lục Bảo' },
   { dv: 'ĐVKD 3', ten: 'Hải Lam Ngọc' },
   { dv: 'ĐVKD 6', ten: 'Thạch Anh Vàng' },
+  { dv: 'Thảo Nguyên', ten: '' },
   { dv: 'TMĐT', ten: '' },
   { dv: 'Cửa hàng', ten: '' },
   { dv: 'Website', ten: '' },
@@ -29,11 +33,16 @@ const TEN_GOC = {
   'Cửa hàng': 'Cửa hàng',
   'Website VN': 'Website',
   'ĐVKD - Team Mỹ': DV_MY,
+  'HuyK Mỹ': DV_MY,
+  'ĐVKD Ngọc Trai Đen': 'ĐVKD 0',
+  'Thảo Nguyên': 'Thảo Nguyên',
+  'Tây Ban Nha': 'Tây Ban Nha',
 };
 const maDonVi = (s) => TEN_GOC[s] || (s.match(/^ĐVKD \d+/) || [null])[0];
 
 // Đơn không có tag page: kênh Sapo → đơn vị. Đã đối chiếu với cột đơn vị trên từng đơn của sheet (12/2026).
 // Zalo và Zalo OA theo hai dòng «Zalo HuyK Viễn Chí Bảo…» (Website) và «Zalo OA - HuyK…» (ĐVKD 3).
+// Facebook, Admin, Instagram không ghi page: theo đơn vị sheet đã ghi (1–22/12/2026; vài đơn Facebook là của ĐVKD 2, khoảng 1 triệu).
 const KENH_SAPO = {
   tiktokshop: 'TMĐT',
   shopee: 'TMĐT',
@@ -42,6 +51,9 @@ const KENH_SAPO = {
   'bao-hanh': 'DVKH',
   zalo: 'Website',
   'zalo-oa': 'ĐVKD 3',
+  facebook: 'Cửa hàng',
+  admin: 'Cửa hàng',
+  instagram: 'ĐVKD 1',
 };
 
 // Page có tên nằm ở nhiều đơn vị trong danh sách; đơn vị lấy từ các đơn đã ghi trên sheet của đúng page đó.
@@ -55,27 +67,37 @@ const PAGE_ID = {
 const y = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 const gon = (s) => y(s).replace(/[\s_\-.·]+/g, ' ').trim();
 
-const theoTen = new Map();
-const theoTenGon = new Map();
-let soKenh = 0;
-for (const dong of KENH.trim().split(/\r?\n/).slice(1)) {
-  const [, kenh, donVi] = dong.split(',');
-  const dv = donVi && maDonVi(donVi.trim());
-  if (!kenh || !dv) continue;
-  soKenh += 1;
-  for (const [m, k] of [[theoTen, y(kenh)], [theoTenGon, gon(kenh)]]) {
-    if (!m.has(k)) m.set(k, new Set());
-    m.get(k).add(dv);
+function docKenh(csv) {
+  const theoTen = new Map();
+  const theoTenGon = new Map();
+  for (const dong of csv.trim().split(/\r?\n/).slice(1)) {
+    const [, kenh, donVi] = dong.split(',');
+    const dv = donVi && maDonVi(donVi.trim());
+    if (!kenh || !dv) continue;
+    for (const [m, k] of [[theoTen, y(kenh)], [theoTenGon, gon(kenh)]]) {
+      if (!m.has(k)) m.set(k, new Set());
+      m.get(k).add(dv);
+    }
   }
+  return { theoTen, theoTenGon };
 }
+const NGUON = [docKenh(KENH_CRM), docKenh(KENH)];
+const soKenh = new Set(NGUON.flatMap((n) => [...n.theoTen.keys()])).size;
 
 /** Các đơn vị có thể của một kênh: 1 = gán được, 0 = chưa có trong sheet, từ 2 = trùng tên. */
 function dvKenh(id, ten) {
   const chot = PAGE_ID[String(id || '')];
   if (chot) return [chot];
-  const dung = theoTen.get(y(ten));
-  if (dung?.size === 1) return [...dung];
-  return [...(theoTenGon.get(gon(ten)) || [])];
+  // Tên y hệt ở cả hai nguồn trước, tên gần giống sau: «HuyK Mê Chế Tác» và «HuyK - Mê Chế Tác» là hai đơn vị khác nhau.
+  for (const n of NGUON) {
+    const dung = n.theoTen.get(y(ten));
+    if (dung?.size === 1) return [...dung];
+  }
+  for (const n of NGUON) {
+    const gan = n.theoTenGon.get(gon(ten));
+    if (gan) return [...gan];
+  }
+  return [];
 }
 
 /** Đơn Sapo → { dv: [đơn vị], page, coTagPage }. Tag: page_<tên>, page_id_<ID>, tiktok_business_<tên>. */
