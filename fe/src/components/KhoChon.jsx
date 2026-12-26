@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** Ô lọc Kho tích được nhiều kho. Giá trị: 'All' hoặc tên các kho nối bằng «|» theo thứ tự danh sách. */
-export default function KhoChon({ value, khoList, labelFor, onChange }) {
+const nguyen = (v) => v;
+
+/** Ô lọc tích được nhiều mục (Kho, Phân khúc, Phân nhóm). Giá trị: 'All' hoặc các mục nối bằng «|» theo thứ tự danh sách. */
+export default function KhoChon({ ten = 'Kho', value, khoList, labelFor = nguyen, onChange }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const chon = !value || value === 'All' ? [] : value.split('|');
@@ -30,7 +32,7 @@ export default function KhoChon({ value, khoList, labelFor, onChange }) {
 
   return (
     <div className="field kho-chon" ref={rootRef}>
-      <span>Kho</span>
+      <span>{ten}</span>
       <button type="button" className="kho-chon-nut" aria-expanded={open} title={nhan} onClick={() => setOpen((v) => !v)}>
         <span className="kho-chon-nhan">{nhan}</span>
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden>
@@ -38,7 +40,7 @@ export default function KhoChon({ value, khoList, labelFor, onChange }) {
         </svg>
       </button>
       {open ? (
-        <div className="kho-chon-ds" role="group" aria-label="Chọn kho">
+        <div className="kho-chon-ds" role="group" aria-label={`Chọn ${ten.toLowerCase()}`}>
           <label>
             <input type="checkbox" checked={!chon.length} onChange={() => onChange('All')} />
             Tất cả

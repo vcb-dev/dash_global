@@ -270,6 +270,12 @@ function pushParams(params, value) {
   return `$${params.length}`;
 }
 
+/** Vế phải của «cột = …» cho bộ lọc phân khúc / phân nhóm: một mục, hoặc nhiều mục nối bằng «|». */
+function pushMuc(params, value) {
+  const ref = pushParams(params, value);
+  return String(value).includes('|') ? `ANY(string_to_array(${ref}::text, '|'))` : ref;
+}
+
 function sqlInList(params, values) {
   if (!values.length) return null;
   return values.map((v) => pushParams(params, v)).join(', ');
@@ -295,7 +301,7 @@ function sqlOverviewDtChotFromJoin(q, params, factAlias = 'f', dimAlias = 'dfl')
 /** Lọc phân khúc. Tổng quan Global đưa sẵn danh sách mã tính tại ngày chốt (_pk_spu) vì nhãn trong dim_spu cũ. */
 function sqlLocPhanKhuc(q, params, alias) {
   if (Array.isArray(q._pk_spu)) return ` AND ${alias}.spu_key = ANY(${pushParams(params, q._pk_spu)}::text[])`;
-  return ` AND ${alias}.phan_khuc = ${pushParams(params, q.phan_khuc)}`;
+  return ` AND ${alias}.phan_khuc = ${pushMuc(params, q.phan_khuc)}`;
 }
 
 function factFilters(q, params, alias = 'f', dimAlias = 'dfl', opts = {}) {
@@ -313,7 +319,7 @@ function factFilters(q, params, alias = 'f', dimAlias = 'dfl', opts = {}) {
   if (needPk || needNhom || needMa) {
     join = ` JOIN ${fq('dim_spu')} ${dimAlias} ON ${dimAlias}.spu_key = ${alias}.spu_key`;
     if (needPk) where += sqlLocPhanKhuc(q, params, dimAlias);
-    if (needNhom) where += ` AND ${dimAlias}.chung_loai = ${pushParams(params, q.phan_nhom)}`;
+    if (needNhom) where += ` AND ${dimAlias}.chung_loai = ${pushMuc(params, q.phan_nhom)}`;
     if (needMa) {
       where += ` AND coalesce(nullif(btrim(${dimAlias}.ma_cu_moi),''),'Mã cũ') = ${pushParams(params, q.ma_cu_moi)}`;
     }
@@ -327,7 +333,7 @@ function dimWhere(q, params, alias = 'd') {
     where += sqlLocPhanKhuc(q, params, alias);
   }
   if (q.phan_nhom && q.phan_nhom !== 'All') {
-    where += ` AND ${alias}.chung_loai = ${pushParams(params, q.phan_nhom)}`;
+    where += ` AND ${alias}.chung_loai = ${pushMuc(params, q.phan_nhom)}`;
   }
   if (q.ma_cu_moi && q.ma_cu_moi !== 'All') {
     where += ` AND coalesce(nullif(btrim(${alias}.ma_cu_moi),''),'Mã cũ') = ${pushParams(params, q.ma_cu_moi)}`;
@@ -1075,7 +1081,7 @@ async function filterOptions(q = {}) {
                          WHERE t.spu_key = d.spu_key AND t.kho = ${pushKho(params, q.kho)})`;
     }
     if (includePhanKhuc && q.phan_khuc && q.phan_khuc !== 'All') {
-      w += ` AND d.phan_khuc = ${pushParams(params, q.phan_khuc)}`;
+      w += ` AND d.phan_khuc = ${pushMuc(params, q.phan_khuc)}`;
     }
     return { w, params };
   };
@@ -1881,7 +1887,9 @@ async function overviewImpl(q) {
   );
 
   if (currentSchema() === 'global' && q.phan_khuc && q.phan_khuc !== 'All') {
-    const ma = await dbQuery(`SELECT d.spu_key FROM ${sqlDimPkGlobal(tonAsOf || to)} d WHERE d.phan_khuc = $1`, [q.phan_khuc]);
+    const p = [];
+    const muc = pushMuc(p, q.phan_khuc);
+    const ma = await dbQuery(`SELECT d.spu_key FROM ${sqlDimPkGlobal(tonAsOf || to)} d WHERE d.phan_khuc = ${muc}`, p);
     q = { ...q, _pk_spu: ma.rows.map((r) => r.spu_key) };
   }
 
@@ -3181,7 +3189,7 @@ function tonKhoCte(q, asOf) {
 
   let pkFilter = '';
   if (q.phan_khuc && q.phan_khuc !== 'All') {
-    pkFilter = ` WHERE phan_khuc = ${pushParams(p, q.phan_khuc)}`;
+    pkFilter = ` WHERE phan_khuc = ${pushMuc(p, q.phan_khuc)}`;
   }
 
   // VN: SL bán 30n gộp mọi kho theo SPU (mã còn bán ở kho khác thì không tồn xấu). Global: theo kho, hai kho Nhật tính chung.
@@ -3340,7 +3348,7 @@ async function tonKhoCoTheBan(q, asOf) {
   w += dimWhere({ ...q, phan_khuc: 'All' }, p, 'd');
   // Mã đang bán mà chưa có trong dim_spu vẫn hiện (nhãn «Chưa có danh mục»), trừ hộp HK/H0.
   w += ` AND ((d.spu_key IS NULL AND c.spu_key !~* '^(HK|H0)') OR (true ${sqlTonKhoDimIn('d', 'c', { q })}))`;
-  const wPk = q.phan_khuc && q.phan_khuc !== 'All' ? ` WHERE x.phan_khuc = ${pushParams(p, q.phan_khuc)}` : '';
+  const wPk = q.phan_khuc && q.phan_khuc !== 'All' ? ` WHERE x.phan_khuc = ${pushMuc(p, q.phan_khuc)}` : '';
   const rows = (
     await dbQuery(
       `${baseCte},
@@ -3919,12 +3927,10 @@ async function hanhDong(q) {
     }
     const extra = [];
     if (q.phan_nhom && q.phan_nhom !== 'All') {
-      extra.push(`AND d.chung_loai = $${p.length + extra.length + 1}`);
-      p.push(q.phan_nhom);
+      extra.push(`AND d.chung_loai = ${pushMuc(p, q.phan_nhom)}`);
     }
     if (q.phan_khuc && q.phan_khuc !== 'All') {
-      extra.push(`AND pk.phan_khuc = $${p.length + extra.length + 1}`);
-      p.push(q.phan_khuc);
+      extra.push(`AND pk.phan_khuc = ${pushMuc(p, q.phan_khuc)}`);
     }
     const extraSql = extra.join(' ');
 
@@ -5074,7 +5080,7 @@ async function dayTonXau(q) {
 
     let dimExtraWhere = '';
     if (q.phan_nhom && q.phan_nhom !== 'All') {
-      dimExtraWhere += ` AND d.chung_loai = ${pushParams(p, q.phan_nhom)}`;
+      dimExtraWhere += ` AND d.chung_loai = ${pushMuc(p, q.phan_nhom)}`;
     } else {
       dimExtraWhere += ` AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'`;
     }
@@ -5475,10 +5481,10 @@ async function pheoDoanhThu(q) {
         const dimConds = [];
         if (q.spu && q.spu !== 'All') dimConds.push(`ct.spu_key = ${pushParams(params, q.spu)}`);
         if (q.phan_khuc && q.phan_khuc !== 'All') {
-          dimConds.push(`d.phan_khuc = ${pushParams(params, q.phan_khuc)}`);
+          dimConds.push(`d.phan_khuc = ${pushMuc(params, q.phan_khuc)}`);
         }
         if (q.phan_nhom && q.phan_nhom !== 'All') {
-          dimConds.push(`d.chung_loai = ${pushParams(params, q.phan_nhom)}`);
+          dimConds.push(`d.chung_loai = ${pushMuc(params, q.phan_nhom)}`);
         }
         if (q.ma_cu_moi && q.ma_cu_moi !== 'All') {
           dimConds.push(
@@ -6033,10 +6039,10 @@ async function pheoDoanhThu(q) {
     const dimSpuJoin = ` LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = x.spu_key`;
     let dimSpuWhere = '';
     if (q.phan_khuc && q.phan_khuc !== 'All') {
-      dimSpuWhere += ` AND d.phan_khuc = ${pushParams(pSpu, q.phan_khuc)}`;
+      dimSpuWhere += ` AND d.phan_khuc = ${pushMuc(pSpu, q.phan_khuc)}`;
     }
     if (q.phan_nhom && q.phan_nhom !== 'All') {
-      dimSpuWhere += ` AND d.chung_loai = ${pushParams(pSpu, q.phan_nhom)}`;
+      dimSpuWhere += ` AND d.chung_loai = ${pushMuc(pSpu, q.phan_nhom)}`;
     }
     if (q.ma_cu_moi && q.ma_cu_moi !== 'All') {
       dimSpuWhere += ` AND coalesce(nullif(btrim(d.ma_cu_moi),''),'Mã cũ') = ${pushParams(pSpu, q.ma_cu_moi)}`;
@@ -6807,10 +6813,10 @@ async function pheoOrders(q) {
       const dimConds = [];
       if (q.spu && q.spu !== 'All') dimConds.push(`ct.spu_key = ${pushParams(params, q.spu)}`);
       if (q.phan_khuc && q.phan_khuc !== 'All') {
-        dimConds.push(`d.phan_khuc = ${pushParams(params, q.phan_khuc)}`);
+        dimConds.push(`d.phan_khuc = ${pushMuc(params, q.phan_khuc)}`);
       }
       if (q.phan_nhom && q.phan_nhom !== 'All') {
-        dimConds.push(`d.chung_loai = ${pushParams(params, q.phan_nhom)}`);
+        dimConds.push(`d.chung_loai = ${pushMuc(params, q.phan_nhom)}`);
       }
       if (q.ma_cu_moi && q.ma_cu_moi !== 'All') {
         dimConds.push(

@@ -8,6 +8,7 @@
  */
 const { dbQuery } = require('./db');
 const { thongTinSpu } = require('./anhSpu');
+const { themKenh } = require('./maTraffic');
 const { dvKenh, DV_THAI, DV_NHAT } = require('./donVi');
 
 const DON_VI = [DV_THAI, DV_NHAT];
@@ -57,7 +58,9 @@ function gomTraffic(t, laMaLoc) {
         if (!bo) cong(chuaRo, c.channel_id, { page: c.channel }, c);
         continue;
       }
-      cong(rows, `${dv}|${spu}`, { dv, spu_key: spu, ten_san_pham: s.name || '' }, c);
+      const k = `${dv}|${spu}`;
+      cong(rows, k, { dv, spu_key: spu, ten_san_pham: s.name || '', kenh: [] }, c);
+      themKenh(rows.get(k).kenh, c);
       cong(trang, c.channel_id, { dv, page: c.channel }, c);
     }
   }

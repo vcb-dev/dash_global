@@ -639,7 +639,7 @@ button, input, select { font: inherit; }
 .topbar .field-do-theo { flex: 0 0 auto; }
 .topbar .date-field { min-width: 108px; flex: 0 0 auto; }
 .topbar .field-kho { flex: 0 0 auto; }
-/* Ô Kho tích nhiều kho (Global) */
+/* Ô lọc tích nhiều mục: Kho (Global), Phân khúc, Phân nhóm */
 .kho-chon { position: relative; }
 .kho-chon-nut {
   display: inline-flex;
@@ -665,6 +665,8 @@ button, input, select { font: inherit; }
   left: 0;
   z-index: 100;
   min-width: 150px;
+  max-height: 60vh;
+  overflow-y: auto;
   padding: 4px;
   background: #fff;
   border: 1px solid #e2e8f0;
@@ -4438,6 +4440,26 @@ table.data tr.row-more button {
 .dvkd-xem img { display: block; width: min(600px, 88vw); height: min(600px, 74vh); object-fit: contain; }
 .dvkd-xem p { margin: 10px 2px 2px; font-size: 0.86rem; }
 .dvkd-xem-dong { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: #fff; font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.dvkd-team { width: min(480px, 94vw); }
+.dvkd-team h3 { margin: 4px 40px 2px 4px; font-size: 0.95rem; }
+.dvkd-team p.dvkd-phu { margin: 0 40px 8px 4px; font-size: 0.78rem; }
+.dvkd-team-ds { max-height: 66vh; overflow: hidden auto; }
+.dvkd-team details { border-top: 1px solid var(--line); }
+.dvkd-team summary { display: flex; align-items: center; gap: 10px; padding: 9px 4px; cursor: pointer; list-style: none; }
+.dvkd-team summary::-webkit-details-marker { display: none; }
+.dvkd-team summary::after { flex: none; width: 10px; text-align: center; content: '›'; color: var(--muted); font-size: 1.1rem; }
+.dvkd-team details[open] > summary::after { transform: rotate(90deg); }
+.dvkd-team summary:hover { background: color-mix(in srgb, #252e80 5%, white); }
+.dvkd-team-tat { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, #252e80 10%, white); color: #252e80; font-size: 0.76rem; font-weight: 700; }
+.dvkd-team-giua { flex: 1; min-width: 0; font-size: 0.86rem; }
+.dvkd-team-thanh { display: block; height: 5px; margin-top: 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.dvkd-team-thanh i { display: block; height: 100%; min-width: 3px; border-radius: 3px; background: #252e80; }
+.dvkd-team-view { flex: none; min-width: 74px; text-align: right; font-size: 0.86rem; }
+.dvkd-team ul { list-style: none; margin: 0; padding: 0 22px 8px 48px; font-size: 0.8rem; }
+.dvkd-team li { display: flex; gap: 10px; padding: 3px 0; }
+.dvkd-team li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dvkd-team li strong { min-width: 62px; text-align: right; }
+.dvkd-team-nut { padding: 0 4px; border: 0; background: none; font: inherit; color: #252e80; text-decoration: underline; cursor: pointer; }
 .dvkd-ma { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 860px; }
 .dvkd-page .dvkd-bang table.data th, .dvkd-page .dvkd-bang table.data td { padding-left: 7px; padding-right: 7px; }

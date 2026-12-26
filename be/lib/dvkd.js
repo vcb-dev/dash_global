@@ -13,7 +13,7 @@ const { dbQuery, currentSchema } = require('./db');
 const { loadTraffic } = require('./traffic');
 const { thongTinSpu } = require('./anhSpu');
 const { dvkdGlobal } = require('./dvkdGlobal');
-const { chuanHoaTraffic, dongCanhBao, CHU_NHAT_THAI } = require('./maTraffic');
+const { chuanHoaTraffic, dongCanhBao, themKenh, CHU_NHAT_THAI } = require('./maTraffic');
 const { DON_VI_VN, soKenh, dvKenh, dvDon, gon } = require('./donVi');
 
 const DON_VI = DON_VI_VN.map((x) => x.dv);
@@ -41,7 +41,9 @@ async function trafficTheoDonVi(t) {
       if (!ds.length && !CHU_NHAT_THAI.test(c.channel || '')) cong(chuaCo, c.channel_id, { page: c.channel }, c);
       if (ds.length !== 1 || !DON_VI.includes(ds[0])) continue;
       const dv = ds[0];
-      cong(acc, `${dv}|${spu}`, { dv, spu_key: spu, ten_san_pham: s.name || '' }, c);
+      const k = `${dv}|${spu}`;
+      cong(acc, k, { dv, spu_key: spu, ten_san_pham: s.name || '', kenh: [] }, c);
+      themKenh(acc.get(k).kenh, c);
       cong(trang, `${dv}|${gon(c.channel)}`, { dv, page: c.channel }, c);
     }
   }

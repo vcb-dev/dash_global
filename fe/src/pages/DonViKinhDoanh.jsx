@@ -75,6 +75,64 @@ function XemAnh({ sp, onDong }) {
   );
 }
 
+/** Video của một mã theo từng team; bấm vào team để xem từng kênh. */
+function XemTeam({ sp, tenDv, onDong }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (sp && !ref.current.open) ref.current.showModal();
+  }, [sp]);
+  if (!sp) return null;
+  const max = Math.max(1, ...sp.teams.map((t) => t.view));
+  return (
+    <dialog ref={ref} className="dvkd-xem dvkd-team" onCancel={onDong} onClick={(e) => e.target === ref.current && onDong()}>
+      <div className="dvkd-xem-trong">
+        <button type="button" className="dvkd-xem-dong" aria-label="Đóng" onClick={onDong}>
+          ×
+        </button>
+        <h3>
+          {sp.spu_key} · {fmt.num(sp.video)} video · {fmt.num(sp.view)} lượt xem
+        </h3>
+        <p className="dvkd-phu">{sp.ten_san_pham}</p>
+        <div className="dvkd-team-ds">
+          {sp.teams.map((t) => (
+            <details key={t.dv} open={sp.teams.length === 1}>
+              <summary>
+                <span className="dvkd-team-tat" aria-hidden>
+                  {tenDv(t.dv).slice(0, 2).toUpperCase()}
+                </span>
+                <span className="dvkd-team-giua">
+                  <strong>{tenDv(t.dv)}</strong>
+                  <span className="dvkd-phu">
+                    {fmt.num(t.video)} video · {fmt.num(t.kenh.length)} kênh
+                  </span>
+                  <span className="dvkd-team-thanh">
+                    <i style={{ width: `${(t.view / max) * 100}%` }} />
+                  </span>
+                </span>
+                <span className="dvkd-team-view">
+                  <strong>{fmt.num(t.view)}</strong>
+                  <span className="dvkd-phu">lượt xem</span>
+                </span>
+              </summary>
+              <ul>
+                {[...t.kenh]
+                  .sort((a, b) => b.view - a.view)
+                  .map((k) => (
+                    <li key={k.id}>
+                      <span>{k.ten}</span>
+                      <span className="muted">{fmt.num(k.video)} video</span>
+                      <strong>{fmt.num(k.view)}</strong>
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          ))}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 const NAVY = '#252e80';
 const NAVY_SOFT = 'rgba(37,46,128,0.28)';
 
@@ -82,6 +140,7 @@ function DonViKinhDoanh({ filters }) {
   const { data, error, loading, refreshing } = useApi('/api/dvkd', filters);
   const [dvFocus, setDvFocus] = useState('');
   const [spXem, setSpXem] = useState(null);
+  const [spTeam, setSpTeam] = useState(null);
   // Bấm lại đúng team → bỏ chọn.
   const toggleDv = useCallback((dv) => setDvFocus((c) => (c === dv ? '' : dv)), []);
   const units = data?.units || [];
@@ -109,7 +168,7 @@ function DonViKinhDoanh({ filters }) {
     const get = (r) => {
       if (!m.has(r.spu_key)) {
         const n = tf?.ok ? 0 : null;
-        m.set(r.spu_key, { ...data.spu_info?.[r.spu_key], spu_key: r.spu_key, ten_san_pham: r.ten_san_pham, sl: 0, team: n, video: n, view: n, like: n, comment: n });
+        m.set(r.spu_key, { ...data.spu_info?.[r.spu_key], spu_key: r.spu_key, ten_san_pham: r.ten_san_pham, sl: 0, team: n, teams: [], video: n, view: n, like: n, comment: n });
       }
       return m.get(r.spu_key);
     };
@@ -118,6 +177,7 @@ function DonViKinhDoanh({ filters }) {
       if (!dung(r)) continue;
       const x = get(r);
       x.team += 1; // mỗi dòng là một đơn vị × SPU
+      x.teams.push({ dv: r.dv, video: r.video, view: r.view, kenh: r.kenh || [] });
       for (const k of ['video', 'view', 'like', 'comment']) x[k] += r[k];
     }
     // Đang lọc một mã không bán, không video trong kỳ → vẫn hiện để xem tồn.
@@ -127,6 +187,7 @@ function DonViKinhDoanh({ filters }) {
     // Global: chọn team nào thì tồn, có thể bán theo kho của team đó.
     const tonDv = dvFocus && data?.ton_dv?.[dvFocus];
     if (tonDv) for (const x of m.values()) [x.ton, x.co_the_ban] = tonDv[x.spu_key] || [null, null];
+    for (const x of m.values()) x.teams.sort((a, b) => b.view - a.view);
     return [...m.values()].sort((a, b) => b.sl - a.sl || (b.view || 0) - (a.view || 0));
   }, [data, tf, dvFocus]);
 
@@ -153,12 +214,14 @@ function DonViKinhDoanh({ filters }) {
   if (data.error) return <div className="error">{data.error}</div>;
 
   const laGlobal = !!data.ton_dv;
+  const tenDv = (dv) => units.find((u) => u.dv === dv)?.ten || dv;
   const chuaGanTong = (data.chua_gan || []).reduce((s, g) => s + g.dt, 0);
 
   return (
     <div className="page-stack dvkd-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
       <XemAnh sp={spXem} onDong={() => setSpXem(null)} />
+      <XemTeam sp={spTeam} tenDv={tenDv} onDong={() => setSpTeam(null)} />
       <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? ' is-3' : ' is-5'}`}>
         {units.map((u) => (
           <Kpi
@@ -248,7 +311,18 @@ function DonViKinhDoanh({ filters }) {
               sort: true,
               sortValue: (r) => r[k] ?? -1e9,
               tip: TIP[k]?.(data),
-              render: (r) => (r[k] ? fmt.num(r[k]) : <span className="muted">{r[k] == null ? '—' : 0}</span>),
+              render: (r) =>
+                k === 'team' && r.team ? (
+                  <button
+                    type="button"
+                    className="dvkd-team-nut"
+                    title={`${r.teams.map((t) => tenDv(t.dv)).join(', ')} — bấm để xem video theo team`}
+                    onClick={() => setSpTeam(r)}
+                  >
+                    {fmt.num(r.team)}
+                  </button>
+                ) : r[k] ? fmt.num(r[k]) : ( <span className="muted">{r[k] == null ? '—' : 0}</span>
+                ),
             })),
           ]}
           footer={[

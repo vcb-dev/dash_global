@@ -86,4 +86,13 @@ function dongCanhBao(canhBao, thiTruong) {
   return rows.sort((a, b) => b.view - a.view);
 }
 
-module.exports = { loadDim, phanLoaiMa, chuanHoaTraffic, dongCanhBao, CHU_NHAT_THAI };
+/** Kênh đã đăng video của một mã, để bấm vào cột Team đăng xem chi tiết. */
+function themKenh(ds, c) {
+  const id = String(c.channel_id);
+  let x = ds.find((k) => k.id === id);
+  if (!x) ds.push((x = { id, ten: c.channel || id, video: 0, view: 0 }));
+  x.video += Number(c.videos) || 0;
+  x.view += Number(c.views) || 0;
+}
+
+module.exports = { themKenh, loadDim, phanLoaiMa, chuanHoaTraffic, dongCanhBao, CHU_NHAT_THAI };

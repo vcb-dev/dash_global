@@ -334,10 +334,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
-    api('/api/filters', applied)
-      .then(setFilterOpts)
-      .catch(() => setFilterOpts({ phan_khuc: [], phan_nhom: [], data_days: [], date_bounds: null }));
+    if (!user) return undefined;
+    // Lỗi (backend đang khởi động lại, mất mạng): giữ danh sách đang có và tự gọi lại, không để bộ lọc trống.
+    let bo = false;
+    let hen;
+    const nap = (lan) => {
+      api('/api/filters', applied)
+        .then((r) => !bo && setFilterOpts(r))
+        .catch((e) => {
+          if (!bo && e?.code !== 401) hen = setTimeout(() => nap(lan + 1), Math.min(2000 * lan, 15000));
+        });
+    };
+    nap(1);
+    return () => {
+      bo = true;
+      clearTimeout(hen);
+    };
   }, [user, project, applied.ma_cu_moi, applied.kho, applied.phan_khuc]);
 
   // Đổi project → reset kho về "Tất cả" (kho global và vietnam khác nhau hoàn toàn).
@@ -850,8 +862,8 @@ export default function App() {
     const khoChip = applied.kho.split('|').map(tenKhoChip).join(' + ');
     chips.push({ key: 'kho', label: `Kho: ${khoChip}` });
   }
-  if (applied.phan_khuc !== 'All') chips.push({ key: 'phan_khuc', label: `PK: ${applied.phan_khuc}` });
-  if (applied.phan_nhom !== 'All') chips.push({ key: 'phan_nhom', label: `Nhóm: ${applied.phan_nhom}` });
+  if (applied.phan_khuc !== 'All') chips.push({ key: 'phan_khuc', label: `PK: ${applied.phan_khuc.split('|').join(' + ')}` });
+  if (applied.phan_nhom !== 'All') chips.push({ key: 'phan_nhom', label: `Nhóm: ${applied.phan_nhom.split('|').join(' + ')}` });
   if (applied.ma_cu_moi !== 'All') chips.push({ key: 'ma_cu_moi', label: applied.ma_cu_moi });
   if (applied.flag_eta !== 'All') chips.push({ key: 'flag_eta', label: `ETA: ${applied.flag_eta}` });
   if (applied.trang_thai && applied.trang_thai !== 'All') {
@@ -1124,28 +1136,8 @@ export default function App() {
                 </label>
               );
             })()}
-            <label className="field">
-              Phân khúc
-              <select value={phanKhuc} onChange={(e) => setPkNow(e.target.value)}>
-                <option value="All">Tất cả</option>
-                {(filterOpts.phan_khuc || []).map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Phân nhóm
-              <select value={phanNhom} onChange={(e) => setNhomNow(e.target.value)}>
-                <option value="All">Tất cả</option>
-                {(filterOpts.phan_nhom || []).map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <KhoChon ten="Phân khúc" value={phanKhuc} khoList={filterOpts.phan_khuc || []} onChange={setPkNow} />
+            <KhoChon ten="Phân nhóm" value={phanNhom} khoList={filterOpts.phan_nhom || []} onChange={setNhomNow} />
               </>
             ) : null}
             <label className="field field-spu-search">
