@@ -717,7 +717,7 @@ function sqlNguonDtTheoMa(range, q, thuc = false) {
     JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
     LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
     WHERE ${thuc ? sqlDonConTinhPred('o') : 'TRUE'}
-      AND ${sqlDonKhongChiHop('o')}
+      AND ${sqlDonCoHang('o')}
   )`;
 }
 
@@ -740,7 +740,7 @@ function sqlOverviewByMaOrderAgg(q, params) {
     SELECT ma_cu_moi, coalesce(sum(amt), 0)::float AS dt
     FROM (
       SELECT ${maLbl} AS ma_cu_moi,
-             CASE WHEN coalesce(_odc.rev_all, 0) > 0 AND (${DV_LINE_OK})
+             CASE WHEN coalesce(_odc.rev_all, 0) > 0
              THEN ${sqlTienGoc(o)} * (${lineRev} / _odc.rev_all)
              ELSE 0 END AS amt
       FROM ${fq('fact_don_hang_moi_nhat')} ${o}
@@ -799,6 +799,13 @@ function sqlLaHopQuaPred(ctAlias = 'ct', dimAlias = 'd') {
 
 /** Bỏ đơn CHỈ có hộp/khăn lau/nước rửa khỏi số đơn. Đơn không có dòng chi tiết vẫn giữ. */
 function sqlDonKhongChiHop(orderAlias = 'o') {
+  // Việt Nam, Đồ da: đếm mọi đơn như kế toán (chốt 28/12/2026).
+  if (currentSchema() === 'vietnam') return 'TRUE';
+  return sqlDonCoHang(orderAlias);
+}
+
+/** Bỏ đơn chỉ có hộp / khăn lau / nước rửa — bảng theo mã hàng vẫn dùng. */
+function sqlDonCoHang(orderAlias = 'o') {
   // Đồ da: bỏ thêm đơn chỉ có bảo hành / dịch vụ, để số đơn cùng cách lọc với doanh thu (chốt 27/12/2026).
   if (laDoDa()) {
     return `(${sqlOrderHasHangBan(orderAlias)}
@@ -858,7 +865,9 @@ function sqlJoinOrderDtClean(orderAlias = 'o') {
     LEFT JOIN ${fq('mv_order_dt_clean')} _odc ON _odc.order_id = ${orderAlias}.order_id`;
 }
 
+/** Tiền một đơn. Việt Nam, Đồ da: tính cả hộp, dịch vụ, bảo hành trong đơn như kế toán (chốt 28/12/2026), vẫn không tính phí ship. Global: bỏ các món đó. */
 function sqlOrderDtClean(orderAlias = 'o') {
+  if (currentSchema() === 'vietnam') return `(${sqlTienGoc(orderAlias)})`;
   return `CASE WHEN coalesce(_odc.rev_all,0) > 0
                THEN ${sqlTienGoc(orderAlias)} * (_odc.rev_ok / _odc.rev_all)
                ELSE ${sqlTienGoc(orderAlias)} END`;
@@ -903,7 +912,7 @@ function sqlOverviewVnRollup(q, params) {
   const maLbl = `CASE
     WHEN cr.ngay_tao IS NOT NULL AND cr.ngay_tao >= o.ngay - INTERVAL '${dAge} days'
     THEN 'Mã mới' ELSE 'Mã cũ' END`;
-  const clean = `CASE WHEN coalesce(r.rev_all,0) > 0 THEN o.tien_goc * (r.rev_ok / r.rev_all) ELSE o.tien_goc END`;
+  const clean = 'o.tien_goc'; // cả hộp, dịch vụ, bảo hành — xem sqlOrderDtClean
   const tcStatus = `o.trang_thai_ten IN ('delivered','shipped','received_money','part_returned')`;
   return `
     WITH base AS (
@@ -930,7 +939,7 @@ function sqlOverviewVnRollup(q, params) {
       SELECT ma_cu_moi, coalesce(sum(amt),0)::float AS dt
       FROM (
         SELECT ${maLbl} AS ma_cu_moi,
-               CASE WHEN o.rev_all > 0 AND (${DV_LINE_OK})
+               CASE WHEN o.rev_all > 0
                     THEN o.tien_goc * (${lineRev} / o.rev_all) ELSE 0 END AS amt
         FROM ord o
         JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
@@ -4566,7 +4575,7 @@ async function phanTichDoanhThu(q) {
     function bridgeDimDon(expr) {
       const one = (pa, pb) => `
             SELECT ${expr} AS key,
-                   CASE WHEN coalesce(_odc.rev_all,0) > 0 AND (${DV_LINE_OK})
+                   CASE WHEN coalesce(_odc.rev_all,0) > 0
                         THEN ${sqlTienGoc('o')} * (${odcLine} / _odc.rev_all) ELSE 0 END AS amt,
                    o.order_id, o.dem_don
             FROM ${fq('fact_don_hang_moi_nhat')} o
@@ -5602,7 +5611,7 @@ async function pheoDoanhThu(q) {
         where += `
           AND o.ngay BETWEEN $1::date AND $2::date
           AND ${sqlChotChuaXuatPred('o')}
-          AND ${sqlOrderHasHangBan('o')}
+          AND ${currentSchema() === 'vietnam' ? 'TRUE' : sqlOrderHasHangBan('o')}
           AND ${ageBucketSql('$2')} = ${pushParams(params, tuoiCho)}`;
       }
       if (leadBucket && !opts.skipLead) {
@@ -6065,7 +6074,7 @@ async function pheoDoanhThu(q) {
       ${sqlJoinOrderDtClean('o')}
       WHERE o.ngay BETWEEN $1::date AND $2::date ${whereChuaChart}
         AND ${sqlChotChuaXuatPred('o')}
-        AND ${sqlOrderHasHangBan('o')}
+        AND ${currentSchema() === 'vietnam' ? 'TRUE' : sqlOrderHasHangBan('o')}
         ${tuoiStatusExtra}
       GROUP BY 1
       ORDER BY don DESC`,
@@ -6081,7 +6090,7 @@ async function pheoDoanhThu(q) {
       ${sqlJoinOrderDtClean('o')}
       WHERE o.ngay BETWEEN $1::date AND $2::date ${whereChuaAge}
         AND ${sqlChotChuaXuatPred('o')}
-        AND ${sqlOrderHasHangBan('o')}
+        AND ${currentSchema() === 'vietnam' ? 'TRUE' : sqlOrderHasHangBan('o')}
       GROUP BY 1`,
         pChuaAge
       ),

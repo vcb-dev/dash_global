@@ -95,23 +95,15 @@ const KENH_TEN = {
   instagram: 'Instagram',
 };
 
-// Đơn chỉ có hộp / khăn lau / nước rửa thì không đếm — như số đơn ở Tổng quan.
-const DEM_DON = `((SELECT bool_and(
-    coalesce(dh.loai_ma,'') = 'Hộp/Phụ kiện'
-    OR coalesce(nullif(btrim(x.ten_san_pham),''), dh.ten_san_pham, '') ~* '^h[ộo]p([[:space:]]|$)|kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a')
-  FROM vietnam.fact_don_hang_ct_moi_nhat x LEFT JOIN vietnam.dim_spu dh ON dh.spu_key = x.spu_key
-  WHERE x.order_id = m.order_id) IS NOT TRUE)`;
-
-/** Đơn chốt trong kỳ, gồm cả đơn hủy / hoàn (huy = true: tính tiền, không tính số lượng bán). tien = doanh thu đã bỏ hộp, phụ kiện, dịch vụ, bảo hành (khớp Tổng quan). */
+/** Đơn chốt trong kỳ, gồm cả đơn hủy / hoàn (huy = true: tính tiền, không tính số lượng bán). tien = tiền cả đơn, gồm hộp, dịch vụ, bảo hành (khớp Tổng quan). */
 async function loadOrders(from, to) {
   const r = await dbQuery(
     `SELECT o.order_name AS order_id, coalesce(o.tags,'') AS tags, coalesce(o.channel_key,'') AS kenh,
             m.tien_goc::float AS tien_goc, m.trang_thai_ten IN ('canceled','returned','part_returned') AS huy,
-            (CASE WHEN coalesce(c.rev_all,0) > 0 THEN m.tien_goc * coalesce(c.rev_ok,0) / c.rev_all ELSE m.tien_goc END)::float AS tien,
-            (m.dem_don AND ${DEM_DON}) AS dem
+            m.tien_goc::float AS tien,
+            m.dem_don AS dem
      FROM vietnam.fact_order o
      JOIN vietnam.fact_don_hang_moi_nhat m ON m.system_id = o.order_key::text -- mã đơn có thể trùng (HK124160)
-     LEFT JOIN vietnam.mv_order_dt_clean c ON c.order_id = m.order_id
      WHERE o.date_key BETWEEN $1::date AND $2::date`,
     [from, to]
   );

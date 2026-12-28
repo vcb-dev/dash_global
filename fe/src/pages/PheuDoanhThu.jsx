@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useChartFilter } from '../lib/chartFilter';
+import { getCurrentProject } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import { bar, multiLine } from '../lib/charts';
@@ -397,7 +398,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       <div className="kpi-row kpi-row-3 pheo-kpis">
         <SparkKpi
           label={<><span className="chu-dai">Doanh thu</span><span className="chu-gon">DT</span> chốt</>}
-          tip="Theo ngày tạo đơn, để nguyên lúc chốt, không trừ đơn hủy / hoàn (riêng đơn TikTok Shop, Shopee Việt Nam hủy khi chưa gửi thì không tính), đơn đổi hàng chỉ tính đơn mới. Không tính hộp và dịch vụ."
+          tip={`Theo ngày tạo đơn, để nguyên lúc chốt, không trừ đơn hủy / hoàn (riêng đơn TikTok Shop, Shopee Việt Nam hủy khi chưa gửi thì không tính), đơn đổi hàng chỉ tính đơn mới. ${getCurrentProject() === 'global' ? 'Không tính hộp và dịch vụ.' : 'Tính cả hộp, dịch vụ, bảo hành; không tính phí ship.'}`}
           icon="▦"
           value={fmt.money(k.dt_chot)}
           color={C.chot}

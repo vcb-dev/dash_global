@@ -84,7 +84,7 @@ const tyGon = (n) => `${fmt.num(n / 1e9, n % 1e9 ? 1 : 0)} tỷ`;
 
 function Overview({ filters, onOpenHangDangVeQuaHan }) {
   const laDoDa = getCurrentProject() === 'do_da'; // file PO chưa có mã Đồ da
-  const tipTbDon = laDoDa ? 'DT chốt ÷ Số đơn trên KPI (không đếm đơn chỉ có hộp, bảo hành, dịch vụ)' : TIP_TB_DON;
+  const tipTbDon = getCurrentProject() === 'global' ? TIP_TB_DON : 'DT chốt ÷ Số đơn trên KPI (tính cả hộp, dịch vụ, bảo hành; không tính phí ship)';
   const applyChartFilter = useChartFilter();
   const { data, error, loading, refreshing } = useApi('/api/overview', filters);
   const [lookup, setLookup] = useState('');
