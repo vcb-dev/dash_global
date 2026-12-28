@@ -284,22 +284,30 @@ async function docDonDoi(q) {
   const keys = [...kq.tru.keys()];
   const tong = new Map((await q('SELECT order_key::text AS k, sum(line_amount)::float AS t FROM vietnam.fact_order_line WHERE order_key = ANY($1::bigint[]) GROUP BY 1', [keys])).map((x) => [x.k, x.t]));
   const so = (v) => Math.round(v * 100) / 100;
+  const doiTuong = (ds, f) => `'{${ds.map((k) => `"${k}":${f(k)}`).join(',')}}'::jsonb`;
   kq.sql = `(SELECT unnest('{${keys.join(',')}}'::text[]) AS k, unnest('{${keys.map((k) => so(kq.tru.get(k))).join(',')}}'::numeric[]) AS tru, unnest('{${keys
     .map((k) => (tong.get(k) > 0 ? Math.min(1, kq.tru.get(k) / tong.get(k)) : 0).toFixed(8)).join(',')}}'::numeric[]) AS ty_le)`;
-  const kChot = [...kq.truChot.keys()];
-  kq.sqlChot = `(SELECT unnest('{${kChot.join(',')}}'::text[]) AS k, unnest('{${kChot.map((k) => so(kq.truChot.get(k))).join(',')}}'::numeric[]) AS tru)`;
+  const ngayHoan = new Map(hoan.map((o) => [o.k, o.ngay_hoan]));
+  // Tra theo mã đơn (jsonb) thay cho ghép bảng: database đoán sai số dòng của danh sách nên từng so mọi cặp, rất chậm.
+  kq.tra1 = {
+    tru: doiTuong(keys, (k) => so(kq.tru.get(k))),
+    chot: doiTuong([...kq.truChot.keys()], (k) => so(kq.truChot.get(k))),
+    hoan: doiTuong(hoan.map((o) => o.k), (k) => { const d = ngayHoan.get(k); return d ? `"${d}"` : 'null'; }),
+  };
+  const coTyLe = keys.filter((k) => tong.get(k) > 0 && kq.tru.get(k) > 0);
+  kq.sqlTyLe = `(SELECT unnest('{${coTyLe.join(',')}}'::bigint[]) AS k, unnest('{${coTyLe
+    .map((k) => Math.min(1, kq.tru.get(k) / tong.get(k)).toFixed(8)).join(',')}}'::numeric[]) AS ty_le)`;
   kq.hoan = hoan;
-  kq.sqlHoan = `(SELECT unnest('{${hoan.map((o) => o.k).join(',')}}'::text[]) AS k, unnest('{${hoan.map((o) => o.ngay_hoan || 'NULL').join(',')}}'::date[]) AS ngay_hoan)`;
   /** Chỉ lấy phiếu trả và đơn trả hết trong khoảng ngày của câu truy vấn, không thì câu quá dài. */
   kq.theoNgay = ([tu, den]) => {
     const trong = (d) => d >= tu && d <= den;
     const het = [...kq.tra.traHet].filter((k) => trong(ngayTc.get(k)));
     const don = kq.tra.don.filter((x) => trong(x.ngay));
     const ma = new Set(don.map((x) => x.id));
-    return { tc: sqlTc([...new Set([...kTc, ...het])]), tra: sqlDongTra({ don, dong: kq.tra.dong.filter((x) => ma.has(x.id)) }) };
+    const tc = [...new Set([...kTc, ...het])];
+    return { tc: { loai: doiTuong(tc.filter((k) => loaiTc.has(k)), () => 1), bu: doiTuong(tc.filter((k) => buTc.get(k)), (k) => so(buTc.get(k))),
+      het: doiTuong(tc.filter((k) => kq.tra.traHet.has(k)), () => 1) }, tra: sqlDongTra({ don, dong: kq.tra.dong.filter((x) => ma.has(x.id)) }) };
   };
-  const sqlTc = (kTc) => `(SELECT unnest('{${kTc.join(',')}}'::text[]) AS k, unnest('{${kTc.map((k) => (loaiTc.has(k) ? 't' : 'f')).join(',')}}'::boolean[]) AS loai, unnest('{${kTc
-    .map((k) => so(buTc.get(k) || 0)).join(',')}}'::numeric[]) AS bu, unnest('{${kTc.map((k) => (kq.tra.traHet.has(k) ? 't' : 'f')).join(',')}}'::boolean[]) AS het)`;
   return kq;
 }
 
@@ -332,6 +340,11 @@ async function layDonDoi(q, tt = 'vietnam') {
       .then((kq) => { luuTheo[tt] = { at: Date.now(), kq }; return kq; })
       .finally(() => { docTheo[tt] = null; });
   }
+  // Vừa hết hạn: trả bản đang có, nạp bản mới ở phía sau để người mở trang không phải đợi.
+  if (luu && Date.now() - luu.at < 2 * TTL) {
+    docTheo[tt].catch((e) => console.warn('[don-doi] nạp lại lỗi:', e.message));
+    return luu.kq;
+  }
   try {
     return await docTheo[tt];
   } catch (e) {
@@ -353,11 +366,16 @@ const canApDung = (sql) => co(RE_TAM, sql) || (co(RE_DON, sql) && RE_COT_DON.tes
 /** Đơn sàn khách tự đặt rồi hủy khi chưa xuất kho (thường trong vài phút): không phải đơn chốt. */
 const SAN_HUY = "(m_.kenh IN ('tiktokshop','shopee','lazada','tiki') AND m_.trang_thai_ten IN ('canceled','returned') AND m_.ngay_xuat IS NULL AND m_.ngay_huy IS NOT NULL)";
 
+// dd_: một dòng, mỗi cột là một danh sách {mã đơn: giá trị}; cả câu chỉ gửi mỗi danh sách một lần.
+const o_ = (cot) => `(SELECT ${cot} FROM dd_)`;
+const so_ = (cot) => `coalesce((${o_(cot)} ->> m_.system_id)::numeric, 0)`;
+const co_ = (cot) => `coalesce(${o_(cot)} ? m_.system_id, false)`;
+
 const COT_DON = {
-  tong_sau_giam: 'greatest(m_.tong_tien - coalesce(x_.tru,0), 0) AS tong_sau_giam',
-  trang_thai_ten: "CASE WHEN h_.k IS NOT NULL THEN 'returned' WHEN m_.trang_thai_ten = 'returned' AND m_.ngay_xuat IS NULL AND m_.ngay_huy IS NOT NULL THEN 'canceled' ELSE m_.trang_thai_ten END AS trang_thai_ten",
-  ngay_thanh_cong: 'CASE WHEN t_.loai THEN NULL ELSE m_.ngay_thanh_cong END AS ngay_thanh_cong',
-  ngay_hoan: 'coalesce(m_.ngay_hoan, h_.ngay_hoan) AS ngay_hoan',
+  tong_sau_giam: `greatest(m_.tong_tien - ${so_('tru')}, 0) AS tong_sau_giam`,
+  trang_thai_ten: `CASE WHEN ${co_('hoan')} THEN 'returned' WHEN m_.trang_thai_ten = 'returned' AND m_.ngay_xuat IS NULL AND m_.ngay_huy IS NOT NULL THEN 'canceled' ELSE m_.trang_thai_ten END AS trang_thai_ten`,
+  ngay_thanh_cong: `CASE WHEN ${co_('loai')} THEN NULL ELSE m_.ngay_thanh_cong END AS ngay_thanh_cong`,
+  ngay_hoan: `coalesce(m_.ngay_hoan, (${o_('hoan')} ->> m_.system_id)::date) AS ngay_hoan`,
 };
 
 // Dòng đơn âm của phiếu trả: tiền chốt / xuất bằng 0, không đếm đơn, không có ngày xuất nên không lọt vào chốt / xuất.
@@ -372,23 +390,29 @@ const COT_CT_TRA = { order_id: 'r_.id', sku: 'r_.sku', spu_key: 'r_.spu', so_luo
 const TC_TU = '/*tc*/';
 const TC_DEN = '/*het tc*/';
 
-function thayBang(sql, bang, bangHoan, bangTc, bangChot, bangTra) {
+const themWith = (s, phan) => (/^\s*WITH\s/i.test(s) ? s.replace(/^\s*WITH\s/i, () => `WITH ${phan}, `) : `WITH ${phan} ${s}`);
+
+/** kq: kết quả layDonDoi, kh: kq.theoNgay(khoảng ngày). */
+function thayBang(sql, kq, kh) {
+  const bangTra = kh.tra;
   const cotGoc = /\b(tien_goc|dem_don)\b/.test(sql);
   const coDongTra = !!bangTra && /\bbu_tc\b/.test(sql); // chỉ câu tính tiền thành công mới có dòng trừ hàng trả
   const cotTc = /ngay_thanh_cong|bu_tc|dem_tc/.test(sql); // câu không hỏi về thành công thì khỏi ghép thêm bảng
-  const lapDon = (themTra) => `(SELECT ${COT.map((c) => (c === 'ngay_thanh_cong' && !cotTc ? '' : COT_DON[c]) || 'm_.' + c).join(', ')}${cotTc ? ', coalesce(t_.bu,0) AS bu_tc, NOT coalesce(t_.het,false) AS dem_tc, false AS la_tra' : ''}${cotGoc ? `, CASE WHEN ${SAN_HUY} THEN 0 ELSE greatest(m_.tong_tien - coalesce(g_.tru,0), 0) END AS tien_goc, (g_.k IS NULL AND NOT coalesce(${SAN_HUY}, false)) AS dem_don` : ''}
-    FROM vietnam.mv_fact_don_hang m_ LEFT JOIN ${bang} x_ ON x_.k = m_.system_id LEFT JOIN ${bangHoan} h_ ON h_.k = m_.system_id${cotTc ? ` LEFT JOIN ${bangTc} t_ ON t_.k = m_.system_id` : ''}${cotGoc ? ` LEFT JOIN ${bangChot} g_ ON g_.k = m_.system_id` : ''}${themTra ? `
-    UNION ALL SELECT ${COT.map((c) => COT_TRA[c] || 'm_.' + c).join(', ')}, 0::numeric, false, true${cotGoc ? ', 0::numeric, false' : ''}
+  const lapDon = (themTra) => `(SELECT ${COT.map((c) => (c === 'ngay_thanh_cong' && !cotTc ? '' : COT_DON[c]) || 'm_.' + c).join(', ')}${cotTc ? `, ${so_('bu')} AS bu_tc, NOT ${co_('het')} AS dem_tc, false AS la_tra, m_.ngay_thanh_cong AS ngay_tc_goc, NOT ${co_('loai')} AS tc_giu` : ''}${cotGoc ? `, CASE WHEN ${SAN_HUY} THEN 0 ELSE greatest(m_.tong_tien - ${so_('chot')}, 0) END AS tien_goc, (NOT ${co_('chot')} AND NOT coalesce(${SAN_HUY}, false)) AS dem_don` : ''}
+    FROM vietnam.mv_fact_don_hang m_${themTra ? `
+    UNION ALL SELECT ${COT.map((c) => COT_TRA[c] || 'm_.' + c).join(', ')}, 0::numeric, false, true, r_.ngay, true${cotGoc ? ', 0::numeric, false' : ''}
     FROM tra_don_ r_ JOIN vietnam.mv_fact_don_hang m_ ON m_.system_id = r_.k` : ''})`;
   const dt = `(SELECT lan_tai, ngay, kho, sku, spu_key, size, don_chot, so_luong, order_revenue_vnd, revenue_truoc_hoan, doanh_thu_hoan FROM vietnam.fact_doanh_thu_moi_nhat
     UNION ALL
     SELECT l_.synced_at, l_.date_key, coalesce(k_.name,''), l_.sku, l_.spu, NULL::text, 0, 0::numeric, -l_.line_amount * x_.ty_le, -l_.line_amount * x_.ty_le, 0::numeric
-    FROM ${bang} x_ JOIN vietnam.fact_order_line l_ ON l_.order_key = x_.k::bigint LEFT JOIN vietnam.dim_location k_ ON k_.location_key = l_.location_key
-    WHERE x_.ty_le > 0 AND NOT EXISTS (SELECT 1 FROM vietnam.kho_loai_tru t_ WHERE t_.kho = k_.name))`;
+    FROM dd_ty_le_ x_ JOIN vietnam.fact_order_line l_ ON l_.order_key = x_.k LEFT JOIN vietnam.dim_location k_ ON k_.location_key = l_.location_key
+    WHERE NOT EXISTS (SELECT 1 FROM vietnam.kho_loai_tru t_ WHERE t_.kho = k_.name))`;
   let s = sql;
   if (/revenue/.test(s)) s = s.replace(RE_DT, () => dt);
   // Câu dài nhiều phần thì chỉ phần nằm giữa hai dấu TC_TU, TC_DEN ghép hàng trả, phần khác khỏi nặng thêm.
-  const ghepTra = (x) => x.replace(RE_DON, () => lapDon(true)).replace(RE_CT, () => `(SELECT ${COT_CT.join(', ')} FROM vietnam.mv_fact_don_hang_ct UNION ALL SELECT ${COT_CT.map((c) => COT_CT_TRA[c] || 'NULL').join(', ')} FROM tra_dong_ r_)`)
+  // Đơn thường thì khỏi dò danh sách hàng trả và ngược lại (mã dòng trả luôn có «~TRA»).
+  const chiaTra = (x) => x.replace(/\bcth\.order_id = (\w+)\.order_id/g, (m, o) => `${m} AND cth.cua_tra_ = (${o}.order_id LIKE '%~TRA%')`);
+  const ghepTra = (x) => chiaTra(x).replace(RE_DON, () => lapDon(true)).replace(RE_CT, () => `(SELECT ${COT_CT.join(', ')}, false AS cua_tra_ FROM vietnam.mv_fact_don_hang_ct UNION ALL SELECT ${COT_CT.map((c) => COT_CT_TRA[c] || 'NULL').join(', ')}, true FROM tra_dong_ r_)`)
       .replace(RE_TY_LE, () => `(SELECT order_id, rev_all, rev_ok FROM vietnam.mv_order_dt_clean UNION ALL SELECT order_id, rev_all, rev_ok FROM tra_ty_le_ r_)`);
   if (coDongTra) {
     s = s.includes(TC_TU) ? s.split(TC_TU).map((x, i) => {
@@ -396,11 +420,20 @@ function thayBang(sql, bang, bangHoan, bangTc, bangChot, bangTra) {
       const [trong, ...ngoai] = x.split(TC_DEN);
       return ghepTra(trong) + ngoai.join(TC_DEN);
     }).join('') : ghepTra(s);
-    const dau = `WITH tra_don_ AS MATERIALIZED ${bangTra.don}, tra_dong_ AS MATERIALIZED ${bangTra.dong}, tra_ty_le_ AS MATERIALIZED ${bangTra.tyLe}`;
-    s = /^\s*WITH\s/i.test(s) ? s.replace(/^\s*WITH\s/i, () => dau + ', ') : `${dau} ${s}`;
+    s = themWith(s, `tra_don_ AS MATERIALIZED ${bangTra.don}, tra_dong_ AS MATERIALIZED ${bangTra.dong}, tra_ty_le_ AS MATERIALIZED ${bangTra.tyLe}`);
   }
+  // Lọc theo ngày giao gốc và «không bị loại» (cùng nghĩa với ngay_thanh_cong) để database dùng được chỉ mục và ước đúng số đơn.
+  s = s.replace(/(?<!FILTER \(WHERE )\b(\w+)\.ngay_thanh_cong (BETWEEN \$\d+::date AND \$\d+::date)/g, (x, t, k) => `(${t}.ngay_tc_goc ${k} AND ${t}.tc_giu)`);
   if (RE_COT_DON.test(s)) s = s.replace(RE_DON, () => lapDon(false));
-  return s.replace(RE_TAM, () => bang);
+  s = s.replace(RE_TAM, () => 'dd_tam_');
+  const bang = { ...kq.tra1, ...kh.tc };
+  const cot = Object.keys(bang).filter((c) => s.includes(o_(c)));
+  const phan = [
+    cot.length && `dd_ AS MATERIALIZED (SELECT ${cot.map((c) => `${bang[c]} AS ${c}`).join(', ')})`,
+    /\bdd_ty_le_\b/.test(s) && `dd_ty_le_ AS MATERIALIZED ${kq.sqlTyLe}`,
+    /\bdd_tam_\b/.test(s) && `dd_tam_ AS MATERIALIZED ${kq.sql}`,
+  ].filter(Boolean);
+  return phan.length ? themWith(s, phan.join(', ')) : s;
 }
 
 module.exports = { canApDung, khoangNgay, thayBang, layDonDoi, tinhTru, tinhTruChot, maDonCu, SQL_COC_TRA_HET, FILE_COC, FILE_TRA };

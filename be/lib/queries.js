@@ -6154,6 +6154,8 @@ async function pheoDoanhThu(q) {
         : doTheo === 'nhom_don'
           ? (hasSlice ? `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date` : nhomTcPred)
           : sqlTcEventPred('o');
+    // Nối thêm chuỗi rỗng của mã đơn để database lọc đơn theo ngày trước, rồi mới soi tên / loại từng mã (không soi cả 200 nghìn dòng).
+    const maSauDon = 'ct.spu_key || left(o.order_id, 0)';
     const chotSpuCte =
       doTheo === 'nhom_don' || hasSlice
         ? `
@@ -6169,7 +6171,7 @@ async function pheoDoanhThu(q) {
           FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
           JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
           ${sqlJoinOrderDtClean('o')}
-          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ${maSauDon}
           WHERE o.ngay BETWEEN $1::date AND $2::date ${whereSpuO}
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
             ${notDichVuDt('d')}
@@ -6202,7 +6204,7 @@ async function pheoDoanhThu(q) {
           FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
           JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
           ${sqlJoinOrderDtClean('o')}
-          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ${maSauDon}
           WHERE ${xuatSpuPred} ${whereSpuO}
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
             ${notDichVuDt('d')}
@@ -6220,7 +6222,7 @@ async function pheoDoanhThu(q) {
           FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
           JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
           ${sqlJoinOrderDtClean('o')}
-          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ${maSauDon}
           WHERE ${tcSpuPred} ${whereSpuO}
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
             ${notDichVuDt('d')}
@@ -6238,7 +6240,7 @@ async function pheoDoanhThu(q) {
           FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
           JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
           ${sqlJoinOrderDtClean('o')}
-          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ${maSauDon}
           WHERE ${sqlHoanAllTrongKyPred('o', '$1', '$2')} ${whereSpuO}
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''
             ${notDichVuDt('d')}
@@ -6252,7 +6254,7 @@ async function pheoDoanhThu(q) {
           SELECT ct.spu_key, o.order_id
           FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
           JOIN ${fq('fact_don_hang_moi_nhat')} o ON o.order_id = ct.order_id
-          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ct.spu_key
+          LEFT JOIN ${fq('dim_spu')} d ON d.spu_key = ${maSauDon}
           WHERE o.ngay BETWEEN $1::date AND $2::date ${whereSpuO}
             AND ${sqlDonChoHangPred('o')}
             AND ct.spu_key IS NOT NULL AND btrim(ct.spu_key) <> ''

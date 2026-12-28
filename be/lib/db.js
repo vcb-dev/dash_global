@@ -151,13 +151,19 @@ function compactParams(sql, params) {
  * Pooler Supabase ép extra_float_digits=0 (15 chữ số) — Prisma đọc float nhị phân đủ 17 chữ số.
  * SET LOCAL trong transaction ngắn để số trả về khớp Prisma tuyệt đối.
  */
+// Câu đã ghép quy tắc đơn đổi / trả (donDoi.js): database hay ước thiếu số đơn rồi so từng cặp dòng trong bộ nhớ, rất chậm.
+const RE_CAU_DON_DOI = /^WITH (dd_|tra_)/;
+
 async function pgQuery(sql, params) {
   const c = await getPgPool().connect();
   let broken = false;
+  let daTra = false;
   try {
-    await c.query('BEGIN READ ONLY; SET LOCAL extra_float_digits = 3');
+    await c.query(`BEGIN READ ONLY; SET LOCAL extra_float_digits = 3${RE_CAU_DON_DOI.test(sql) ? '; SET LOCAL enable_material = off' : ''}`);
     const r = await c.query(sql, params);
-    await c.query('COMMIT');
+    // Chỉ đọc: có kết quả là trả luôn, COMMIT chạy nốt phía sau (bớt một lượt đi về mỗi câu).
+    daTra = true;
+    c.query('COMMIT').then(() => c.release(), () => c.release(true));
     return r.rows;
   } catch (e) {
     try {
@@ -167,7 +173,7 @@ async function pgQuery(sql, params) {
     }
     throw e;
   } finally {
-    c.release(broken);
+    if (!daTra) c.release(broken);
   }
 }
 
@@ -227,7 +233,7 @@ async function dbQuery(sql, params) {
   if (!donDoi.canApDung(sql)) return dbQueryGoc(sql, params);
   const kq = await donDoi.layDonDoi(async (s, p) => (await dbQueryGoc(s, p)).rows, currentProject());
   const kh = kq.theoNgay(donDoi.khoangNgay(sql, params));
-  return dbQueryGoc(donDoi.thayBang(sql, kq.sql, kq.sqlHoan, kh.tc, kq.sqlChot, kh.tra), params);
+  return dbQueryGoc(donDoi.thayBang(sql, kq, kh), params);
 }
 
 async function dbQueryGoc(cau, params) {
