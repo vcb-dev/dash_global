@@ -4816,18 +4816,31 @@ async function phanTichDoanhThu(q) {
     // Lý do nối theo mã đơn POS (Global) hoặc mã đơn trong Sapo (Việt Nam, Đồ da), kèm ô lý do có sẵn trên đơn.
     const khoaLyDo = `(${currentSchema() === 'global' ? 'o.order_id' : 'o.system_id'} || '|' || coalesce(o.ly_do_tra,''))`;
     // Đơn hoàn — gom theo SPU (không cần mã đơn, FE: spu_hoan_rows); bỏ hộp, khăn lau, nước rửa, dịch vụ
+    // Sapo đưa số lượng, tiền của món đã trả về 0: lấy số lượng lúc đặt, chia tiền khách trả của cả đơn theo giá từng món.
+    const laSapo = currentSchema() !== 'global';
+    const dongHoan = laSapo
+        ? `(SELECT fo.order_name AS order_id, ol.sku, ol.spu AS spu_key, ol.title AS ten_san_pham,
+                   coalesce(ol.quantity_goc, ol.quantity, 0) AS so_luong,
+                   coalesce(ol.quantity_goc, ol.quantity, 0) * coalesce(ol.price,0)
+                     / nullif(sum(coalesce(ol.quantity_goc, ol.quantity, 0) * coalesce(ol.price,0)) OVER (PARTITION BY ol.order_key), 0) AS phan
+            FROM ${fq('fact_order')} fo JOIN ${fq('fact_order_line')} ol ON ol.order_key = fo.order_key
+            WHERE fo.order_name IN (SELECT o.order_id FROM ${fq('fact_don_hang_moi_nhat')} o WHERE ${sqlHoanTrongKyPred('o', '$1', '$2')}))`
+        : fq('fact_don_hang_ct_moi_nhat');
+    const tienHoan = laSapo
+        ? 'coalesce(sum(o.tong_sau_giam * ct.phan),0)::float'
+        : 'coalesce(sum(ct.so_luong * coalesce(ct.gia_niem_yet,0) - coalesce(ct.tong_giam_dong,0)),0)::float';
     const mkDonHoanRows = () => dbQuery(
         `
         SELECT coalesce(nullif(btrim(ct.spu_key),''), nullif(btrim(ct.sku),''), '(trống)') AS spu,
                max(coalesce(nullif(btrim(ct.ten_san_pham),''),'')) AS ten,
                count(DISTINCT o.order_id)::int AS so_don,
                coalesce(sum(ct.so_luong),0)::float AS so_luong,
-               coalesce(sum(ct.so_luong * coalesce(ct.gia_niem_yet,0) - coalesce(ct.tong_giam_dong,0)),0)::float AS tong_tien,
+               ${tienHoan} AS tong_tien,
                max(${sqlNgayHoan('o')})::text AS ngay,
                string_agg(DISTINCT coalesce(nullif(btrim(o.kho),''),'—'), ', ') AS kho,
                array_agg(DISTINCT ${khoaLyDo}) AS ds_don
         FROM ${fq('fact_don_hang_moi_nhat')} o
-        JOIN ${fq('fact_don_hang_ct_moi_nhat')} ct ON ct.order_id = o.order_id
+        JOIN ${dongHoan} ct ON ct.order_id = o.order_id
         LEFT JOIN ${fq('dim_spu')} dsl ON dsl.spu_key = ct.spu_key
         WHERE ${sqlHoanTrongKyPred('o', '$1', '$2')} ${khoO}
           AND (${sqlGiuDtPred('ct.spu_key', 'dsl.ten_san_pham')} OR ${sqlSlHangBanPred('ct', 'dsl')})

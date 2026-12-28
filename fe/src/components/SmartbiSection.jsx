@@ -318,7 +318,6 @@ export default function SmartbiSection({ from, to, enabled = true }) {
     <div className="sbi-section page-stack">
       <div className="card sbi-channel-card">
         <h2>Δ DT so kỳ trước — theo kênh</h2>
-        <p className="muted sbi-card-hint">Kênh nào kéo doanh thu đi xuống / bù đắp</p>
         <ChannelDeltaChart from={from} to={to} />
       </div>
       <div className="grid-2 sbi-row">

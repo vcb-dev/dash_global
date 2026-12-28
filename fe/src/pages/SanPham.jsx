@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, peekApi } from '../lib/api';
+import { getCurrentProject, api, peekApi } from '../lib/api';
 import { useChartFilter } from '../lib/chartFilter';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
@@ -10,6 +10,7 @@ import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import { tipMaTrungGian, subMaTrungGian } from '../lib/maTrungGian';
 import SparkKpi from '../components/SparkKpi';
+import KpiGhiChu from '../components/KpiGhiChu';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const PK_COLORS = {
@@ -209,6 +210,7 @@ function SanPham({ filters, project }) {
 
   const k = data.kpi || {};
   const trend = data.trend || {};
+  const laDoDa = getCurrentProject() === 'do_da';
   const compareHint = data.compare_label || trend.label || 'cùng kỳ tháng trước';
   const dtChot = tongQuan?.kpi?.dt;
   const pctSpu = pctVsPrev(k.so_spu, k.so_spu_truoc);
@@ -222,7 +224,7 @@ function SanPham({ filters, project }) {
   return (
     <div className="page-stack sp-page page-refetch-host">
       <RefetchOverlay show={refreshing || dangTaiTq} />
-      <div className="kpi-row kpi-row-5">
+      <div className={`kpi-row kpi-row-${laDoDa ? 4 : 5}`}>
         <SparkKpi
           label="DT chốt"
           tip="Trùng với DT chốt ở Tổng quan, gồm cả DT mã trung gian. Các bảng, biểu đồ bên dưới chỉ chia phần đã có mã sản phẩm (không gồm mã trung gian)."
@@ -242,15 +244,17 @@ function SanPham({ filters, project }) {
           spark={trend.so_spu?.spark || []}
           compareHint={compareHint}
         />
-        <Kpi
-          label="DT mã trung gian"
-          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Đã nằm trong DT chốt, không nằm trong các bảng, biểu đồ bên dưới.")}
-          hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
-          sub={subMaTrungGian(k.dt_trung_gian_ct)}
-          icon={Ico.tag}
-          tone="warn"
-          value={fmt.money(k.dt_trung_gian)}
-        />
+        {laDoDa ? null : (
+          <Kpi
+            label="DT mã trung gian"
+            tip={tipMaTrungGian(k.dt_trung_gian_ct, "Đã nằm trong DT chốt, không nằm trong các bảng, biểu đồ bên dưới.")}
+            hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
+            sub={subMaTrungGian(k.dt_trung_gian_ct)}
+            icon={Ico.tag}
+            tone="warn"
+            value={fmt.money(k.dt_trung_gian)}
+          />
+        )}
         <SparkKpi
           label="DT XIVANGVANG"
           tip="Đã gồm trong DT chốt."
@@ -312,6 +316,7 @@ function SanPham({ filters, project }) {
           ) : null}
         </div>
       </div>
+      <KpiGhiChu label={compareHint} />
 
       <div className="grid-2">
         <div className="card sp-pk-card">

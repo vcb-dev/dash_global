@@ -54,6 +54,17 @@ function moneyTip(v) {
   return fmt.moneyFull(v);
 }
 
+/** Màn điện thoại (cùng mốc 640px với index.css); máy tính giữ nguyên biểu đồ. */
+const hep = () => window.matchMedia('(max-width: 640px)').matches;
+/** Tên dài thì ngắt dòng: «Mã trung gian» → «Mã trung» / «gian». */
+const xuongDong = (ten, toiDa) =>
+  String(ten ?? '').split(' ').reduce((ds, tu) => {
+    const cuoi = ds[ds.length - 1];
+    if (cuoi && `${cuoi} ${tu}`.length <= toiDa) ds[ds.length - 1] = `${cuoi} ${tu}`;
+    else ds.push(tu);
+    return ds;
+  }, []);
+
 export function destroyChart(canvas) {
   if (canvas?._chart) {
     canvas._chart.destroy();
@@ -279,6 +290,7 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
         const pct = shares[ctx.dataIndex];
         const money = moneyShort(v);
         if (pct == null) return money;
+        if (hep() && amounts.length > 5) return `${Number(pct).toFixed(1)}%`; // điện thoại nhiều cột: chỉ ghi %, bấm vào cột để xem tiền
         return `${money}\n${Number(pct).toFixed(1)}%`;
       },
     },
@@ -309,7 +321,9 @@ export function barLineShare(canvas, labels, values, sharePcts, opts = {}) {
   const scales = {
     x: {
       grid: { display: false },
-      ticks: { color: '#5b6b7a', font: { size: 11, weight: '600' }, maxRotation: 0 },
+      ticks: hep()
+        ? { color: '#5b6b7a', font: { size: 9, weight: '600' }, maxRotation: 0, autoSkip: false, callback: (_v, i) => xuongDong(labels[i], labels.length > 5 ? 7 : 9) }
+        : { color: '#5b6b7a', font: { size: 11, weight: '600' }, maxRotation: 0 },
       border: { display: false },
     },
     y: {
@@ -408,13 +422,16 @@ export function doughnut(canvas, labels, values, colors, opts = {}) {
         cutout: opts.cutout || (outside ? '62%' : '52%'),
         layout: {
           padding: outside
-            ? { top: 18, right: opts.hideLegend ? 10 : 6, bottom: 18, left: 10 }
+            ? hep() && !opts.hideLegend
+              ? { top: 18, right: 64, bottom: 2, left: 64 }
+              : { top: 18, right: opts.hideLegend ? 10 : 6, bottom: 18, left: 10 }
             : { top: 2, right: opts.hideLegend ? 2 : 4, bottom: 2, left: 2 },
         },
         plugins: basePlugins({
           legend: {
             display: !opts.hideLegend,
-            position: 'right',
+            position: outside && hep() ? 'bottom' : 'right',
+            title: { display: outside && hep(), text: ' ', font: { size: 14 } }, // chừa chỗ cho nhãn dưới donut
             align: 'center',
             onClick: (_e, item) => {
               if (!opts.onClick) return;
@@ -613,7 +630,8 @@ export function multiLine(canvas, labels, series, opts = {}) {
               font: { size: 10 },
               maxRotation: 0,
               autoSkip: true,
-              maxTicksLimit: dense ? 12 : 20,
+              maxTicksLimit: hep() ? 7 : dense ? 12 : 20,
+              ...(hep() && { callback: (_v, i) => String(labels[i]).replace(/^\d{4}-(\d\d)-(\d\d)$/, '$2/$1') }),
             },
             border: { display: false },
           },

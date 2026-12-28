@@ -5,6 +5,7 @@ import { fmt } from '../lib/format';
 import BadgePk from '../components/BadgePk';
 import DataTable from '../components/DataTable';
 import SparkKpi from '../components/SparkKpi';
+import KpiGhiChu from '../components/KpiGhiChu';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const PK_ORDER = ['Bán chạy', 'Bán thường', 'Bán chậm', 'Tồn xấu', 'Hàng mới'];
@@ -262,6 +263,7 @@ function TonKho({ filters }) {
           compareHint={compareHint}
         />
       </div>
+      <KpiGhiChu label={compareHint} />
 
       <div className={`tk-pk-row${gop ? ' gop' : ''}`}>
       <div className="card tk-matrix-card">

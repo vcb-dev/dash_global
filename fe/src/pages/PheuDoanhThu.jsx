@@ -8,6 +8,7 @@ import DataTable from '../components/DataTable';
 import FunnelVisual from '../components/FunnelVisual';
 import PheuBridgeWaterfall, { PheuBridgeOrders } from '../components/PheuBridgeWaterfall';
 import SparkKpi from '../components/SparkKpi';
+import KpiGhiChu from '../components/KpiGhiChu';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 const TUOI_LABEL = {
@@ -395,7 +396,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       <RefetchOverlay show={refreshing} />
       <div className="kpi-row kpi-row-3 pheo-kpis">
         <SparkKpi
-          label="Doanh thu chốt"
+          label={<><span className="chu-dai">Doanh thu</span><span className="chu-gon">DT</span> chốt</>}
           tip="Theo ngày tạo đơn, để nguyên lúc chốt, không trừ đơn hủy / hoàn (riêng đơn TikTok Shop, Shopee Việt Nam hủy khi chưa gửi thì không tính), đơn đổi hàng chỉ tính đơn mới. Không tính hộp và dịch vụ."
           icon="▦"
           value={fmt.money(k.dt_chot)}
@@ -407,7 +408,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Doanh thu xuất"
+          label={<><span className="chu-dai">Doanh thu</span><span className="chu-gon">DT</span> xuất</>}
           tip={
             isPhatSinh
               ? `${TIP_PHAT_SINH} Mọi đơn đã rời kho, không trừ đơn hoàn; khách đổi hàng thì tính cả hai lần xuất.`
@@ -423,7 +424,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           compareHint={compareHint}
         />
         <SparkKpi
-          label="Doanh thu thành công"
+          label={<><span className="chu-dai">Doanh thu</span><span className="chu-gon">DT</span> thành công</>}
           tip={
             isPhatSinh
               ? `${TIP_PHAT_SINH} Đơn đã Hoàn thành; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.`
@@ -440,6 +441,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           compareHint={compareHint}
         />
       </div>
+      <KpiGhiChu label={compareHint} />
 
       <div className="grid-2 pheo-mid">
         <div className="card">

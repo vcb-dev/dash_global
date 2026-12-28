@@ -32,7 +32,6 @@ function PheuBridgeWaterfall({ bridge, filters }) {
   return (
     <div className="card pheo-bridge">
       <h2>Cầu nối Xuất → Thành công</h2>
-      <p className="muted pheo-bridge-hint">Bấm hàng để lọc KPI + xem danh sách SPU bên dưới</p>
       <div className="pheo-bridge-rows">
         {items.map((r) => {
           const w = Math.max(4, (Math.abs(Number(r.dt) || 0) / maxDt) * 100);

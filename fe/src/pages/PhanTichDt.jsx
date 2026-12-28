@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useApi } from '../lib/useApi';
-import { api, peekApi } from '../lib/api';
+import { api, peekApi, getCurrentProject } from '../lib/api';
 import { fmt } from '../lib/format';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
+import KpiGhiChu from '../components/KpiGhiChu';
 import SmartbiSection from '../components/SmartbiSection';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
@@ -147,7 +148,7 @@ function mergeHuyHoan(huy, hoan) {
 
 /** ΔDT = phần do số đơn + phần do TB đơn → phần lớn hơn là nguyên nhân chính. */
 /** Bảng hủy / hoàn gom theo SPU (không hiện mã đơn). */
-function spuHuyHoanCols(loai) {
+function spuHuyHoanCols(loai, coKho) {
   return [
     { key: 'spu', label: 'SPU', sort: true, search: true },
     { key: 'ten', label: 'Tên sản phẩm', search: true },
@@ -170,7 +171,9 @@ function spuHuyHoanCols(loai) {
     {
       key: 'tong_tien',
       label: 'Tiền',
-      tip: `Giá trị dòng SPU trong các đơn ${loai} (SL × giá niêm yết − giảm giá dòng).`,
+      tip: loai === 'hoàn' && !coKho
+        ? 'Tiền khách đã trả cho đơn, chia theo giá từng món.'
+        : `Giá trị dòng SPU trong các đơn ${loai} (SL × giá niêm yết − giảm giá dòng).`,
       className: 'num',
       sort: true,
       sortValue: (r) => r.tong_tien,
@@ -185,7 +188,8 @@ function spuHuyHoanCols(loai) {
         <span key={x.ly_do} className={x.ly_do === 'Chưa ghi lý do' ? 'muted' : ''}>{x.ly_do}: <b>{fmt.num(x.don)}</b></span>
       )),
     },
-    {
+    // Việt Nam, Đồ da gộp mọi kho nên không cần cột Kho
+    ...(coKho ? [{
       key: 'kho',
       label: 'Kho',
       render: (r) =>
@@ -193,7 +197,7 @@ function spuHuyHoanCols(loai) {
           .split(', ')
           .map((k) => khoShort(k))
           .join(', '),
-    },
+    }] : []),
     { key: 'ngay', label: 'Gần nhất', className: 'pt-ngay', sort: true, sortValue: (r) => r.ngay },
   ];
 }
@@ -416,6 +420,7 @@ function PhanTichDt({ filters, project }) {
           }}
         />
       </div>
+      <KpiGhiChu label={compareKpiLabel} />
 
       <div className="pt-huy-hoan">
         <div className="card">
@@ -424,7 +429,7 @@ function PhanTichDt({ filters, project }) {
             searchPlaceholder="Tìm SPU / tên…"
             wrapClassName="pt-detail"
             rows={vh.spu_hoan_rows || []}
-            columns={spuHuyHoanCols('hoàn')}
+            columns={spuHuyHoanCols('hoàn', getCurrentProject() === 'global')}
           />
         </div>
         <div className="card">
@@ -433,7 +438,7 @@ function PhanTichDt({ filters, project }) {
             searchPlaceholder="Tìm SPU / tên…"
             wrapClassName="pt-detail"
             rows={vh.spu_huy_rows || []}
-            columns={spuHuyHoanCols('hủy')}
+            columns={spuHuyHoanCols('hủy', getCurrentProject() === 'global')}
           />
         </div>
       </div>

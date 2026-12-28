@@ -10,6 +10,7 @@ import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import { tipMaTrungGian, subMaTrungGian } from '../lib/maTrungGian';
 import SparkKpi from '../components/SparkKpi';
+import KpiGhiChu from '../components/KpiGhiChu';
 import { TIP_TB_DON } from '../lib/tips';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
@@ -390,7 +391,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
   return (
     <div className="page-stack overview-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      <div className={`kpi-row kpi-row-${laDoDa ? 8 : 9} overview-kpi-exec`}>
+      <div className={`kpi-row kpi-row-${laDoDa ? 7 : 9} overview-kpi-exec`}>
         <SparkKpi
           label="Tổng SPU"
           tip="Sản phẩm có bán hoặc tồn trong kỳ (theo phân khúc bảng SPU bên dưới)."
@@ -441,15 +442,17 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           spark={trend.tb_don?.spark || []}
           compareHint={compareHint}
         />
-        <Kpi
-          label="DT mã trung gian"
-          tip={tipMaTrungGian(k.dt_trung_gian_ct, "Cảnh báo: doanh thu qua mã trung gian (SP mới / traffic, chưa gắn SPU) — đã nằm trong DT chốt.")}
-          hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
-          sub={subMaTrungGian(k.dt_trung_gian_ct)}
-          icon={Ico.money}
-          value={fmt.money(k.dt_trung_gian)}
-          tone="warn"
-        />
+        {laDoDa ? null : (
+          <Kpi
+            label="DT mã trung gian"
+            tip={tipMaTrungGian(k.dt_trung_gian_ct, "Cảnh báo: doanh thu qua mã trung gian (SP mới / traffic, chưa gắn SPU) — đã nằm trong DT chốt.")}
+            hoverTitle={k.dt_trung_gian_ct ? tipMaTrungGian(k.dt_trung_gian_ct) : undefined}
+            sub={subMaTrungGian(k.dt_trung_gian_ct)}
+            icon={Ico.money}
+            value={fmt.money(k.dt_trung_gian)}
+            tone="warn"
+          />
+        )}
         <SparkKpi
           label="Tổng SL tồn"
           tip={`${laDoDa ? 'Tồn đồ da' : 'Tồn trang sức'} (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni. «Nhật có VAT» = POS «NHẬT BẢN CÓ VAT».`}
@@ -481,6 +484,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           />
         )}
       </div>
+      <KpiGhiChu label={compareHint} />
       <div className="grid-3 overview-top-charts">
         <div className="card">
           <h2>Giá trị hàng bán theo phân nhóm lượng bán</h2>
@@ -857,10 +861,6 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       {(m.ngoai_le || []).length ? (
         <div className="card overview-ngoai-le-card">
           <h2>Mã ngoại lệ vẫn tính ({fmt.num(m.ngoai_le.length)})</h2>
-          <p className="muted overview-ngoai-le-note">
-            Mã trông như bị loại nhưng vẫn tính: mã Q (đồ bạc mẫu, đá rời — cửa hàng không dán lại mã được) tính
-            doanh thu và tồn bình thường. Dòng đỏ: đá mới tạo mà mã không đầu G — báo phòng mua hàng.
-          </p>
           <DataTable
             rows={m.ngoai_le}
             rowClassName={(r) => (r.canh_bao ? 'row-canh-bao' : '')}
@@ -895,10 +895,6 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
       {(m.sai_nhom || []).length ? (
         <div className="card overview-ngoai-le-card">
           <h2>Mã nằm sai nhóm, vẫn tính ({fmt.num(m.sai_nhom.length)})</h2>
-          <p className="muted overview-ngoai-le-note">
-            Nhóm đang xếp theo chữ cái đầu của mã nên không khớp tên gọi. Các mã này vẫn tính đủ doanh thu, tồn và
-            phân khúc. Chỉ hiện mã còn tồn hoặc có bán trong kỳ; không gồm hộp, nước rửa, dịch vụ.
-          </p>
           <DataTable
             rows={m.sai_nhom}
             columns={[
