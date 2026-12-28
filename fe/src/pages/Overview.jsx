@@ -78,7 +78,12 @@ const Ico = {
   ),
 };
 
+const MAU_MA = ['#1e3a8a', '#0f766e', '#64748b'];
+const tyGon = (n) => `${fmt.num(n / 1e9, n % 1e9 ? 1 : 0)} tỷ`;
+
 function Overview({ filters, onOpenHangDangVeQuaHan }) {
+  const laDoDa = getCurrentProject() === 'do_da'; // file PO chưa có mã Đồ da
+  const tipTbDon = laDoDa ? 'DT chốt ÷ Số đơn trên KPI (không đếm đơn chỉ có hộp, bảo hành, dịch vụ)' : TIP_TB_DON;
   const applyChartFilter = useChartFilter();
   const { data, error, loading, refreshing } = useApi('/api/overview', filters);
   const [lookup, setLookup] = useState('');
@@ -239,6 +244,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
     return { labels: rows.map((r) => r.ma_cu_moi), values: rows.map((r) => r.dt) };
   }, [data?.byMa]);
 
+  const coMucTieu = Boolean(data?.muc_tieu?.muc_tieu);
   const drawMa = useCallback(
     (canvas) => {
       if (!maDonut.labels.length) return;
@@ -246,9 +252,10 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         canvas,
         maDonut.labels,
         maDonut.values,
-        ['#1e3a8a', '#0f766e', '#64748b'],
+        MAU_MA,
         {
           legendNamesOnly: true,
+          hideLegend: coMucTieu, // chú thích nằm ở cột mục tiêu để donut to hơn
           cutout: '52%',
           labelSize: 11,
           minLabelPct: 8,
@@ -256,7 +263,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         }
       );
     },
-    [maDonut, applyChartFilter]
+    [maDonut, applyChartFilter, coMucTieu]
   );
   const dayLine = useMemo(() => {
     const rows = data?.daily || [];
@@ -366,6 +373,12 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
 
   const k = data.kpi;
   const m = data.spuMeta || {};
+  const mt = data.muc_tieu; // chỉ Global có
+  const coMt = coMucTieu;
+  // Giữ tốc độ bán trung bình từ đầu tháng thì cả tháng được bao nhiêu
+  const mtDuKien = coMt
+    ? (mt.dt / Number(mt.den.slice(8, 10))) * new Date(Number(mt.thang.slice(0, 4)), Number(mt.thang.slice(5)), 0).getDate()
+    : 0;
   const trend = data.trend || {};
   const compareHint = trend.label || 'vs kỳ trước';
   const tonCompareHint = !data.ton_as_of_prev
@@ -377,7 +390,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
   return (
     <div className="page-stack overview-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      <div className="kpi-row kpi-row-9 overview-kpi-exec">
+      <div className={`kpi-row kpi-row-${laDoDa ? 8 : 9} overview-kpi-exec`}>
         <SparkKpi
           label="Tổng SPU"
           tip="Sản phẩm có bán hoặc tồn trong kỳ (theo phân khúc bảng SPU bên dưới)."
@@ -391,7 +404,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="DT chốt"
-          tip="Chốt sale: ngày tạo đơn; gồm trang sức, Xi vàng và mã trung gian (card TG là phần tách để cảnh báo). Thành công / Xuất — xem Phễu DT."
+          tip="Theo ngày tạo đơn, để nguyên lúc chốt, không trừ đơn hủy / hoàn (riêng đơn TikTok Shop, Shopee Việt Nam hủy khi chưa gửi thì không tính), đơn đổi hàng chỉ tính đơn mới; gồm trang sức, Xi vàng và mã trung gian (card TG là phần tách để cảnh báo). Thành công / Xuất — xem Phễu DT."
           icon={Ico.money}
           value={fmt.money(k.dt)}
           color="#5b4cdb"
@@ -410,7 +423,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="Số sản phẩm"
-          tip="Tổng số lượng SP bán trong kỳ (theo dòng đơn)."
+          tip="Tổng số lượng SP bán trong kỳ (theo dòng đơn), không tính đơn hủy / hoàn."
           icon={Ico.tag}
           value={fmt.num(k.sl)}
           color="#0f766e"
@@ -420,7 +433,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="TB/đơn"
-          tip={TIP_TB_DON}
+          tip={tipTbDon}
           icon={Ico.money}
           value={fmt.money(k.tb_don)}
           color="#0d9488"
@@ -439,7 +452,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="Tổng SL tồn"
-          tip={`Tồn trang sức (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni. «Nhật có VAT» = POS «NHẬT BẢN CÓ VAT».`}
+          tip={`${laDoDa ? 'Tồn đồ da' : 'Tồn trang sức'} (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni. «Nhật có VAT» = POS «NHẬT BẢN CÓ VAT».`}
           icon={Ico.box}
           value={fmt.num(tonSl)}
           color="#6366f1"
@@ -449,7 +462,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         />
         <SparkKpi
           label="Giá trị tồn"
-          tip={`Tồn trang sức (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni.`}
+          tip={`${laDoDa ? 'Tồn đồ da' : 'Tồn trang sức'} (ngày ${data.ton_as_of || data.to}); loại hộp/DV/bộ đo ni.`}
           icon={Ico.box}
           value={fmt.money(gtTon)}
           color="#7c3aed"
@@ -457,14 +470,16 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
           spark={trend.gt_ton?.spark || []}
           compareHint={tonCompareHint}
         />
-        <Kpi
-          label="Hàng đang về"
-          tip="Bấm để mở Hàng đang về — chỉ PO quá hạn."
-          value={fmt.num(k.hang_dang_ve)}
-          tone="ok"
-          icon={Ico.truck}
-          onClick={() => onOpenHangDangVeQuaHan?.()}
-        />
+        {laDoDa ? null : (
+          <Kpi
+            label="Hàng đang về"
+            tip="Bấm để mở Hàng đang về — chỉ PO quá hạn."
+            value={fmt.num(k.hang_dang_ve)}
+            tone="ok"
+            icon={Ico.truck}
+            onClick={() => onOpenHangDangVeQuaHan?.()}
+          />
+        )}
       </div>
       <div className="grid-3 overview-top-charts">
         <div className="card">
@@ -473,7 +488,39 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
         </div>
         <div className="card overview-ma-card">
           <h2>Tỷ trọng mã cũ và mã mới</h2>
-          <ChartCanvas draw={drawMa} />
+          {coMt ? (
+            <div className="ma-muc-tieu">
+              <ChartCanvas draw={drawMa} />
+              <div className="ma-cot-phai">
+                <div className="ma-chu-thich">
+                  {maDonut.labels.map((ten, i) => (
+                    <button key={ten} type="button" onClick={() => applyChartFilter({ ma_cu_moi: ten })}>
+                      <i style={{ background: MAU_MA[i] }} />
+                      {ten}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  className={`muc-tieu${mtDuKien >= mt.muc_tieu ? '' : ' muc-tieu-hut'}`}
+                  title="DT chốt từ mùng 1 đến ngày cuối bộ lọc, so với mục tiêu cả tháng. Dự kiến = trung bình mỗi ngày × số ngày của tháng; đủ mục tiêu thì xanh, không đủ thì đỏ. Lọc Kho thì lấy mục tiêu của thị trường đó; không đổi theo lọc phân khúc, phân nhóm, mã."
+                >
+                  <div className="muc-tieu-so">{fmt.money(mt.dt)}</div>
+                  <div>
+                    Mục tiêu T{Number(mt.thang.slice(5))}: {tyGon(mt.muc_tieu)}
+                  </div>
+                  <div className="muc-tieu-thanh">
+                    <span style={{ width: `${Math.min(100, Math.max(0, (mt.dt / mt.muc_tieu) * 100))}%` }} />
+                  </div>
+                  <div>
+                    <b>{fmt.pct(mt.ty_le)}</b> mục tiêu
+                  </div>
+                  <div className="muc-tieu-phu">Dự kiến: {fmt.money(mtDuKien)}</div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <ChartCanvas draw={drawMa} />
+          )}
         </div>
         <div className="card">
           <h2>Doanh thu theo ngày</h2>
@@ -621,7 +668,7 @@ function Overview({ filters, onOpenHangDangVeQuaHan }) {
               {
                 key: 'tb_don',
                 label: 'TB/đơn',
-                tip: TIP_TB_DON,
+                tip: tipTbDon,
                 className: 'num',
                 sort: true,
                 sortValue: (r) => r.tb_don,

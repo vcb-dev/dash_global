@@ -7,6 +7,7 @@
  *   Tên trùng ở cả hai team → không gán, liệt kê ở kenh_chua_ro.
  */
 const { dbQuery } = require('./db');
+const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 const { thongTinSpu } = require('./anhSpu');
 const { themKenh } = require('./maTraffic');
 const { dvKenh, DV_THAI, DV_NHAT } = require('./donVi');
@@ -21,7 +22,6 @@ const LA_HOP = `(upper(left(btrim(coalesce(x.spu_key,'')),2)) IN ('HK','H0') OR 
 // Dòng không gắn mã, nước rửa bạc, bộ đo ni: POS không tính vào doanh thu → tiền bỏ để khớp trang Tổng quan.
 const KHONG_TIEN = `(${LA_HOP} OR x.spu_key IN ('KHONG_XAC_DINH','NRB001','C500391'))`;
 const LA_DV = `coalesce(d.phan_khuc,'') = 'Dịch vụ/Đặt hàng'`;
-const DON_OK = `o.trang_thai_ten NOT IN ('canceled','returned')`;
 
 function teamCuaKenh(id, ten) {
   const ds = dvKenh(id, ten);
@@ -98,7 +98,7 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
       `SELECT (x.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('x.kho')} AS dv, x.spu_key, d.ten_san_pham,
               (${KHONG_TIEN} OR ${LA_DV}) AS la_phu,
               sum(x.so_luong)::float AS sl, sum(x.don_chot)::float AS don, sum(x.order_revenue_vnd)::float AS dt
-       FROM global.fact_doanh_thu_moi_nhat x
+       FROM ${SQL_DT_CHOT_GLOBAL} x
        LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
        WHERE (x.ngay BETWEEN $1::date AND $2::date OR x.ngay BETWEEN $3::date AND $4::date)
          AND ($5::text IS NULL OR upper(x.spu_key) = $5)
@@ -106,9 +106,9 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
       [from, to, prevFrom, prevTo, loc]
     ),
     dbQuery(
-      `SELECT (o.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('o.kho')} AS dv, count(*)::int AS don
+      `SELECT (o.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('o.kho')} AS dv, count(*) FILTER (WHERE o.dem_don)::int AS don
        FROM global.fact_don_hang_moi_nhat o
-       WHERE (o.ngay BETWEEN $1::date AND $2::date OR o.ngay BETWEEN $3::date AND $4::date) AND ${DON_OK}
+       WHERE (o.ngay BETWEEN $1::date AND $2::date OR o.ngay BETWEEN $3::date AND $4::date)
          AND EXISTS (
            SELECT 1 FROM global.fact_don_hang_ct_moi_nhat x LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
            WHERE x.order_id = o.order_id AND ($5::text IS NULL OR x.so_luong > 0) AND NOT ${LA_QUA} AND ($5::text IS NULL OR upper(x.spu_key) = $5))
@@ -117,20 +117,20 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
     ),
     dbQuery(
       `WITH l AS (
-         SELECT o.order_id, ${sqlDv('o.kho')} AS dv, coalesce(nullif(o.kenh,''),'Không rõ kênh') AS kenh, o.tong_sau_giam AS tien,
+         SELECT o.order_id, ${sqlDv('o.kho')} AS dv, coalesce(nullif(o.kenh,''),'Không rõ kênh') AS kenh, o.tien_goc AS tien, o.dem_don,
                 ${LA_QUA} AS qua, ${KHONG_TIEN} AS khong_tien, ($5::text IS NULL OR upper(x.spu_key) = $5) AS trung,
                 greatest(x.so_luong * coalesce(x.gia_niem_yet,0) - coalesce(x.tong_giam_dong,0), 0) AS gt
          FROM global.fact_don_hang_moi_nhat o
          JOIN global.fact_don_hang_ct_moi_nhat x ON x.order_id = o.order_id
          LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
-         WHERE o.ngay BETWEEN $1::date AND $2::date AND ${DON_OK} AND ($5::text IS NULL OR x.so_luong > 0)
+         WHERE o.ngay BETWEEN $1::date AND $2::date AND ($5::text IS NULL OR x.so_luong > 0)
            AND $3::date IS NOT NULL AND $4::date IS NOT NULL
        ), g AS (
-         SELECT order_id, dv, kenh, tien, sum(gt) AS tong, coalesce(sum(gt) FILTER (WHERE trung AND NOT khong_tien), 0) AS phan,
+         SELECT order_id, dv, kenh, tien, dem_don, sum(gt) AS tong, coalesce(sum(gt) FILTER (WHERE trung AND NOT khong_tien), 0) AS phan,
                 bool_or(trung AND NOT qua) AS co
-         FROM l GROUP BY 1, 2, 3, 4
+         FROM l GROUP BY 1, 2, 3, 4, 5
        )
-       SELECT dv, kenh, count(*)::int AS don,
+       SELECT dv, kenh, count(*) FILTER (WHERE dem_don)::int AS don,
               coalesce(sum(CASE WHEN tong > 0 THEN tien * phan / tong ELSE 0 END), 0)::float AS dt
        FROM g WHERE co GROUP BY 1, 2 ORDER BY dt DESC`,
       [from, to, prevFrom, prevTo, loc]

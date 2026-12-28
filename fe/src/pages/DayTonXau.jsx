@@ -98,7 +98,7 @@ function DayTonXau({ filters, project, onSnapChange, onStatusChange }) {
   const [chonKho, setChonKho] = useState(null);
   const [chuaVideo, setChuaVideo] = useState(false);
 
-  const isVn = project === 'vietnam';
+  const isVn = project !== 'global'; // Đồ da tính như Việt Nam
   // Chỉ VN: đơn cross-sell có đẩy được tồn xấu không (theo tag đơn Sapo).
   const [xem, setXem] = useState('ma');
   const xemCross = isVn && xem === 'cross';

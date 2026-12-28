@@ -28,7 +28,7 @@ export class ApiService {
         user && user.projects && user.projects.length
           ? user.projects
           : user
-            ? Array.from(ALLOWED_SCHEMAS)
+            ? auth.ALL_PROJECTS
             : [],
       defaultProject: user ? resolveProject({}, user) : null,
     };
@@ -108,7 +108,7 @@ export class ApiService {
       ['/api/hanh-dong', { from, to }],
     ];
     // Nguồn ngoài đã có cache riêng (Sheet 10', Sapo 30') nên hâm không tăng lượt gọi.
-    targets.push(['/api/dvkd', { from, to }]);
+    if (project !== 'do_da') targets.push(['/api/dvkd', { from, to }]);
     // Chỉ VN có trang này (FE ẩn ở Global).
     if (project === 'vietnam') targets.push(['/api/du-kien-nhap', { from, to }]);
     return targets;

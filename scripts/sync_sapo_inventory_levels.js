@@ -36,7 +36,8 @@ async function fetchLevelsForLocation(base, auth, locationId) {
   const locs = locData.locations || [];
   console.log(`[sapo] ${locs.length} locations`);
 
-  const invRows = [];
+  // Tồn trên Sapo đổi lúc đang lật trang thì 1 dòng có thể về 2 lần → giữ dòng sau cùng.
+  const byKey = new Map();
   for (const loc of locs) {
     const lid = loc.id;
     const levels = await fetchLevelsForLocation(base, auth, lid);
@@ -47,8 +48,9 @@ async function fetchLevelsForLocation(base, auth, locationId) {
       const cost = Number(lv.cost_price ?? lv.cost);
       const on = Number.isFinite(onHand) ? onHand : null;
       const cp = Number.isFinite(cost) && cost > 0 ? cost : null;
-      invRows.push({
-        inventory_key: `${lid}|${itemId}|${today}`,
+      const key = `${lid}|${itemId}|${today}`;
+      byKey.set(key, {
+        inventory_key: key,
         snapshot_date: today,
         location_key: lid,
         inventory_item_id: itemId,
@@ -67,6 +69,7 @@ async function fetchLevelsForLocation(base, auth, locationId) {
     await sleep(400);
   }
 
+  const invRows = [...byKey.values()];
   console.log(`[sapo] total inventory rows ${invRows.length}`);
 
   const c = new Client({ connectionString: DB_URL, ssl: { rejectUnauthorized: false } });
@@ -88,6 +91,8 @@ async function fetchLevelsForLocation(base, auth, locationId) {
       'cost_price',
       'inventory_value',
     ];
+    // Ghi trọn gói: lỗi giữa chừng thì không để lại bản chụp thiếu kho.
+    await c.query('BEGIN');
     let n = 0;
     for (let i = 0; i < invRows.length; i += 1500) {
       const res = await c.query(
@@ -105,6 +110,7 @@ async function fetchLevelsForLocation(base, auth, locationId) {
       );
       n += res.rowCount || 0;
     }
+    await c.query('COMMIT');
     const sum = (
       await c.query(
         `SELECT snapshot_date::text, count(*)::int AS dong,

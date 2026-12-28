@@ -37,12 +37,24 @@ const DEFAULT_SCHEMA = ENV.DB_SCHEMA || 'global';
 const ALLOWED_SCHEMAS = new Set(
   String(ENV.ALLOWED_SCHEMAS || 'global,vietnam').split(',').map((s) => s.trim()).filter(Boolean)
 );
+/**
+ * Thị trường Đồ da (schema do_da) cùng nguồn Sapo, cùng cách tính với Việt Nam: currentSchema() trả 'vietnam' để dùng chung
+ * mọi nhánh tính, còn câu SQL được đổi «vietnam.» → «do_da.» ngay trước khi chạy. Cần biết đúng thị trường thì gọi currentProject().
+ */
+const DO_DA = 'do_da';
+ALLOWED_SCHEMAS.add(DO_DA);
 const donDoi = require('./donDoi');
+const donDoiGlobal = require('./donDoiGlobal');
+const tepDuLieu = require('./tepDuLieu');
 const reqCtx = new AsyncLocalStorage();
 
-function currentSchema() {
+function currentProject() {
   const s = reqCtx.getStore() && reqCtx.getStore().schema;
   return s && ALLOWED_SCHEMAS.has(s) ? s : DEFAULT_SCHEMA;
+}
+function currentSchema() {
+  const p = currentProject();
+  return p === DO_DA ? 'vietnam' : p;
 }
 function runWithSchema(schema, fn) {
   const s = ALLOWED_SCHEMAS.has(schema) ? schema : DEFAULT_SCHEMA;
@@ -207,12 +219,19 @@ function isTransientDbErr(e) {
 
 /** Doanh thu VN: bỏ phí ship, đơn đổi hàng chỉ tính phần khách trả thêm, đơn đã trả hết hàng là đơn hoàn — đặt ở đây để mọi trang dùng chung. */
 async function dbQuery(sql, params) {
+  await tepDuLieu.capNhat(async (s, p) => (await dbQueryGoc(s, p)).rows);
+  if (donDoiGlobal.canApDung(sql)) {
+    const g = await donDoiGlobal.lay(async (s, p) => (await dbQueryGoc(s, p)).rows);
+    return dbQueryGoc(donDoiGlobal.thayBang(sql, g.sql), params);
+  }
   if (!donDoi.canApDung(sql)) return dbQueryGoc(sql, params);
-  const kq = await donDoi.layDonDoi(async (s, p) => (await dbQueryGoc(s, p)).rows);
-  return dbQueryGoc(donDoi.thayBang(sql, kq.sql, kq.sqlHoan), params);
+  const kq = await donDoi.layDonDoi(async (s, p) => (await dbQueryGoc(s, p)).rows, currentProject());
+  const kh = kq.theoNgay(donDoi.khoangNgay(sql, params));
+  return dbQueryGoc(donDoi.thayBang(sql, kq.sql, kq.sqlHoan, kh.tc, kq.sqlChot, kh.tra), params);
 }
 
-async function dbQueryGoc(sql, params) {
+async function dbQueryGoc(cau, params) {
+  const sql = currentProject() === DO_DA ? cau.replace(/(?:"vietnam"|\bvietnam)\./g, '"do_da".') : cau;
   return withDbSlot(async () => {
     let lastErr;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -247,10 +266,10 @@ async function withDb(fn) {
   return fn(client);
 }
 
-const SYNC_RANGE_MIN_BY_SCHEMA = { global: '2026-09-01', vietnam: '2026-05-01' };
+const SYNC_RANGE_MIN_BY_SCHEMA = { global: '2026-09-01', vietnam: '2026-05-01', do_da: '2026-05-01' };
 const SYNC_RANGE_MIN = SYNC_RANGE_MIN_BY_SCHEMA.global;
 function syncRangeMin() {
-  const s = currentSchema();
+  const s = currentProject();
   return SYNC_RANGE_MIN_BY_SCHEMA[s] || SYNC_RANGE_MIN;
 }
 
@@ -279,6 +298,7 @@ module.exports = {
   ALLOWED_SCHEMAS,
   fq,
   currentSchema,
+  currentProject,
   runWithSchema,
   prisma,
   dbQuery,

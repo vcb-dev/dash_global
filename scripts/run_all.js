@@ -57,7 +57,13 @@ const STEPS = [
   // ---- CUỐI: refresh matview DT sạch theo đơn (phải chạy sau khi đơn đã nạp) ----
   { file: 'refresh_dt_clean.js', args: [] }, // REFRESH+ANALYZE mv_order_dt_clean (global+vietnam)
   { file: 'kiem_tra_don_doi.js', args: [] }, // chỉ đọc: đơn đổi hàng không bị tính 2 lần, liệt kê đơn cần hỏi sale
-  { file: 'chot_ky_ton_xau.js', args: [] }, // chốt tồn xấu kỳ đầu/giữa/cuối tháng còn thiếu (global+vietnam)
+  { file: 'refresh_do_da.js', args: [] }, // thị trường Đồ da: làm mới từ dữ liệu Việt Nam vừa nạp
+  { file: 'nap_tien_coc.js', args: [] }, // tiền cọc của đơn đã trả hết hàng về kho (sau refresh_do_da)
+  { file: 'nap_don_doi_global.js', args: [] }, // Global: đơn đổi hàng → DT chốt, xuất chỉ tính 1 đơn
+  { file: 'nap_ly_do_hoan.js', args: [] }, // lý do hoàn / hủy từng đơn → 2 bảng hoàn, hủy ở Phân tích doanh thu
+  { file: 'nap_don_tra.js', args: [] }, // đơn khách có trả hàng (kể cả đơn sàn) → không tính vào DT thành công
+  { file: 'day_tep_len_db.js', args: [] }, // đẩy 4 file vừa nạp lên bảng global.dash_tep cho web thật đọc
+  { file: 'chot_ky_ton_xau.js', args: [] }, // chốt tồn xấu kỳ đầu/giữa/cuối tháng còn thiếu (global+vietnam+do_da)
 ];
 
 function main() {

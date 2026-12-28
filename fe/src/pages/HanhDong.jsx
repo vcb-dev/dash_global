@@ -7,6 +7,7 @@ import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 
 /** Đã đặt hàng chưa (tính ở be/lib/hanhDongDat.js). */
 const DAT_CLASS = {
+  'Sắp hết': 'stock-thieu',
   'Chưa đặt': 'stock-thieu',
   'Đặt chưa đủ': 'stock-sap-het',
   'Vẫn đang đặt': 'stock-sap-het',
@@ -15,6 +16,7 @@ const DAT_CLASS = {
   'Đủ hàng': 'stock-con',
 };
 const DAT_RANK = {
+  'Sắp hết': 0,
   'Chưa đặt': 0,
   'Đặt chưa đủ': 1,
   'Vẫn đang đặt': 1,
@@ -27,9 +29,9 @@ const DAT_RANK = {
 };
 const TIP_DAT =
   'Chưa đặt: hết hoặc còn dưới 15 ngày bán mà chưa có PO. Đặt chưa đủ: có PO nhưng về hết vẫn chưa đủ 15 ngày bán. Đã đặt: PO đủ bù, chờ hàng về. Theo đơn khách: hàng chế tác. Ngừng nhập: tên mã ghi Dừng bán, Dừng nhập, Hủy hoặc Đổi mã.';
-const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: Việt Nam đang giữ hộ đủ hàng, chuyển kho là được.`;
+const TIP_DAT_GLOBAL = `${TIP_DAT} Có ở kho Global: hàng ở kho Global đủ bù, không cần đặt.`;
 const TIP_KHO_SAPO =
-  'Hàng Việt Nam đang giữ hộ Global (Global Vat + Kho Global No Vat bên Sapo), chưa chuyển sang Thái / Nhật. Dùng chung cho cả hai kho, không cộng vào Tồn.';
+  'Hàng ở kho Global bên Sapo (Global Vat + Kho Global No Vat), chưa sang Thái / Nhật. Dùng chung cho cả hai kho, không cộng vào Tồn.';
 const TIP_VE = 'PO không ghi về kho nào nên số này là chung cho cả Thái và Nhật.';
 
 function chuThichDat(r) {
@@ -41,18 +43,14 @@ function chuThichDat(r) {
     return ngay ? `${r.dat_qua_han ? 'quá hẹn' : 'hẹn giao'} ${ngay}/${thang}` : 'chưa có ngày giao';
   }
   if (r.dat === 'Không đặt') return '';
-  if (r.dat === 'Có ở kho Global') return 'chuyển kho';
+  if (r.dat === 'Có ở kho Global') return fmt.num(r.kho_sapo);
   return con;
 }
 
-/** Mã đang thiếu mà Việt Nam còn giữ hộ hàng của Global: ghi rõ ở kho nào, bao nhiêu. */
+/** Mã đang thiếu mà kho Global còn một ít, chưa đủ bù: ghi số lượng. */
 function ghiChuKhoSapo(r) {
-  if (r.dat === 'Đủ hàng' || r.dat === 'Không đặt') return '';
-  const kho = [
-    r.kho_sapo_vat > 0 ? `${fmt.num(r.kho_sapo_vat)} ở Global Vat` : '',
-    r.kho_sapo_kvat > 0 ? `${fmt.num(r.kho_sapo_kvat)} ở Global No Vat` : '',
-  ].filter(Boolean);
-  return kho.length ? `VN giữ hộ ${kho.join(', ')}` : '';
+  if (['Đủ hàng', 'Không đặt', 'Có ở kho Global'].includes(r.dat)) return '';
+  return r.kho_sapo > 0 ? `có ${fmt.num(r.kho_sapo)} ở kho Global` : '';
 }
 
 const tenKhoGon = (kho) =>
@@ -107,7 +105,12 @@ const COT_VN = COT.filter((c) => c.key !== 'kho' && c.key !== 'kho_sapo').map((c
   c.key in TIP_VN ? { ...c, tip: TIP_VN[c.key] } : c
 );
 
-function ActionTable({ id, title, pack, showKho, compact }) {
+/** Đồ da: chưa có PO nên không xét đã đặt hay chưa, chỉ báo mã sắp hết. */
+const TIP_DO_DA =
+  'Sắp hết: hết hoặc còn dưới 15 ngày bán. Theo đơn khách: hàng thiết kế. Ngừng nhập: tên mã ghi Dừng bán, Dừng nhập, Hủy hoặc Đổi mã. Chưa có PO Đồ da nên chưa biết đã đặt hay chưa.';
+const COT_DO_DA = COT_VN.filter((c) => c.key !== 'dang_ve').map((c) => (c.key === 'dat' ? { ...c, tip: TIP_DO_DA } : c));
+
+function ActionTable({ id, title, pack, showKho, compact, laDoDa }) {
   const t = pack.total || {};
   const rows = pack.rows || [];
   const dem = pack.dem_dat || {};
@@ -118,15 +121,15 @@ function ActionTable({ id, title, pack, showKho, compact }) {
     { content: fmt.num(t.don_ban), className: 'num' },
     { content: '' },
     { content: fmt.moneyFull(t.dt), className: 'num' },
-    { content: fmt.num(t.dang_ve), className: 'num' },
-    { content: dem['Chưa đặt'] ? `${fmt.num(dem['Chưa đặt'])} chưa đặt` : '' },
+    ...(laDoDa ? [] : [{ content: fmt.num(t.dang_ve), className: 'num' }]),
+    { content: dem['Chưa đặt'] ? `${fmt.num(dem['Chưa đặt'])} chưa đặt` : dem['Sắp hết'] ? `${fmt.num(dem['Sắp hết'])} sắp hết` : '' },
   ];
   return (
     <div id={id} className={`card table-card hd-table-card${compact ? ' hd-table-compact' : ''}`}>
       <div className="table-card-head">
         <h2>{title}</h2>
       </div>
-      <DataTable searchPlaceholder="Tìm SPU…" rows={rows} columns={showKho ? COT : COT_VN} footer={footer} />
+      <DataTable searchPlaceholder="Tìm SPU…" rows={rows} columns={showKho ? COT : laDoDa ? COT_DO_DA : COT_VN} footer={footer} />
     </div>
   );
 }
@@ -143,7 +146,7 @@ function packStats(pack) {
   };
 }
 
-function ActionCard({ targetId, tone, title, icon, stats, showAlert }) {
+function ActionCard({ targetId, tone, title, icon, stats, showAlert, laDoDa }) {
   return (
     <button
       type="button"
@@ -173,7 +176,12 @@ function ActionCard({ targetId, tone, title, icon, stats, showAlert }) {
           <span className="hd-metric-lab">GT</span>
         </div>
       </div>
-      {showAlert ? (
+      {showAlert && laDoDa ? (
+        <div className="hd-action-badges">
+          <span className="badge stock-thieu">{fmt.num(stats.dat['Sắp hết'] || 0)} sắp hết</span>
+          <span className="badge stock-con">{fmt.num(stats.dat['Đủ hàng'] || 0)} đủ hàng</span>
+        </div>
+      ) : showAlert ? (
         <div className={`hd-action-badges${stats.dat['Có ở kho Global'] ? ' bon' : ''}`}>
           <span className="badge stock-thieu">{fmt.num(stats.dat['Chưa đặt'] || 0)} chưa đặt</span>
           <span className="badge stock-sap-het">{fmt.num(stats.dat['Đặt chưa đủ'] || 0)} đặt chưa đủ</span>
@@ -200,7 +208,8 @@ function HanhDong({ filters, onSnapChange, project }) {
     return <div className="loading">Không có dữ liệu.</div>;
   }
 
-  const isVn = project === 'vietnam';
+  const isVn = project !== 'global';
+  const laDoDa = project === 'do_da';
   const ky = data.ky || {};
   const uuTien = packStats(data.banChay);
   const theoDoi = packStats(data.banCham);
@@ -250,6 +259,7 @@ function HanhDong({ filters, onSnapChange, project }) {
           icon="✓"
           stats={uuTien}
           showAlert
+          laDoDa={laDoDa}
         />
         <ActionCard
           targetId="hd-theo-doi"
@@ -258,6 +268,7 @@ function HanhDong({ filters, onSnapChange, project }) {
           icon="◎"
           stats={theoDoi}
           showAlert
+          laDoDa={laDoDa}
         />
         <ActionCard
           targetId="hd-xa-ton"
@@ -274,6 +285,7 @@ function HanhDong({ filters, onSnapChange, project }) {
         title="Ưu tiên về hàng / giữ stock (Bán chạy + Bán thường tại chốt)"
         pack={data.banChay || { rows: [] }}
         showKho={!isVn}
+        laDoDa={laDoDa}
       />
 
       <div className="hd-bottom-grid">
@@ -282,6 +294,7 @@ function HanhDong({ filters, onSnapChange, project }) {
           title="Theo dõi (Bán chậm tại chốt)"
           pack={data.banCham || { rows: [] }}
           showKho={!isVn}
+        laDoDa={laDoDa}
           compact
         />
         <ActionTable
@@ -289,6 +302,7 @@ function HanhDong({ filters, onSnapChange, project }) {
           title="Xả tồn / cắt đặt (Tồn xấu tại chốt)"
           pack={data.tonXau || { rows: [] }}
           showKho={!isVn}
+        laDoDa={laDoDa}
           compact
         />
       </div>

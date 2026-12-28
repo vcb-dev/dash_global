@@ -177,6 +177,15 @@ function spuHuyHoanCols(loai) {
       render: (r) => fmt.moneyFull(r.tong_tien),
     },
     {
+      key: 'ly_do',
+      label: `Lý do ${loai}`,
+      tip: 'Số đơn theo từng lý do. Global lấy từ ghi chú vận đơn trên POS; Việt Nam, Đồ da lấy từ lý do trả / hủy trên Sapo.',
+      className: 'pt-ly-do',
+      render: (r) => (r.ly_do || []).map((x) => (
+        <span key={x.ly_do} className={x.ly_do === 'Chưa ghi lý do' ? 'muted' : ''}>{x.ly_do}: <b>{fmt.num(x.don)}</b></span>
+      )),
+    },
+    {
       key: 'kho',
       label: 'Kho',
       render: (r) =>
@@ -185,20 +194,8 @@ function spuHuyHoanCols(loai) {
           .map((k) => khoShort(k))
           .join(', '),
     },
-    { key: 'ngay', label: 'Gần nhất', sort: true, sortValue: (r) => r.ngay },
+    { key: 'ngay', label: 'Gần nhất', className: 'pt-ngay', sort: true, sortValue: (r) => r.ngay },
   ];
-}
-
-function dtDriver(k) {
-  const n0 = Number(k.so_don_truoc);
-  const n1 = Number(k.so_don);
-  const a0 = Number(k.tb_don_truoc);
-  const a1 = Number(k.tb_don);
-  if (!n0 || !n1 || !a0 || !a1) return null;
-  const byDon = (n1 - n0) * a0;
-  const byTb = n1 * (a1 - a0);
-  if (!byDon && !byTb) return null;
-  return Math.abs(byDon) >= Math.abs(byTb) ? 'số đơn' : 'TB đơn';
 }
 
 function KpiNvPop({ id, open, setOpen, align = 'start', title, rows, kpiProps }) {
@@ -384,7 +381,6 @@ function PhanTichDt({ filters, project }) {
   const pctDt = k.delta_pct != null ? Number(k.delta_pct) : pctVsPrev(k.dt, k.dt_truoc);
   const pctDon = pctVsPrev(k.so_don, k.so_don_truoc);
   const pctTb = pctVsPrev(k.tb_don, k.tb_don_truoc);
-  const driver = dtDriver(k);
   const compareLabel = tra.compare_hint || 'cùng kỳ tháng trước';
   const nvStarRows = withNvRank(vh.nv);
 
@@ -395,12 +391,7 @@ function PhanTichDt({ filters, project }) {
         <Kpi
           label="Doanh thu kỳ"
           value={fmt.money(k.dt)}
-          sub={
-            <>
-              <CompareHint pct={pctDt} label={compareKpiLabel} />
-              {driver ? <div className="muted">Chủ yếu do {driver}</div> : null}
-            </>
-          }
+          sub={<CompareHint pct={pctDt} label={compareKpiLabel} />}
         />
         <Kpi label="Số đơn" value={fmt.num(k.so_don)} sub={<CompareHint pct={pctDon} label={compareKpiLabel} />} />
         <Kpi label="TB đơn" value={fmt.money(k.tb_don)} sub={<CompareHint pct={pctTb} label={compareKpiLabel} />} />
@@ -424,6 +415,27 @@ function PhanTichDt({ filters, project }) {
             ),
           }}
         />
+      </div>
+
+      <div className="pt-huy-hoan">
+        <div className="card">
+          <h2>Chi tiết đơn hoàn theo SPU</h2>
+          <DataTable
+            searchPlaceholder="Tìm SPU / tên…"
+            wrapClassName="pt-detail"
+            rows={vh.spu_hoan_rows || []}
+            columns={spuHuyHoanCols('hoàn')}
+          />
+        </div>
+        <div className="card">
+          <h2>Chi tiết đơn hủy theo SPU</h2>
+          <DataTable
+            searchPlaceholder="Tìm SPU / tên…"
+            wrapClassName="pt-detail"
+            rows={vh.spu_huy_rows || []}
+            columns={spuHuyHoanCols('hủy')}
+          />
+        </div>
       </div>
 
       <div className="grid-3 pt-match-row">
@@ -533,27 +545,6 @@ function PhanTichDt({ filters, project }) {
             loadError={khDetailError}
             onClose={() => setKhFocus(null)}
             onRetry={() => setKhRetry((n) => n + 1)}
-          />
-        </div>
-      </div>
-
-      <div className="grid-2 pt-match-row pt-huy-hoan">
-        <div className="card">
-          <h2>Chi tiết đơn hủy theo SPU</h2>
-          <DataTable
-            searchPlaceholder="Tìm SPU / tên…"
-            wrapClassName="pt-detail"
-            rows={vh.spu_huy_rows || []}
-            columns={spuHuyHoanCols('hủy')}
-          />
-        </div>
-        <div className="card">
-          <h2>Chi tiết đơn hoàn theo SPU</h2>
-          <DataTable
-            searchPlaceholder="Tìm SPU / tên…"
-            wrapClassName="pt-detail"
-            rows={vh.spu_hoan_rows || []}
-            columns={spuHuyHoanCols('hoàn')}
           />
         </div>
       </div>

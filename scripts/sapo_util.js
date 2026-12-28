@@ -53,6 +53,7 @@ function toIsoUtc(d) {
  * - Chốt: created_on (VN date)
  * - Xuất: fulfillment.created_on, status = success (giao thành công)
  * - TC: fulfillment.delivered_on; không bịa từ ngày chốt khi thiếu delivered_on
+ *   Mua tại cửa hàng (delivery_method = pick_up, Sapo không ghi trạng thái giao): khách cầm về luôn → TC = ngày xuất.
  */
 /** Ngày hủy/hoàn Sapo — khớp lọc theo thời gian cập nhật TT trên admin. */
 function hoanHuyDatesFromOrder(o) {
@@ -76,6 +77,7 @@ function funnelDatesFromOrder(o) {
     if (ship && (!ngayXuat || ship < ngayXuat)) ngayXuat = ship;
     const del = vnDate(f.delivered_on);
     if (del && (!ngayTc || del < ngayTc)) ngayTc = del;
+    if (!del && f.delivery_method === 'pick_up' && !f.shipment_status && ship && (!ngayTc || ship < ngayTc)) ngayTc = ship;
     if (!ngayTc && f.shipment_status === 'delivered') {
       const t = vnDate(f.modified_on);
       if (t && (!ngayTc || t < ngayTc)) ngayTc = t;

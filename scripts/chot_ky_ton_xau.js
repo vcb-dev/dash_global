@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Tự chốt snapshot tồn xấu theo KỲ (đầu tháng = ngày 1, giữa tháng = ngày 15, cuối tháng = ngày cuối)
- * cho global + vietnam. Kỳ nào trong 45 ngày gần nhất đã có tồn (fact_ton_kho_moi_nhat) mà chưa
+ * cho global + vietnam + do_da. Kỳ nào trong 45 ngày gần nhất đã có tồn (fact_ton_kho_moi_nhat) mà chưa
  * có snapshot_ton_xau thì gọi chot_snapshot_ton_xau_kho.js cho ngày đó. Kỳ đã chốt thì giữ nguyên.
  *
  *   node scripts/chot_ky_ton_xau.js            # cả 2 schema
@@ -41,7 +41,7 @@ function kyDates(from, to) {
 async function main() {
   const url = dbUrl();
   if (!url) throw new Error('Thiếu SUPABASE_DB_URL');
-  const schemas = process.env.DB_SCHEMA ? [process.env.DB_SCHEMA] : ['global', 'vietnam'];
+  const schemas = process.env.DB_SCHEMA ? [process.env.DB_SCHEMA] : ['global', 'vietnam', 'do_da'];
   const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
   await client.connect();
   const todo = [];

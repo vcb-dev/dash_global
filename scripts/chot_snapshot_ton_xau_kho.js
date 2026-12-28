@@ -19,20 +19,25 @@ const env = Object.fromEntries(
     .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
 );
 const SCHEMA = process.env.DB_SCHEMA || env.DB_SCHEMA || 'global';
+/** Đồ da: cách tính như Việt Nam (cùng nguồn Sapo), riêng hàng «(THIẾT KẾ)» xét 60 ngày. */
+const LA_DO_DA = SCHEMA === 'do_da';
+const LA_SAPO = SCHEMA === 'vietnam' || LA_DO_DA;
 const q = (id) => `"${id}"`;
 const fq = (t) => `${q(SCHEMA)}.${q(t)}`;
 
 /** Số ngày xét bán của phân khúc (VN): 60 ngày nếu tên «(CHẾ TÁC)» ở kho chế tác, còn lại 30 — khớp be/lib/queries.js. */
 function laCheTac(ten) {
+  if (LA_DO_DA) return `(coalesce(${ten}, '') ~* '\\(\\s*thi[ếe]t\\s*k[ếe]\\s*\\)')`;
   return `(coalesce(${ten}, '') ~* '\\([[:space:]]*ch[ếe]\\s*t[áa]c[[:space:]]*\\)')`;
 }
 function banNgay(ten, kho) {
+  if (LA_DO_DA) return `(CASE WHEN ${laCheTac(ten)} THEN 60 ELSE 30 END)`;
   return `(CASE WHEN ${laCheTac(ten)}
       AND coalesce(${kho}::text, '') ~* 'chế[[:space:]]*tác|che[[:space:]]*tac' THEN 60 ELSE 30 END)`;
 }
 
 /** VN: số bán gộp mọi kho theo SPU — mã còn bán ở 1 kho bất kỳ thì không tồn xấu ở kho nào. Global: theo từng kho. */
-const GOP_BAN = SCHEMA === 'vietnam';
+const GOP_BAN = LA_SAPO;
 /** Global: hai kho Nhật (có / không VAT) tính chung số bán — khớp sqlNhomKho ở be/lib/queries.js. */
 const nhomKho = (col) =>
   SCHEMA === 'global'
@@ -90,7 +95,7 @@ async function main() {
         metric AS (
           SELECT f.spu_key, ${GOP_BAN ? "''::text AS kho" : `${nhomKho('f.kho')} AS kho`},
                  ${
-                   SCHEMA === 'vietnam'
+                   LA_SAPO
                      ? `coalesce(
                           nullif(sum(CASE
                             WHEN f.ngay >= (ref.snap - (${banNgay('d.ten_san_pham', 'f.kho')} * INTERVAL '1 day'))::date
@@ -106,7 +111,7 @@ async function main() {
           JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
           CROSS JOIN ref
           WHERE f.ngay BETWEEN (ref.snap - INTERVAL '${
-            SCHEMA === 'vietnam' ? '60 days' : '1 month'
+            LA_SAPO ? '60 days' : '1 month'
           }')::date AND ref.snap
             ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
           GROUP BY f.spu_key${GOP_BAN ? '' : `, ${nhomKho('f.kho')}`}
@@ -133,7 +138,7 @@ async function main() {
             AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới', 'Xi')
             AND coalesce(d.loai_tru_doanh_thu, false) = false
             AND (${
-              SCHEMA === 'vietnam'
+              LA_SAPO
                 ? `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - ((CASE WHEN ${laCheTac('d.ten_san_pham')} THEN 60 ELSE 30 END) * INTERVAL '1 day'))::date)`
                 : `(d.ngay_tao_ma IS NULL OR d.ngay_tao_ma <= (ref.snap - INTERVAL '30 days')::date)`
             })

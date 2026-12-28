@@ -396,7 +396,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       <div className="kpi-row kpi-row-3 pheo-kpis">
         <SparkKpi
           label="Doanh thu chốt"
-          tip="Cùng Doanh thu Overview: fact analytics, lọc DV/hộp, giữ XIVANG."
+          tip="Theo ngày tạo đơn, để nguyên lúc chốt, không trừ đơn hủy / hoàn (riêng đơn TikTok Shop, Shopee Việt Nam hủy khi chưa gửi thì không tính), đơn đổi hàng chỉ tính đơn mới. Không tính hộp và dịch vụ."
           icon="▦"
           value={fmt.money(k.dt_chot)}
           color={C.chot}
@@ -410,8 +410,8 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           label="Doanh thu xuất"
           tip={
             isPhatSinh
-              ? `${TIP_PHAT_SINH} Ngày xuất kho — hàng đi.`
-              : 'Ngày xuất kho (Sapo) — hàng đã rời kho.'
+              ? `${TIP_PHAT_SINH} Mọi đơn đã rời kho, không trừ đơn hoàn; khách đổi hàng thì tính cả hai lần xuất.`
+              : 'Mọi đơn đã rời kho, không trừ đơn hoàn; khách đổi hàng thì tính cả hai lần xuất.'
           }
           icon="↗"
           value={fmt.money(k.dt_xuat)}
@@ -426,8 +426,8 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           label="Doanh thu thành công"
           tip={
             isPhatSinh
-              ? `${TIP_PHAT_SINH} Ngày giao TC — đã giao, khách đã nhận.`
-              : 'Ngày giao thành công (ngay_thanh_cong) — đã giao, khách đã nhận.'
+              ? `${TIP_PHAT_SINH} Đơn đã Hoàn thành; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.`
+              : 'Đơn đã Hoàn thành, theo ngày giao thành công; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.'
           }
           icon="✓"
           tone="ok"

@@ -8,6 +8,10 @@ const ALLOWED = (ENV.ALLOWED_EMAILS || '')
   .filter(Boolean);
 
 const ALL_PROJECTS = ['global', 'vietnam'];
+/** Thị trường Đồ da chỉ admin xem. Thêm người: DO_DA_USERS=admin,ten_khac */
+const DO_DA = 'do_da';
+const DO_DA_USERS = String(ENV.DO_DA_USERS || 'admin').split(',').map((s) => s.trim()).filter(Boolean);
+const ganDoDa = (ds, username) => [...ds.filter((p) => p !== DO_DA), ...(DO_DA_USERS.includes(username) ? [DO_DA] : [])];
 
 /** Lookup project list cho user từ USER_PROJECTS env.
  *  USER_PROJECTS=admin:global,vietnam|user_vn:vietnam|user_gl:global
@@ -31,7 +35,7 @@ function parseUserProjects() {
 
 function projectsFor(username) {
   const map = parseUserProjects();
-  return map[username] || ALL_PROJECTS.slice();
+  return ganDoDa(map[username] || ALL_PROJECTS, username);
 }
 
 /** AUTH_USERS=admin:pass|viewer:pass2 */
@@ -119,7 +123,10 @@ function parseCookies(req) {
 
 function getUser(req) {
   const cookies = parseCookies(req);
-  return verify(cookies.session);
+  const user = verify(cookies.session);
+  if (!user) return user;
+  // Xét quyền Đồ da mỗi lần đọc: phiên đăng nhập cũ vẫn đúng quyền, không cần đăng nhập lại.
+  return { ...user, projects: ganDoDa(user.projects && user.projects.length ? user.projects : ALL_PROJECTS, user.username) };
 }
 
 function cookieSecure() {

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, filtersKey, getCurrentProject, peekApi } from './api';
 
 export function useApi(path, filters, opts = {}) {
   const key = `${path}?${filtersKey(filters)}|project=${getCurrentProject()}|skip=${opts.skipCache ? 1 : 0}`;
   const [data, setData] = useState(() => (!opts.skipCache ? peekApi(path, filters) : null));
   const [error, setError] = useState('');
+  const dataKey = useRef(data == null ? '' : key); // số đang hiện là của bộ lọc nào
   const [loading, setLoading] = useState(() => data == null);
 
   useEffect(() => {
@@ -13,6 +14,7 @@ export function useApi(path, filters, opts = {}) {
     const timers = [];
     const hit = !opts.skipCache ? peekApi(path, filters) : null;
     if (hit) {
+      dataKey.current = key;
       setData(hit);
       setLoading(false);
     } else {
@@ -22,6 +24,7 @@ export function useApi(path, filters, opts = {}) {
     api(path, filters, { signal: ac.signal, skipCache: !!opts.skipCache })
       .then((d) => {
         if (!live) return;
+        dataKey.current = key;
         setData(d);
         setError('');
         const stamp = Number(d?._cached_at) || 0;
@@ -46,7 +49,12 @@ export function useApi(path, filters, opts = {}) {
       })
       .catch((e) => {
         if (!live || e.name === 'AbortError') return;
-        setError(String(e.message || e));
+        // Không lấy được số của bộ lọc mới thì báo lỗi, không để lại số của bộ lọc cũ (dễ đọc nhầm tháng).
+        if (dataKey.current !== key) {
+          dataKey.current = '';
+          setData(null);
+        }
+        setError(e instanceof TypeError ? 'Không kết nối được máy chủ nên chưa có số cho bộ lọc này. Đợi một chút rồi tải lại trang.' : String(e.message || e));
       })
       .finally(() => {
         if (live) setLoading(false);

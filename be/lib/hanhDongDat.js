@@ -7,14 +7,14 @@
  *   Hàng Sapo giữ cho Global (khoSapoGlobal.js) đủ bù thì báo «Có ở kho Global»: chuyển kho, không cần đặt.
  * - Hàng chế tác làm theo đơn khách, mã ghi (Dừng bán) (Dừng nhập) (Hủy) (Đổi mã): không báo «Chưa đặt».
  */
-const { dbQuery, currentSchema } = require('./db');
+const { dbQuery, currentSchema, currentProject } = require('./db');
 const queries = require('./queries');
 const { tonKhoSapoGlobal } = require('./khoSapoGlobal');
 
 const NGAY_DU = 15;
-const THU_TU = { 'Chưa đặt': 0, 'Đặt chưa đủ': 1, 'Có ở kho Global': 2, 'Đã đặt': 3, 'Theo đơn khách': 4, 'Ngừng nhập': 5, 'Đủ hàng': 6 };
+const THU_TU = { 'Sắp hết': 0, 'Chưa đặt': 0, 'Đặt chưa đủ': 1, 'Có ở kho Global': 2, 'Đã đặt': 3, 'Theo đơn khách': 4, 'Ngừng nhập': 5, 'Đủ hàng': 6 };
 
-const laCheTac = (ten) => /\(\s*ch[ếe]\s*t[áa]c\s*\)/i.test(String(ten || '').normalize('NFC'));
+const laCheTac = (ten) => /\(\s*(ch[ếe]\s*t[áa]c|thi[ếe]t\s*k[ếe])\s*\)/i.test(String(ten || '').normalize('NFC'));
 const laNgung = (ten) => /\(\s*(dừng(\s*(bán|nhập))?|h[uủ][yỷ]|đổi\s*mã)\s*\)/i.test(String(ten || '').normalize('NFC'));
 const sapHet = (r) => r.canh_bao !== 'Còn hàng';
 const canThem = (r) => Math.max(0, Math.ceil(((Number(r.sl_30) || 0) * NGAY_DU) / 30 - (Number(r.ton_sl) || 0)));
@@ -25,7 +25,7 @@ function trangThai(r, thieuCaMa, khoSapo) {
   if (r.phan_khuc === 'Tồn xấu') return ve > 0 ? 'Vẫn đang đặt' : 'Không đặt';
   if (!sapHet(r)) return 'Đủ hàng';
   if (khoSapo > 0 && khoSapo >= thieuCaMa) return 'Có ở kho Global';
-  if (ve <= 0) return laCheTac(r.ten_san_pham) ? 'Theo đơn khách' : laNgung(r.ten_san_pham) ? 'Ngừng nhập' : 'Chưa đặt';
+  if (ve <= 0) return laCheTac(r.ten_san_pham) ? 'Theo đơn khách' : laNgung(r.ten_san_pham) ? 'Ngừng nhập' : currentProject() === 'do_da' ? 'Sắp hết' : 'Chưa đặt'; // Đồ da chưa có PO
   return ve + khoSapo >= thieuCaMa ? 'Đã đặt' : 'Đặt chưa đủ';
 }
 

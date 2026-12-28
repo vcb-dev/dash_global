@@ -82,6 +82,7 @@ const PAGES = [
     group: 'Kinh doanh & sản phẩm',
     title: 'Đơn vị kinh doanh',
     labelGlobal: 'Đơn vị kinh doanh (Nhật, Thái)',
+    an: ['do_da'],
   },
   {
     id: 'ton-kho',
@@ -103,6 +104,7 @@ const PAGES = [
     short: 'ETA',
     group: 'Tồn kho & cung ứng',
     title: 'Hàng đang về & ETA',
+    an: ['do_da'], // file PO chưa có mã Đồ da
   },
   {
     id: 'du-kien-nhap',
@@ -147,9 +149,12 @@ function saveRange(from, to) {
   }
 }
 
+const TEN_THI_TRUONG = { global: 'Global', vietnam: 'VN', do_da: 'Đồ da' };
+const coTrang = (p, project) => (!p.project || p.project === project) && !(p.an || []).includes(project);
+
 function groupPages(project) {
   const groups = [];
-  for (const p of PAGES.filter((x) => !x.project || x.project === project)) {
+  for (const p of PAGES.filter((x) => coTrang(x, project))) {
     let g = groups.find((x) => x.title === p.group);
     if (!g) {
       g = { title: p.group, items: [] };
@@ -265,8 +270,8 @@ export default function App() {
   const allNavTitles = useMemo(() => navGroups.map((g) => g.title), [navGroups]);
 
   useEffect(() => {
-    if (meta.project && meta.project !== project) setPage('overview');
-  }, [meta.project, project]);
+    if (!coTrang(meta, project)) setPage('overview');
+  }, [meta, project]);
 
   useEffect(() => {
     const g = pageGroup(page);
@@ -935,14 +940,14 @@ export default function App() {
                   className={`project-btn${project === p ? ' is-active' : ''}`}
                   onClick={() => setCurrentProject(p)}
                 >
-                  {p === 'global' ? 'Global' : p === 'vietnam' ? 'VN' : p}
+                  {TEN_THI_TRUONG[p] || p}
                 </button>
               ))}
             </div>
           ) : user && user.projects && user.projects.length === 1 ? (
             <div className="project-switch">
               <span className="project-btn is-active" aria-current="true">
-                {user.projects[0] === 'global' ? 'Global' : user.projects[0] === 'vietnam' ? 'VN' : user.projects[0]}
+                {TEN_THI_TRUONG[user.projects[0]] || user.projects[0]}
               </span>
             </div>
           ) : null}

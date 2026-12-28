@@ -102,18 +102,17 @@ const DEM_DON = `((SELECT bool_and(
   FROM vietnam.fact_don_hang_ct_moi_nhat x LEFT JOIN vietnam.dim_spu dh ON dh.spu_key = x.spu_key
   WHERE x.order_id = m.order_id) IS NOT TRUE)`;
 
-/** Đơn chốt trong kỳ. tien = doanh thu đã bỏ hộp, phụ kiện, dịch vụ, bảo hành (khớp Tổng quan). */
+/** Đơn chốt trong kỳ, gồm cả đơn hủy / hoàn (huy = true: tính tiền, không tính số lượng bán). tien = doanh thu đã bỏ hộp, phụ kiện, dịch vụ, bảo hành (khớp Tổng quan). */
 async function loadOrders(from, to) {
   const r = await dbQuery(
     `SELECT o.order_name AS order_id, coalesce(o.tags,'') AS tags, coalesce(o.channel_key,'') AS kenh,
-            m.tong_sau_giam::float AS tien_goc,
-            (CASE WHEN coalesce(c.rev_all,0) > 0 THEN m.tong_sau_giam * coalesce(c.rev_ok,0) / c.rev_all ELSE m.tong_sau_giam END)::float AS tien,
-            ${DEM_DON} AS dem
+            m.tien_goc::float AS tien_goc, m.trang_thai_ten IN ('canceled','returned','part_returned') AS huy,
+            (CASE WHEN coalesce(c.rev_all,0) > 0 THEN m.tien_goc * coalesce(c.rev_ok,0) / c.rev_all ELSE m.tien_goc END)::float AS tien,
+            (m.dem_don AND ${DEM_DON}) AS dem
      FROM vietnam.fact_order o
      JOIN vietnam.fact_don_hang_moi_nhat m ON m.system_id = o.order_key::text -- mã đơn có thể trùng (HK124160)
      LEFT JOIN vietnam.mv_order_dt_clean c ON c.order_id = m.order_id
-     WHERE o.date_key BETWEEN $1::date AND $2::date
-       AND m.trang_thai_ten NOT IN ('canceled','returned','part_returned')`,
+     WHERE o.date_key BETWEEN $1::date AND $2::date`,
     [from, to]
   );
   return r.rows;
@@ -295,6 +294,7 @@ async function dvkd(q = {}) {
     trafficTheoDonVi({ ...trafficRaw, data: trafficRaw.data.filter((s) => laMaLoc(s.spu)) }),
   ]);
   const tienDon = new Map(curAll.map((o) => [o.order_id, o.tien_goc]));
+  const donHuy = new Set(curAll.filter((o) => o.huy).map((o) => o.order_id));
   const spuBan = new Map();
   for (const l of lines) {
     if (!laMaLoc(l.spu_key)) continue;
@@ -307,10 +307,10 @@ async function dvkd(q = {}) {
       }
       const b = spuBan.get(k);
       b.don.add(l.order_id);
-      b.sl += l.sl;
+      if (!donHuy.has(l.order_id)) b.sl += l.sl;
       b.dt += (l.gt_don > 0 ? l.gt / l.gt_don : 0) * (tienDon.get(l.order_id) || 0);
     }
-    if (dvL && l.hang_ban) units[dvL].sl += l.sl;
+    if (dvL && l.hang_ban && !donHuy.has(l.order_id)) units[dvL].sl += l.sl;
   }
 
   // Gắn traffic vào từng page; page có video mà chưa có đơn vẫn hiện.

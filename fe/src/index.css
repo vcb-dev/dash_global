@@ -86,6 +86,8 @@ button, input, select { font: inherit; }
 .brand .project-switch .project-btn {
   flex: 1;
   text-align: center;
+  padding-inline: 8px;
+  white-space: nowrap;
 }
 .project-switch {
   display: inline-flex;
@@ -929,6 +931,36 @@ button, input, select { font: inherit; }
 .overview-page .spu-panel-title { margin: 0 0 6px; font-size: 0.72rem; }
 .overview-page .kpi-row-8 { gap: 6px; }
 .overview-page .kpi-row-9 { gap: 6px; }
+@media (min-width: 901px) and (max-width: 1750px) {
+  .overview-page .overview-kpi-exec .kpi-trend-row { gap: 4px; }
+  .overview-page .overview-kpi-exec .kpi-delta { flex: 1 1 0; min-width: 0; }
+  .overview-page .overview-kpi-exec .kpi-delta-hint { white-space: normal; }
+  .overview-page .overview-kpi-exec .kpi-spark { width: 44px; }
+}
+.ma-muc-tieu { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.overview-page > .overview-top-charts .ma-muc-tieu .chart-box {
+  flex: 1 1 0 !important;
+  height: 188px !important;
+  min-height: 188px !important;
+  max-height: 188px !important;
+}
+.ma-cot-phai { flex: 0 0 94px; display: flex; flex-direction: column; gap: 14px; }
+.ma-chu-thich { display: flex; flex-direction: column; gap: 4px; }
+.ma-chu-thich button { display: flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; font: inherit; font-size: 0.7rem; color: #64748b; cursor: pointer; }
+.ma-chu-thich i { width: 8px; height: 8px; border-radius: 50%; }
+.muc-tieu { display: flex; flex-direction: column; gap: 2px; font-size: 0.64rem; }
+.muc-tieu-so { font-size: 0.85rem; font-weight: 700; line-height: 1.2; }
+.muc-tieu-thanh { height: 4px; border-radius: 3px; background: #e5e7eb; overflow: hidden; }
+.muc-tieu-thanh span { display: block; height: 100%; border-radius: 3px; background: #66b88a; }
+.muc-tieu b { color: #2f8f5b; }
+.muc-tieu-hut .muc-tieu-thanh span { background: #dc4446; }
+.muc-tieu-hut b { color: #c62f31; }
+.muc-tieu-phu { color: #64748b; }
+@media (max-width: 900px) {
+  .ma-muc-tieu { flex-direction: column; align-items: stretch; }
+  .overview-page > .overview-top-charts .ma-muc-tieu .chart-box { flex: 0 0 188px !important; }
+  .ma-cot-phai { flex: none; }
+}
 .overview-page > .overview-top-charts {
   --overview-top-chart-h: 220px;
 }
@@ -2412,7 +2444,8 @@ table.data tr.row-click:hover td {
   overflow: auto;
 }
 .pt-page .pt-huy-hoan {
-  align-items: stretch;
+  display: grid;
+  gap: 8px;
 }
 .pt-page .pt-huy-hoan > .card {
   min-width: 0;
@@ -2424,6 +2457,11 @@ table.data tr.row-click:hover td {
   flex: 1 1 auto;
   min-height: 120px;
 }
+.pt-page .pt-huy-hoan th,
+.pt-page .pt-huy-hoan td { font-size: 0.72rem; padding: 4px 8px; line-height: 1.35; }
+.pt-page .pt-huy-hoan th input { font-size: 0.7rem; padding: 2px 6px; }
+.pt-page .pt-huy-hoan td.pt-ly-do span { display: inline-block; font-size: inherit; white-space: nowrap; margin-right: 12px; }
+.pt-page .pt-huy-hoan td.pt-ngay { white-space: nowrap; }
 .pt-page .pt-nv-title-star {
   color: #f59e0b;
   font-size: 0.85em;

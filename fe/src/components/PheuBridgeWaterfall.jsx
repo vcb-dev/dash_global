@@ -9,6 +9,7 @@ const ROWS = [
   { key: 'xuat_trong_ky', tone: 'base' },
   { key: 'xuat_truoc_tc_trong_ky', tone: 'plus' },
   { key: 'xuat_trong_ky_chua_tc', tone: 'minus' },
+  { key: 'khach_tra', tone: 'minus', chiXem: true },
   { key: 'tc_trong_ky', tone: 'result' },
 ];
 
@@ -43,6 +44,7 @@ function PheuBridgeWaterfall({ bridge, filters }) {
               key={r.bucket}
               type="button"
               className={`pheo-bridge-row tone-${r.tone}${on ? ' on' : ''}`}
+              disabled={r.chiXem}
               onClick={() => applyChartFilter({ cau_noi: r.bucket })}
             >
               <span className="pheo-bridge-label">
