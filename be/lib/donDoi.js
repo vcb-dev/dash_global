@@ -10,16 +10,20 @@
  * vẫn «pending» nên database để là đơn đang chờ → coi là đơn hoàn. Nhận biết: chưa thanh toán và mọi dòng còn 0 món.
  * Khách mới cọc mà hàng đã về lại kho hết (chốt 27/12/2026): khách mất cọc, chỉ tính tiền cọc, không tính cả đơn
  * (HK117169 giá 1,1tr cọc 50k → 50k). Tiền đã thu đọc từ file do scripts/nap_tien_coc.js ghi; đơn chưa có trong file thì tính như cũ.
- * Doanh thu thành công (chốt 28/12/2026, cùng cách kế toán): đơn đã Hoàn thành (giao xong + thu đủ tiền) tính đủ ở ngày giao; khách trả
+ * Doanh thu thành công (chốt 28/12/2026, cùng cách kế toán): đơn giao xong là tính đủ ở ngày giao, khách còn thiếu tiền cũng tính (chốt 29/12/2026); khách trả
  * thì chỉ trừ MÓN bị trả, trừ vào NGÀY TRẢ (hàng về kho; chưa về kho thì chưa trừ). Mỗi phiếu trả là một dòng đơn âm «HK124589~TRA1» (la_tra) kèm dòng hàng riêng,
- * chỉ có trong câu truy vấn dùng bu_tc. Đơn trả hết mọi món thì không đếm (dem_tc = false). Chưa thu đủ tiền thì ngay_thanh_cong để trống.
+ * chỉ có trong câu truy vấn dùng bu_tc. Đơn trả hết mọi món thì không đếm (dem_tc = false).
  * Đơn cũ đã trừ hàng trả thì đơn đổi được tính đủ giá ở thành công (cột bu_tc). Phiếu trả đọc từ file do scripts/nap_don_tra.js ghi;
  * file cũ chưa có từng món thì bỏ cả đơn có trả hàng.
  * DT chốt và DT xuất (chốt 28/12/2026, cột tien_goc): giữ giá trị ban đầu, không trừ hủy / hoàn / mất cọc, riêng đơn đổi
  * chỉ tính 1 đơn (đơn mới), cả tiền lẫn số đơn (cột dem_don), và chỉ ở DT chốt; DT xuất tính cả hai.
  * Ngoại lệ (chốt 28/12/2026): đơn sàn (TikTok Shop, Shopee…) hủy khi chưa xuất kho thì không tính DT chốt; đã xuất rồi mới hoàn vẫn tính.
  * Hủy khi hàng chưa rời kho rồi trả lại tiền (chốt 28/12/2026): Sapo ghi «refunded» nên database để là hoàn → coi là đơn hủy. Hoàn là hàng đã gửi rồi quay về.
- * Phí ship không phải doanh thu: dùng tong_tien (tiền hàng sau giảm) thay cho tong_sau_giam (gồm ship).
+ * Phí ship: DT xuất và thành công có tính, DT chốt không tính (chốt 29/12/2026, xem SHIP).
+ *
+ * Sale quên ghi chú (chốt 29/12/2026): tự nhận là đơn đổi khi cùng khách, đơn cũ đã trả đủ tiền và hàng đã về kho mà chưa hoàn tiền,
+ * đơn mới lên cách ngày trả tối đa 20 ngày, và tiền «cọc» ghi ở đơn mới xấp xỉ giá đơn cũ (HK119021 1,65tr trả hàng → HK123784 «Cọc 1650k, thu 0»).
+ * Chỉ bỏ ở DT chốt; DT xuất và thành công giữ nguyên. Thiếu một điều kiện thì không tự trừ, chỉ liệt kê ở scripts/kiem_tra_don_doi.js để hỏi sale.
  *
  * Chỉ ĐỌC database. db.js gọi apDung() cho mọi truy vấn nên mọi trang đều dùng chung một cách tính.
  */
@@ -35,6 +39,7 @@ const NGAY_TOI_DA = 150; // đơn cũ cách đơn đổi xa hơn mức này mà 
 const NOTE_DOI = '(đơn|hàng|lên|size|mẫu)[[:space:]]+đổi|đổi+[[:space:]]*(hàng|size|sang|đơn|cho|từ|mẫu|hoá|hóa|mã|hd|hđ|HK)|khách[[:space:]]+đổi';
 // Không ghi chữ «đổi» nhưng có nhắc mã đơn cũ: «gửi lại đơn HK121642», «Đơn cũ: HK125432». Chỉ tính khi tìm ra đơn cũ.
 const NOTE_GUI_LAI = '(đơn[[:space:]]+cũ|(gửi|lên|làm)[[:space:]]+lại).*HK[[:space:]]?[0-9]{5,6}';
+const TU_NHAN = { ngay: 20, lech: 0.15, cocToiThieu: 300000 };
 const COT = ['lan_tai', 'ngay', 'order_id', 'system_id', 'kho', 'trang_thai', 'trang_thai_ten', 'customer_id', 'customer_code',
   'bill_phone', 'bill_name', 'kenh', 'ads_source', 'nv_ban', 'nv_tao', 'tong_tien', 'tong_giam', 'tong_sau_giam', 'so_luong',
   'is_livestream', 'ly_do_tra', 'inserted_at', 'ngay_xuat', 'ngay_thanh_cong', 'ngay_huy', 'ngay_hoan', 'ngay_hoan_1p', 'shipping_province'];
@@ -43,6 +48,38 @@ const COT = ['lan_tai', 'ngay', 'order_id', 'system_id', 'kho', 'trang_thai', 't
 function maDonCu(note, tuMa) {
   const s = String(note || '').normalize('NFC').replace(/(đi|gửi|giao|ship)\s+(cùng|chung|kèm)[^,.;\n]*/gi, ' ');
   return [...new Set((s.match(/HK\s?\d{5,6}(?!\d)/gi) || []).map((x) => x.replace(/\s/g, '').toUpperCase()))].filter((x) => x !== tuMa);
+}
+
+/** Tiền cọc sale ghi trong ghi chú: «Cọc 1650k», «Cọc 1 triệu 600k», «cọc 2tr350k», «cọc 1tr5». Không có thì null. */
+function tienCocGhiChu(note) {
+  const m = String(note || '').normalize('NFC').toLowerCase()
+    .match(/(?<!không )(?:cọc|coc|ck|chuyển khoản)\s*:?\s*(\d[\d.,]*)\s*(triệu|tr|k|đ)?(?:[ \t]*(\d+))?/);
+  if (!m) return null;
+  if (m[2] === 'triệu' || m[2] === 'tr') {
+    const le = m[3] ? Number(m[3].padEnd(3, '0').slice(0, 3)) : 0;
+    return parseFloat(m[1].replace(',', '.')) * 1e6 + le * 1e3;
+  }
+  const v = Number(m[1].replace(/[.,]/g, ''));
+  return m[2] === 'k' || v < 100000 ? v * 1000 : v;
+}
+
+/** Đơn đổi mà sale quên ghi chú. ds: cặp đơn mới – đơn cũ cùng khách; mỗi đơn chỉ ghép một lần, cặp khớp tiền nhất trước. */
+function tuNhanDoi(ds) {
+  const xet = [];
+  for (const x of ds) {
+    const coc = tienCocGhiChu(x.note);
+    if (coc == null || coc < TU_NHAN.cocToiThieu) continue;
+    const lech = Math.abs(coc - x.tien_cu) / x.tien_cu;
+    if (lech <= TU_NHAN.lech) xet.push({ ...x, coc, lech });
+  }
+  const daCo = new Set();
+  const kq = [];
+  for (const x of xet.sort((a, b) => a.lech - b.lech || a.cach - b.cach)) {
+    if (daCo.has(x.k) || daCo.has('cu' + x.cu)) continue;
+    daCo.add(x.k).add('cu' + x.cu);
+    kq.push(x);
+  }
+  return kq;
 }
 
 /**
@@ -144,11 +181,11 @@ const SQL_COC_TRA_HET = `WITH tr AS MATERIALIZED (
   FROM l LEFT JOIN tr ON tr.id = l.order_name AND tr.sku = l.sku
   GROUP BY 1,2,3 HAVING bool_and(coalesce(tr.sl, 0) >= l.sl)`;
 
-// Đơn có ngày giao thành công nhưng chưa thu đủ tiền hoặc khách có trả hàng.
-const SQL_LOAI_TC = `SELECT o.order_key::text AS k, o.order_name AS id, o.financial_status <> 'partially_paid' AS du_tien, o.ngay_thanh_cong::text AS tc,
+// Đơn đã giao mà khách có trả hàng hoặc đã hoàn tiền; thu đủ tiền hay chưa không quan trọng.
+const SQL_LOAI_TC = `SELECT o.order_key::text AS k, o.order_name AS id, o.ngay_thanh_cong::text AS tc,
     coalesce(o.subtotal_price,0)::float AS tien FROM vietnam.fact_order o
-  WHERE o.ngay_thanh_cong IS NOT NULL AND o.cancelled_at IS NULL AND o.financial_status IN ('paid','partially_paid','partially_refunded')
-    AND (o.financial_status <> 'paid' OR o.order_key = ANY($1::bigint[])
+  WHERE o.ngay_thanh_cong IS NOT NULL AND o.cancelled_at IS NULL
+    AND (o.financial_status IN ('refunded','partially_refunded') OR o.order_key = ANY($1::bigint[])
       OR EXISTS (SELECT 1 FROM vietnam.fact_stock_move s WHERE s.loai = 'khach_tra' AND split_part(s.ma_phieu,'-R',1) = o.order_name))`;
 
 /** {don: mã Sapo các đơn có phiếu trả, phieu: từng phiếu}; chưa chạy nap_don_tra.js thì chỉ nhận được phiếu có mã đơn HK. */
@@ -215,6 +252,18 @@ async function docDonDoi(q) {
       AND NOT EXISTS (SELECT 1 FROM vietnam.dim_location l JOIN vietnam.kho_loai_tru x ON x.kho = l.name WHERE l.location_key = o.location_key)) AS tinh`;
   const moiTatCa = await q(`SELECT ${cot}, o.note, normalize(o.note, NFC) ~* '${NOTE_DOI}' AS co_doi FROM vietnam.fact_order o
     WHERE normalize(o.note, NFC) ~* '${NOTE_DOI}|${NOTE_GUI_LAI}'`);
+  const daGhi = new Set(moiTatCa.map((n) => n.id));
+  const cuDaGhi = new Set(moiTatCa.flatMap((n) => maDonCu(n.note, n.id)));
+  const tuNhan = tuNhanDoi((await q(`WITH p AS MATERIALIZED (
+      SELECT split_part(ma_phieu,'-R',1) AS id, min(ngay) AS ngay FROM vietnam.fact_stock_move WHERE loai = 'khach_tra' AND ma_phieu LIKE 'HK%' GROUP BY 1)
+    SELECT ${cot}, o.note, c.order_name AS cu, c.subtotal_price::float AS tien_cu, abs(o.date_key - p.ngay)::int AS cach
+    FROM p JOIN vietnam.fact_order c ON c.order_name = p.id
+    JOIN vietnam.fact_order o ON o.customer_key = c.customer_key AND o.ordered_at > c.ordered_at
+      AND o.date_key BETWEEN p.ngay - ${TU_NHAN.ngay} AND p.ngay + ${TU_NHAN.ngay}
+    WHERE c.financial_status = 'paid' AND c.cancelled_at IS NULL AND c.subtotal_price > 0 AND o.subtotal_price > 0
+      AND normalize(o.note, NFC) ~* 'cọc|coc|ck|chuyển khoản'
+      AND (SELECT count(*) FROM vietnam.fact_order z WHERE z.customer_key = o.customer_key) <= 20`))
+    .filter((x) => x.tinh && !daHoan.has(x.k) && !daGhi.has(x.id) && !cuDaGhi.has(x.cu)));
   const moi = moiTatCa.filter((x) => x.tinh && !daHoan.has(x.k));
   for (const o of moiTatCa) if (daHoan.has(o.k)) o.tinh = false;
   const ma = [...new Set(moiTatCa.flatMap((n) => maDonCu(n.note, n.id)))];
@@ -253,6 +302,13 @@ async function docDonDoi(q) {
   const phieu = new Map(dsPhieu.filter((p) => p.tien > 0).map((p) => [p.id, p.tien]));
   const cungKhach = new Map(dsKhach.map((o) => [o.moi, o]));
   const kq = tinhTru(moi, cu, phieu, cungKhach);
+  // Đơn tự nhận tính riêng, chỉ đưa vào truChot: kq.tru và kq.chiTiet dùng cho cả xuất và thành công nên không được thêm vào.
+  const maTuNhan = [...new Set(tuNhan.map((x) => x.cu))];
+  const cuTuNhan = !maTuNhan.length ? [] : (await q(`SELECT ${cot} FROM vietnam.fact_order o WHERE o.order_name = ANY($1)`, [maTuNhan])).filter((o) => o.tinh && !daHoan.has(o.k));
+  const phieuTuNhan = !maTuNhan.length ? [] : await q(SQL_PHIEU, [maTuNhan]);
+  const cocCua = new Map(tuNhan.map((x) => [x.k, x.coc]));
+  kq.tuNhan = tinhTru(tuNhan.map((x) => ({ ...x, note: `đổi hàng ${x.cu}` })), new Map(cuTuNhan.map((o) => [o.id, o])),
+    new Map(phieuTuNhan.filter((p) => p.tien > 0).map((p) => [p.id, p.tien]))).chiTiet.map((x) => ({ ...x, coc: cocCua.get(x.moi_k) }));
   const daThu = docTienCoc();
   kq.coc = [];
   for (const o of Object.keys(daThu).length ? await q(SQL_COC_TRA_HET) : []) {
@@ -263,10 +319,10 @@ async function docDonDoi(q) {
   }
   const fTra = docDonTra();
   const dsLoai = await q(SQL_LOAI_TC, [fTra.don]);
-  const coTra = new Set(dsLoai.map((x) => x.k)); // chưa đủ tiền hoặc có trả hàng: đơn đổi được tính đủ
-  kq.truChot = tinhTruChot(moiTatCa, cu, phieu, cungKhach, kq.chiTiet, coTra);
+  const coTra = new Set(dsLoai.map((x) => x.k)); // có trả hàng: đơn đổi được tính đủ
+  kq.truChot = tinhTruChot(moiTatCa, cu, phieu, cungKhach, [...kq.chiTiet, ...kq.tuNhan], coTra);
   const coPhieuTra = new Set(fTra.phieu.map((p) => p[0]));
-  const loaiTc = new Set(dsLoai.filter((x) => !x.du_tien || !coPhieuTra.has(x.k)).map((x) => x.k));
+  const loaiTc = new Set(dsLoai.filter((x) => !coPhieuTra.has(x.k)).map((x) => x.k));
   const daTru = new Set([...loaiTc, ...fTra.phieu.filter((p) => p[1]).map((p) => p[0])]); // đơn cũ đã bỏ hoặc đã trừ hàng trả
   const buTc = new Map();
   for (const x of kq.chiTiet) {
@@ -276,6 +332,8 @@ async function docDonDoi(q) {
   // Phần đổi hàng đã trừ thẳng vào đơn cũ mà đơn cũ có phiếu trả riêng thì cộng lại, không là trừ hai lần.
   const coTc = new Set(dsTra.map((x) => x.k));
   for (const x of kq.chiTiet) if (!x.da_tra_don_cu && coTc.has(x.cu_k) && daTru.has(x.cu_k)) buTc.set(x.cu_k, (buTc.get(x.cu_k) || 0) + x.tru);
+  // Khách mới cọc rồi trả hết: thành công tính đủ lúc giao, trừ đủ lúc trả.
+  for (const x of kq.coc) if (coTc.has(x.k) && daTru.has(x.k)) buTc.set(x.k, kq.tru.get(x.k) || 0);
   kq.tra = await lapDongTra(q, dsTra, fTra.phieu, new Map(dsTra.map((x) => [x.k, Math.max(0, x.tien - (kq.tru.get(x.k) || 0)) + (buTc.get(x.k) || 0)])));
   const ngayTc = new Map(dsTra.map((x) => [x.k, x.tc]));
   const kTc = [...new Set([...loaiTc, ...buTc.keys()])];
@@ -358,7 +416,7 @@ const RE_DT = /(?:"vietnam"|\bvietnam)\.(?:"fact_doanh_thu_moi_nhat"|fact_doanh_
 const RE_CT = /(?:"vietnam"|\bvietnam)\.(?:"fact_don_hang_ct_moi_nhat"|fact_don_hang_ct_moi_nhat\b)/g;
 const RE_TY_LE = /(?:"vietnam"|\bvietnam)\.(?:"mv_order_dt_clean"|mv_order_dt_clean\b)/g;
 const RE_TAM = /(?:"vietnam"|\bvietnam)\.(?:"don_doi_tam"|don_doi_tam\b)/g; // bảng ảo (k, tru, ty_le) cho câu tính thẳng từ dòng đơn
-const RE_COT_DON = /\btien_goc\b|\bdem_don\b|tong_sau_giam|trang_thai_ten|ngay_hoan|ngay_thanh_cong/;
+const RE_COT_DON = /\btien_goc\b|\bdem_don\b|\.tong_tien\b|tong_sau_giam|trang_thai_ten|ngay_hoan|ngay_thanh_cong/;
 const co = (re, s) => { re.lastIndex = 0; return re.test(s); };
 
 const canApDung = (sql) => co(RE_TAM, sql) || (co(RE_DON, sql) && RE_COT_DON.test(sql)) || (co(RE_DT, sql) && /revenue/.test(sql));
@@ -371,8 +429,12 @@ const o_ = (cot) => `(SELECT ${cot} FROM dd_)`;
 const so_ = (cot) => `coalesce((${o_(cot)} ->> m_.system_id)::numeric, 0)`;
 const co_ = (cot) => `coalesce(${o_(cot)} ? m_.system_id, false)`;
 
+/** Phí ship khách trả: Việt Nam và Đồ da tính vào DT xuất và thành công như kế toán, DT chốt (tien_goc) không tính (chốt 29/12/2026). Trong view: tong_tien là tiền hàng, tong_sau_giam là tiền hàng + ship. */
+const SHIP = 'greatest(m_.tong_sau_giam - m_.tong_tien, 0)';
+
 const COT_DON = {
-  tong_sau_giam: `greatest(m_.tong_tien - ${so_('tru')}, 0) AS tong_sau_giam`,
+  tong_tien: `m_.tong_tien + ${SHIP} AS tong_tien`,
+  tong_sau_giam: `greatest(m_.tong_tien - ${so_('tru')}, 0) + ${SHIP} AS tong_sau_giam`,
   trang_thai_ten: `CASE WHEN ${co_('hoan')} THEN 'returned' WHEN m_.trang_thai_ten = 'returned' AND m_.ngay_xuat IS NULL AND m_.ngay_huy IS NOT NULL THEN 'canceled' ELSE m_.trang_thai_ten END AS trang_thai_ten`,
   ngay_thanh_cong: `CASE WHEN ${co_('loai')} THEN NULL ELSE m_.ngay_thanh_cong END AS ngay_thanh_cong`,
   ngay_hoan: `coalesce(m_.ngay_hoan, (${o_('hoan')} ->> m_.system_id)::date) AS ngay_hoan`,
@@ -436,4 +498,4 @@ function thayBang(sql, kq, kh) {
   return phan.length ? themWith(s, phan.join(', ')) : s;
 }
 
-module.exports = { canApDung, khoangNgay, thayBang, layDonDoi, tinhTru, tinhTruChot, maDonCu, SQL_COC_TRA_HET, FILE_COC, FILE_TRA };
+module.exports = { canApDung, khoangNgay, thayBang, layDonDoi, tinhTru, tuNhanDoi, tienCocGhiChu, tinhTruChot, maDonCu, SQL_COC_TRA_HET, FILE_COC, FILE_TRA };

@@ -428,8 +428,8 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
           label={<><span className="chu-dai">Doanh thu</span><span className="chu-gon">DT</span> thành công</>}
           tip={
             isPhatSinh
-              ? `${TIP_PHAT_SINH} Đơn đã Hoàn thành; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.`
-              : 'Đơn đã Hoàn thành, theo ngày giao thành công; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.'
+              ? `${TIP_PHAT_SINH} ${getCurrentProject() === 'global' ? 'Đơn đã Hoàn thành' : 'Đơn đã giao xong, khách còn thiếu tiền vẫn tính đủ'}; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.`
+              : `${getCurrentProject() === 'global' ? 'Đơn đã Hoàn thành' : 'Đơn đã giao xong, khách còn thiếu tiền vẫn tính đủ'}, theo ngày giao thành công; khách trả hàng thì chỉ trừ món bị trả, trừ vào ngày trả.`
           }
           icon="✓"
           tone="ok"

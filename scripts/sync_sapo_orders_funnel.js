@@ -2,7 +2,7 @@
 /**
  * Kéo ngày phễu đơn VN từ Sapo REST → vietnam.fact_order (+ refresh matview đơn hàng).
  * - Chốt: created_on (VN date)
- * - Xuất: fulfillment.created_on (lần giao thành công đầu)
+ * - Xuất: fulfillment.issued_on, ngày hàng ra khỏi kho như kế toán (chốt 29/12/2026)
  * - Thành công: fulfillment.delivered_on (không gán TC = ngày chốt)
  *
  * Docs: https://docs.sapo.vn/docs/api/admin-rest/overview/

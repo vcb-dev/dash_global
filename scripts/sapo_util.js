@@ -68,13 +68,14 @@ function hoanHuyDatesFromOrder(o) {
 }
 
 function funnelDatesFromOrder(o) {
-  let ngayXuat = null;
+  let ngayXuatKho = null; // ngày hàng thật sự ra khỏi kho, như kế toán (chốt 29/12/2026); mới tạo phiếu giao thì chưa tính là xuất
   let ngayTc = null;
   for (const f of o.fulfillments || []) {
     const st = String(f.status || '').toLowerCase();
     if (st !== 'success') continue;
     const ship = vnDate(f.created_on);
-    if (ship && (!ngayXuat || ship < ngayXuat)) ngayXuat = ship;
+    const roi = vnDate(f.issued_on);
+    if (roi && (!ngayXuatKho || roi < ngayXuatKho)) ngayXuatKho = roi;
     const del = vnDate(f.delivered_on);
     if (del && (!ngayTc || del < ngayTc)) ngayTc = del;
     if (!del && f.delivery_method === 'pick_up' && !f.shipment_status && ship && (!ngayTc || ship < ngayTc)) ngayTc = ship;
@@ -85,7 +86,7 @@ function funnelDatesFromOrder(o) {
   }
   return {
     ngay_chot: vnDate(o.created_on || o.created_at),
-    ngay_xuat: ngayXuat,
+    ngay_xuat: ngayXuatKho,
     ngay_thanh_cong: ngayTc,
   };
 }

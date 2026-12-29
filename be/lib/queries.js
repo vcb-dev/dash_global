@@ -865,7 +865,7 @@ function sqlJoinOrderDtClean(orderAlias = 'o') {
     LEFT JOIN ${fq('mv_order_dt_clean')} _odc ON _odc.order_id = ${orderAlias}.order_id`;
 }
 
-/** Tiền một đơn. Việt Nam, Đồ da: tính cả hộp, dịch vụ, bảo hành trong đơn như kế toán (chốt 28/12/2026), vẫn không tính phí ship. Global: bỏ các món đó. */
+/** Tiền một đơn. Việt Nam, Đồ da: tính cả hộp, dịch vụ, bảo hành trong đơn như kế toán (chốt 28/12/2026), riêng xuất và thành công cả phí ship (chốt 29/12/2026, cộng ở donDoi.js). Global: bỏ các món đó. */
 function sqlOrderDtClean(orderAlias = 'o') {
   if (currentSchema() === 'vietnam') return `(${sqlTienGoc(orderAlias)})`;
   return `CASE WHEN coalesce(_odc.rev_all,0) > 0
@@ -913,7 +913,7 @@ function sqlOverviewVnRollup(q, params) {
     WHEN cr.ngay_tao IS NOT NULL AND cr.ngay_tao >= o.ngay - INTERVAL '${dAge} days'
     THEN 'Mã mới' ELSE 'Mã cũ' END`;
   const clean = 'o.tien_goc'; // cả hộp, dịch vụ, bảo hành — xem sqlOrderDtClean
-  const tcStatus = `o.trang_thai_ten IN ('delivered','shipped','received_money','part_returned')`;
+  const tcStatus = "o.trang_thai_ten <> 'canceled'"; // như sqlTcPred
   return `
     WITH base AS (
       SELECT o.order_id, o.ngay, o.tien_goc, o.tong_tien, o.tong_sau_giam, o.ngay_xuat, o.ngay_thanh_cong, o.trang_thai_ten, o.bu_tc
@@ -1002,8 +1002,8 @@ function sqlTcPred(orderAlias, pFrom = '$1', pTo = '$2') {
   }
   return `(
     ${orderAlias}.ngay_thanh_cong BETWEEN ${pFrom}::date AND ${pTo}::date
-    AND (${sqlOrderChotDtPred(orderAlias)} OR ${orderAlias}.trang_thai_ten = 'part_returned')
-  )`; // hoàn tiền một phần: món còn lại vẫn là doanh thu, món trả đã có dòng trừ riêng
+    AND ${orderAlias}.trang_thai_ten <> 'canceled'
+  )`; // giao xong là tính đủ, không cần thu đủ tiền (chốt 29/12/2026); món khách trả đã có dòng trừ riêng
 }
 
 /**
@@ -5667,7 +5667,7 @@ async function pheoDoanhThu(q) {
     const pDailyTc = [dailyFromEarly, to];
     const whereDailyTc = orderExtraWhere(pDailyTc);
     // Nhóm đơn: chốt và xuất gồm cả đơn hủy, hoàn; chỉ thành công mới bỏ. Bảng và biểu đồ cùng điều kiện như ô KPI.
-    const NHOM_BO_HUY = `o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`;
+    const NHOM_BO_HUY = currentSchema() === 'vietnam' ? "o.trang_thai_ten <> 'canceled'" : `o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`;
     const nhomXuatPred = `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date`;
     const nhomTcPred = `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date
              AND (o.ngay_xuat IS NULL OR o.ngay_thanh_cong >= o.ngay_xuat) AND ${NHOM_BO_HUY}`;
