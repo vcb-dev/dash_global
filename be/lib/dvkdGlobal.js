@@ -5,8 +5,12 @@
  *   Doanh thu từ fact_doanh_thu (khớp DT chốt trang Tổng quan Global); bỏ hộp và dịch vụ khỏi bảng sản phẩm.
  * - Traffic: kênh → team theo donVi.js . Kênh chưa có trong sheet: tên chữ Nhật → ĐVKD 10, chữ Thái → ĐVKD 9.
  *   Tên trùng ở cả hai team → không gán, liệt kê ở kenh_chua_ro.
+ * - Kênh bán: page ghi trên đơn POS (scripts/nap_don_doi_global.js), ghép video theo mã page. Đơn không có page → theo nguồn đơn (Shopify, Line…).
+ *   API video chỉ có page Facebook → kênh khác để trống số video.
  */
+const fs = require('fs');
 const { dbQuery } = require('./db');
+const { duongDan } = require('./tepDuLieu');
 const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 const { thongTinSpu } = require('./anhSpu');
 const { themKenh } = require('./maTraffic');
@@ -36,6 +40,37 @@ function teamCuaKenh(id, ten) {
   return { dv: null, bo: true };
 }
 
+/** Đơn → page, đọc từ file nạp hằng ngày. Chưa có file thì mọi đơn xếp theo nguồn đơn. */
+function docPageDon() {
+  try {
+    const { page, don } = JSON.parse(fs.readFileSync(duongDan('page_don_global'), 'utf8'));
+    return { page, don };
+  } catch {
+    return { page: {}, don: {} };
+  }
+}
+
+const nenCuaPage = (id) => (/^igo_/.test(id) ? 'Instagram' : /^ttm_/.test(id) ? 'Tiktok' : /^yt_/.test(id) ? 'Youtube' : 'Facebook');
+
+/** Mỗi page (hoặc nguồn đơn) một dòng: số video, đơn, doanh thu. Page có video mà chưa có đơn vẫn hiện. */
+function gomKenh(don, trang, trafficOk) {
+  const { page, don: donPage } = docPageDon();
+  const m = new Map();
+  const lay = (dv, id, kenh, nen) => {
+    const k = `${dv}|${id || kenh}`;
+    if (!m.has(k)) m.set(k, { dv, kenh, nen, video: trafficOk && id && nen === 'Facebook' ? 0 : null, don: 0, dt: 0 });
+    return m.get(k);
+  };
+  for (const r of don) {
+    const id = donPage[r.order_id];
+    const x = id ? lay(r.dv, id, page[id], nenCuaPage(id)) : lay(r.dv, null, /^(facebook|instagram|tiktok)$/i.test(r.kenh) ? r.kenh + ' (đơn không ghi page)' : r.kenh, '');
+    x.don += r.dem_don ? 1 : 0;
+    x.dt += r.dt;
+  }
+  for (const t of trang) lay(t.dv, String(t.id), t.page, 'Facebook').video = t.video;
+  return [...m.values()].sort((a, b) => b.dt - a.dt || (b.video || 0) - (a.video || 0));
+}
+
 function gomTraffic(t, laMaLoc) {
   if (!t.ok) return { traffic: { ok: false, loi: t.loi, rows: [] }, trang: [], chuaRo: [] };
   const rows = new Map();
@@ -61,7 +96,7 @@ function gomTraffic(t, laMaLoc) {
       const k = `${dv}|${spu}`;
       cong(rows, k, { dv, spu_key: spu, ten_san_pham: s.name || '', kenh: [] }, c);
       themKenh(rows.get(k).kenh, c);
-      cong(trang, c.channel_id, { dv, page: c.channel }, c);
+      cong(trang, c.channel_id, { dv, id: c.channel_id, page: c.channel }, c);
     }
   }
   const xep = (m) => [...m.values()].sort((a, b) => b.view - a.view);
@@ -130,9 +165,8 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
                 bool_or(trung AND NOT qua) AS co
          FROM l GROUP BY 1, 2, 3, 4, 5
        )
-       SELECT dv, kenh, count(*) FILTER (WHERE dem_don)::int AS don,
-              coalesce(sum(CASE WHEN tong > 0 THEN tien * phan / tong ELSE 0 END), 0)::float AS dt
-       FROM g WHERE co GROUP BY 1, 2 ORDER BY dt DESC`,
+       SELECT order_id, dv, kenh, dem_don, (CASE WHEN tong > 0 THEN tien * phan / tong ELSE 0 END)::float AS dt
+       FROM g WHERE co`,
       [from, to, prevFrom, prevTo, loc]
     ),
     loadTon(to),
@@ -210,7 +244,7 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
     tong_dt: units.reduce((s, u) => s + u.dt, 0),
     tong_don: units.reduce((s, u) => s + u.don, 0),
     units,
-    kenh: kenh.rows,
+    kenh: gomKenh(kenh.rows, trang, traffic.ok),
     trang_traffic: trang,
     kenh_chua_ro: chuaRo,
     traffic,

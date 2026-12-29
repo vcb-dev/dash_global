@@ -59,7 +59,6 @@ const PAGES = [
     short: 'Hành động',
     group: 'Điều hành',
     title: 'Hành động tuần này',
-    note: 'Theo dõi và xử lý các danh mục ưu tiên theo tình trạng tồn kho tại chốt.',
   },
   {
     id: 'san-pham',
@@ -1178,7 +1177,7 @@ export default function App() {
                 />
               ) : null}
               {page === 'hanh-dong' ? (
-                <HanhDong filters={filters} project={project} onSnapChange={onSnapChangeStable} />
+                <HanhDong filters={filters} project={project} />
               ) : null}
               {page === 'phan-tich-dt' ? <PhanTichDt filters={filters} project={project} /> : null}
               {page === 'pheu-doanh-thu' ? <PheuDoanhThu filters={filters} doTheo={doTheo} /> : null}

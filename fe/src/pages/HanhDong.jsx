@@ -199,7 +199,7 @@ function ActionCard({ targetId, tone, title, icon, stats, showAlert, laDoDa }) {
   );
 }
 
-function HanhDong({ filters, onSnapChange, project }) {
+function HanhDong({ filters, project }) {
   const { data, error, loading, refreshing } = useApi('/api/hanh-dong', filters);
 
   if (error && !data) return <div className="error">{error}</div>;
@@ -210,7 +210,6 @@ function HanhDong({ filters, onSnapChange, project }) {
 
   const isVn = project !== 'global';
   const laDoDa = project === 'do_da';
-  const ky = data.ky || {};
   const uuTien = packStats(data.banChay);
   const theoDoi = packStats(data.banCham);
   const xaTon = packStats(data.tonXau);
@@ -218,39 +217,6 @@ function HanhDong({ filters, onSnapChange, project }) {
   return (
     <div className="page-stack hanh-dong-page page-refetch-host">
       <RefetchOverlay show={refreshing} />
-      <div className="card hd-ky-bar">
-        <label className="hd-ky-field">
-          Kỳ chốt
-          <select value={data.snap || ''} onChange={(e) => onSnapChange?.(e.target.value)}>
-            {(data.snapshots || []).length ? (
-              (data.snapshots || []).map((s) => (
-                <option key={s.ngay_snapshot} value={s.ngay_snapshot}>
-                  {s.ky_label || s.ngay_snapshot}
-                </option>
-              ))
-            ) : (
-              <option value="">—</option>
-            )}
-          </select>
-        </label>
-        <div className="hd-ky-meta">
-          <span className="hd-ky-chip">
-            <span className="hd-ky-chip-lab">Cửa sổ SL 30n</span>
-            <span>
-              {ky.tu_ngay_30 || '—'} → {ky.den_ngay_30 || '—'}
-            </span>
-          </span>
-          <span className="hd-ky-chip hd-ky-live">
-            <span className="hd-ky-dot" aria-hidden />
-            <span className="hd-ky-chip-lab">Đơn/DT theo lọc</span>
-            <span>
-              {data.from || '—'} → {data.to || '—'}
-            </span>
-            <span className="muted">Tồn {data.asOf || '—'}</span>
-          </span>
-        </div>
-      </div>
-
       <div className="hd-action-cards">
         <ActionCard
           targetId="hd-uu-tien"
@@ -282,7 +248,7 @@ function HanhDong({ filters, onSnapChange, project }) {
 
       <ActionTable
         id="hd-uu-tien"
-        title="Ưu tiên về hàng / giữ stock (Bán chạy + Bán thường tại chốt)"
+        title="Ưu tiên về hàng / giữ stock (Bán chạy + Bán thường)"
         pack={data.banChay || { rows: [] }}
         showKho={!isVn}
         laDoDa={laDoDa}
@@ -291,7 +257,7 @@ function HanhDong({ filters, onSnapChange, project }) {
       <div className="hd-bottom-grid">
         <ActionTable
           id="hd-theo-doi"
-          title="Theo dõi (Bán chậm tại chốt)"
+          title="Theo dõi (Bán chậm)"
           pack={data.banCham || { rows: [] }}
           showKho={!isVn}
         laDoDa={laDoDa}
@@ -299,7 +265,7 @@ function HanhDong({ filters, onSnapChange, project }) {
         />
         <ActionTable
           id="hd-xa-ton"
-          title="Xả tồn / cắt đặt (Tồn xấu tại chốt)"
+          title="Xả tồn / cắt đặt (Tồn xấu)"
           pack={data.tonXau || { rows: [] }}
           showKho={!isVn}
         laDoDa={laDoDa}

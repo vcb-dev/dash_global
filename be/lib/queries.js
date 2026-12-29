@@ -3904,101 +3904,29 @@ async function hanhDong(q) {
       byKho: [],
     });
 
-    const shiftYmd = (ymd, delta) => {
-      const dt = new Date(`${ymd}T12:00:00Z`);
-      dt.setUTCDate(dt.getUTCDate() + delta);
-      return dt.toISOString().slice(0, 10);
-    };
-    const prevMonthYmd = (ymd) => {
-      const [yy, mm, dd] = ymd.split('-').map(Number);
-      const py = mm === 1 ? yy - 1 : yy;
-      const pm = mm === 1 ? 12 : mm - 1;
-      const last = new Date(Date.UTC(py, pm, 0)).getUTCDate();
-      return `${py}-${String(pm).padStart(2, '0')}-${String(Math.min(dd, last)).padStart(2, '0')}`;
-    };
-    const buildMilestone = (d) => {
-      const day = Number(d.slice(8, 10));
-      const ym = `${d.slice(5, 7)}/${d.slice(0, 4)}`;
-      const ky_trong_thang =
-        day === 1 ? '1. Đầu tháng' : day <= 15 ? '2. Giữa tháng' : '3. Cuối tháng';
-      return {
-        ngay_snapshot: d,
-        ky_trong_thang,
-        ky_label: `${ym} - ${ky_trong_thang}`,
-        tu_ngay_30: currentSchema() === 'vietnam' ? shiftYmd(d, -29) : prevMonthYmd(d),
-        den_ngay_30: d,
-      };
-    };
-
-    let kyRows = [];
-    try {
-      const [kyRes, maxDtRes] = await Promise.all([
-        c.query(
-          `
-          SELECT ngay_snapshot::text AS ngay_snapshot,
-                 ky_trong_thang, ky_label,
-                 tu_ngay_30::text AS tu_ngay_30,
-                 den_ngay_30::text AS den_ngay_30
-          FROM ${fq('dim_ky_snapshot')}
-          ORDER BY ngay_snapshot DESC`
-        ),
-        c.query(`SELECT max(ngay)::text AS d FROM ${fq('fact_doanh_thu_moi_nhat')}`),
-      ]);
-      kyRows = kyRes.rows;
-      // Tự bổ sung mốc 1 / 15 / cuối tháng tới max(to, max_dt) nếu bảng dim_ky_snapshot chưa kịp seed tháng mới.
-      const maxHorizon = [maxDtRes.rows[0]?.d, to].filter(Boolean).sort().pop();
-      const minStart = kyRows.length ? kyRows[kyRows.length - 1].ngay_snapshot : syncRangeMin();
-      if (maxHorizon && minStart && maxHorizon >= minStart) {
-        const have = new Set(kyRows.map((r) => r.ngay_snapshot));
-        let curYm = minStart.slice(0, 7);
-        const endYm = maxHorizon.slice(0, 7);
-        while (curYm <= endYm) {
-          const [yy, mm] = curYm.split('-').map(Number);
-          const lastDay = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
-          for (const dd of [1, 15, lastDay]) {
-            const d = `${curYm}-${String(dd).padStart(2, '0')}`;
-            if (d >= minStart && d <= maxHorizon && !have.has(d)) {
-              kyRows.push(buildMilestone(d));
-              have.add(d);
-            }
-          }
-          const ny = mm === 12 ? yy + 1 : yy;
-          const nm = mm === 12 ? 1 : mm + 1;
-          curYm = `${ny}-${String(nm).padStart(2, '0')}`;
-        }
-        kyRows.sort((a, b) => b.ngay_snapshot.localeCompare(a.ngay_snapshot));
-      }
-    } catch (_) {
-      kyRows = [];
-    }
-
-    let snap = q.ngay_snapshot || null;
-    if (!snap) {
-      const hit =
-        kyRows.find((s) => s.ngay_snapshot <= to) ||
-        kyRows[0];
-      snap = hit ? hit.ngay_snapshot : null;
-    }
-    const ky = kyRows.find((s) => s.ngay_snapshot === snap) || null;
-
     const asOf = await tonCuoiKyNgay(from, to, q.kho);
-    if (!asOf || !snap || !ky) {
+    if (!asOf) {
       return {
         asOf,
         from,
         to,
-        snap,
-        ky,
-        snapshots: kyRows,
+        ky: null,
         banChay: emptyPack(),
         tonXau: emptyPack(),
         banCham: emptyPack(),
-        note: 'Chưa có kỳ chốt (1 / 15 / cuối tháng). Chạy chốt snapshot trước.',
+        note: 'Chưa có tồn kho trong khoảng ngày đã chọn.',
       };
     }
+    // Phân khúc tính lùi từ ngày tồn cuối bộ lọc, cùng quy tắc trang Tồn kho cuối kỳ (chốt 29/12/2026: bỏ kỳ chốt ở trang này).
+    const tuNgay30 = (
+      await c.query(
+        `SELECT (${currentSchema() === 'vietnam' ? `$1::date - ${PHAN_KHUC_BAN_NGAY}` : "$1::date - INTERVAL '1 month'"})::date::text AS d`,
+        [asOf]
+      )
+    ).rows[0].d;
 
-    // $1 from (lọc đơn/DT), $2 to (lọc đơn/DT), $3 asOf tồn, $4 tu_30, $5 den_30(=snap)
-    const p = [from, to, asOf, ky.tu_ngay_30, ky.den_ngay_30];
+    // $1 from (lọc đơn/DT), $2 to (lọc đơn/DT), $3 asOf (tồn + mốc phân khúc)
+    const p = [from, to, asOf];
     let khoSqlT = '';
     let khoSqlF = '';
     let khoSqlBan = ''; // xét bán được: hai kho Nhật tính chung
@@ -4030,12 +3958,12 @@ async function hanhDong(q) {
         `
       WITH metric_chot AS (
         SELECT f.spu_key, ${gopKho ? '' : `${sqlNhomKho('f.kho')} AS kho,`}
-               ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$5', 'd.ten_san_pham', 'f.kho')} AS sl_30,
-               ${sqlSumSlInPkWindow('f.don_chot', 'f.ngay', '$5', 'd.ten_san_pham', 'f.kho')} AS don_30
+               ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$3', 'd.ten_san_pham', 'f.kho')} AS sl_30,
+               ${sqlSumSlInPkWindow('f.don_chot', 'f.ngay', '$3', 'd.ten_san_pham', 'f.kho')} AS don_30
                ${gopKho ? `, bool_or(${sqlKhoCheTac('f.kho')}) AS co_kho_che_tac` : ''}
         FROM ${fq('fact_doanh_thu_moi_nhat')} f
         JOIN ${fq('dim_spu')} d ON d.spu_key = f.spu_key
-        WHERE ${sqlMetricBanOuterWhere('f.ngay', '$5')}
+        WHERE ${sqlMetricBanOuterWhere('f.ngay', '$3')}
           ${gopKho ? '' : khoSqlBan}
           ${sqlTonKhoScope('f')}
           ${loaiTru('f')}
@@ -4060,19 +3988,16 @@ async function hanhDong(q) {
                coalesce(m.don_30, 0)::float AS don_30,
                coalesce(ton.ton_sl, 0)::float AS ton_sl,
                coalesce(ton.ton_gt, 0)::float AS ton_gt,
-               ${gopKho ? '' : `CASE WHEN ${sqlLaCheTacMoiVe('m.sl_30', 'd.ten_san_pham', 've.ngay_ve')} THEN 'Hàng mới' ELSE `}${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: pkKhoExpr })}${gopKho ? '' : ' END'} AS phan_khuc
+               CASE WHEN ${gopKho ? sqlLaHangMoi('m.sl_30', 'd.ngay_tao_ma', '$3', 'd.ten_san_pham') : sqlLaCheTacMoiVe('m.sl_30', 'd.ten_san_pham', 've.ngay_ve')} THEN 'Hàng mới'
+                    ELSE ${sqlPkFromSlBan('m.sl_30', 'd.ten_san_pham', { kho: pkKhoExpr })} END AS phan_khuc
         FROM ton
         FULL OUTER JOIN metric_chot m ON m.spu_key = ton.spu_key ${gopKho ? '' : 'AND m.kho = ton.kho'}${gopKho ? '' : `
         LEFT JOIN ${sqlVeKhoChuaDu60('$3')} ve ON ve.spu_key = ton.spu_key AND ve.kho = ton.kho`}
         JOIN ${fq('dim_spu')} d ON d.spu_key = coalesce(ton.spu_key, m.spu_key)
-        WHERE coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
-          AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới')
-          AND coalesce(d.chung_loai, '') <> 'Các sản phẩm khác'
-          -- Hộp, khăn lau, nước rửa, bộ đo ni: không tính, như các trang khác
-          AND upper(d.spu_key) NOT IN (${SPU_BO_THU_CONG_SQL})
-          AND upper(left(btrim(d.spu_key), 2)) NOT IN ('HK', 'H0')
-          AND coalesce(d.ten_san_pham,'') !~* 'kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a|b[oộ][[:space:]]*đo[[:space:]]*ni|^h[ộo]p([[:space:]]|$)'
-          AND (coalesce(ton.ton_sl, 0) <> 0 OR coalesce(m.sl_30, 0) > 0)
+        WHERE (coalesce(ton.ton_sl, 0) <> 0 OR coalesce(m.sl_30, 0) > 0)
+          -- Hàng mới / chế tác theo đơn đã bán hết: không cần theo dõi
+          AND NOT (coalesce(ton.ton_sl, 0) = 0 AND coalesce(d.phan_khuc, '') = 'Hàng mới')
+          ${sqlTonKhoDimIn('d', 'ton', { q })}
       ),
       -- Đơn chốt & DT lấy theo bộ lọc Từ ngày → Đến ngày ($1..$2)
       ban AS (
@@ -4179,12 +4104,10 @@ async function hanhDong(q) {
       asOf,
       from,
       to,
-      snap,
-      ky,
-      snapshots: kyRows,
+      ky: { tu_ngay_30: tuNgay30, den_ngay_30: asOf },
       note: gopKho
-        ? `Phân khúc theo SL bán gộp mọi kho còn lại (trừ hết kho trong kho_loai_tru) tại ${ky.ky_label} (${ky.tu_ngay_30}→${ky.den_ngay_30}). Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`
-        : `Phân khúc theo SL 30n TỪNG KHO tại ${ky.ky_label} (${ky.tu_ngay_30}→${ky.den_ngay_30}). Hai kho Nhật tính chung, Thái tách riêng — bán Nhật không gỡ tồn xấu Thái. Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`,
+        ? `Phân khúc theo SL bán gộp mọi kho còn lại (trừ hết kho trong kho_loai_tru) (${tuNgay30}→${asOf}). Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`
+        : `Phân khúc theo SL 30n TỪNG KHO (${tuNgay30}→${asOf}). Hai kho Nhật tính chung, Thái tách riêng — bán Nhật không gỡ tồn xấu Thái. Đơn chốt & DT theo bộ lọc ${from}→${to}. Tồn = ${asOf}.`,
       banChay: pack(uuTien),
       tonXau: pack(rows.filter((r) => r.phan_khuc === 'Tồn xấu')),
       banCham: pack(rows.filter((r) => r.phan_khuc === 'Bán chậm')),

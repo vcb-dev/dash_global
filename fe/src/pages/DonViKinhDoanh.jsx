@@ -165,7 +165,7 @@ function DonViKinhDoanh({ filters }) {
       <RefetchOverlay show={refreshing} />
       <XemAnh sp={spXem} onDong={() => setSpXem(null)} />
       <XemTeam sp={spTeam} tenDv={tenDv} onDong={() => setSpTeam(null)} />
-      <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? ' is-3' : ' is-5'}`}>
+      <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? ' is-4' : ' is-5'}`}>
         {units.map((u) => (
           <Kpi
             key={u.dv}
@@ -282,17 +282,19 @@ function DonViKinhDoanh({ filters }) {
         />
       </div>
 
-      <div className="dvkd-main">
-        <div className="card dvkd-chart-card">
-          <div className="dvkd-card-head">
-            <h2>Doanh thu theo đơn vị</h2>
+      <div className={laGlobal ? undefined : 'dvkd-main'}>
+        {laGlobal ? null : (
+          <div className="card dvkd-chart-card">
+            <div className="dvkd-card-head">
+              <h2>Doanh thu theo đơn vị</h2>
+            </div>
+            <ChartCanvas draw={drawDt} className="dvkd-chart" />
           </div>
-          <ChartCanvas draw={drawDt} className="dvkd-chart" />
-        </div>
+        )}
         <div className="card table-card dvkd-pages">
           <div className="table-card-head">
             <h2>
-              {laGlobal ? 'Doanh thu theo kênh bán' : 'Doanh thu & traffic theo page'}
+              {laGlobal ? 'Kênh bán' : 'Doanh thu & traffic theo page'}
               {dvFocus ? <span className="muted"> · {dvFocus}</span> : null}
             </h2>
             {dvFocus ? (
@@ -307,7 +309,27 @@ function DonViKinhDoanh({ filters }) {
             columns={[
               { key: 'dv', label: 'Đơn vị', sort: true, sortValue: (r) => r.dv },
               ...(laGlobal
-                ? [{ key: 'kenh', label: 'Kênh bán' }]
+                ? [
+                    {
+                      key: 'kenh',
+                      label: 'Kênh bán',
+                      render: (r) => (
+                        <>
+                          {r.kenh}
+                          {r.nen ? <span className="muted"> · {r.nen}</span> : null}
+                        </>
+                      ),
+                    },
+                    {
+                      key: 'video',
+                      label: 'Video',
+                      className: 'num',
+                      sort: true,
+                      sortValue: (r) => r.video ?? -1,
+                      tip: 'Video có gắn mã sản phẩm, đăng trong khoảng ngày lọc. Hiện chỉ có số của page Facebook, kênh khác để —.',
+                      render: (r) => (r.video == null ? <span className="muted">—</span> : fmt.num(r.video)),
+                    },
+                  ]
                 : [{ key: 'page', label: 'Page / kênh', search: true }]),
               { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
               { key: 'dt', label: 'Doanh thu', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.money(r.dt) },

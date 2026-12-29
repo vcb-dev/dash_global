@@ -31,13 +31,13 @@ function trangThai(r, thieuCaMa, khoSapo) {
 
 async function hanhDongDat(q = {}) {
   const data = await queries.hanhDong(q);
-  if (!data.snap) return data;
+  if (!data.asOf) return data;
 
   // Đang lọc kho / phân khúc thì vẫn phải tính phần thiếu của cả mã.
   const coLoc = [q.kho, q.phan_khuc].some((x) => x && x !== 'All');
   const laGlobal = currentSchema() === 'global';
   const [ca, po, sapo] = await Promise.all([
-    coLoc ? queries.hanhDong({ ...q, kho: 'All', phan_khuc: 'All', ngay_snapshot: data.snap }) : data,
+    coLoc ? queries.hanhDong({ ...q, kho: 'All', phan_khuc: 'All' }) : data,
     dbQuery(
       `SELECT spu_key, min(han_giao)::text AS han,
               min(han_giao) < (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS qua_han

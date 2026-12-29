@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Đẩy 4 file dữ liệu phụ trong be/.cache lên bảng global.dash_tep để web thật đọc (be/lib/tepDuLieu.js).
+ * Đẩy 5 file dữ liệu phụ trong be/.cache lên bảng global.dash_tep để web thật đọc (be/lib/tepDuLieu.js).
  * Chỉ ghi bảng này, chỉ ghi khi file ở máy mới hơn. Chạy sau các bước nap_*.js: node scripts/day_tep_len_db.js
  */
 const fs = require('fs');
