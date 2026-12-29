@@ -18,7 +18,7 @@ async function bootstrap() {
   app.enableCors({
     origin: corsOriginDelegate,
     credentials: true,
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type'],
   });
 

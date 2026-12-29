@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiOrigin, clearApiCache, getJson, getCurrentProject, setCurrentProject } from './lib/api';
 import { ChartFilterContext, toFullKho } from './lib/chartFilter';
+import { detachPushOnLogout, usePushSync } from './lib/push';
+import NotificationBell from './components/NotificationBell';
 import KhoChon from './components/KhoChon';
 import Login from './pages/Login';
 import DateField, { nearestValid } from './components/DateField';
@@ -234,6 +236,7 @@ export default function App() {
     pheo_buoc: 'All',
   });
   const [user, setUser] = useState(null);
+  usePushSync(user);
   const [authReady, setAuthReady] = useState(false);
   const [project, setProject] = useState(getCurrentProject());
   const [filterOpts, setFilterOpts] = useState({ phan_khuc: [], phan_nhom: [] });
@@ -478,6 +481,7 @@ export default function App() {
   }, [navOpen]);
 
   async function logout() {
+    await detachPushOnLogout();
     try {
       await fetch(`${apiOrigin()}/auth/logout`, { method: 'POST', credentials: 'include' });
     } catch {
@@ -761,6 +765,20 @@ export default function App() {
     latestRef.current.applyPatchNow({ flag_eta: 'Quá hạn' });
     setPage('hang-dang-ve');
   }, []);
+
+  /** «Xem chi tiết trên dash» trong báo cáo ngày, báo cáo tuần: mở Tổng quan đúng khoảng ngày đó, bỏ các bộ lọc khác để số khớp báo cáo. */
+  function openReportOnDash({ from: fromDay, to: toDay }) {
+    setKho('All');
+    setPhanKhuc('All');
+    setPhanNhom('All');
+    setMaCuMoi('All');
+    setSpu('All');
+    setSpuInput('');
+    setRangeBackup(null);
+    applyPatchNow({ kho: 'All', phan_khuc: 'All', phan_nhom: 'All', ma_cu_moi: 'All', spu: 'All' });
+    commitDateRange(fromDay, toDay);
+    setPage('overview');
+  }
 
   function clearChip(key) {
     if (key === 'day' && rangeBackup) {
@@ -1061,6 +1079,7 @@ export default function App() {
             </span>
             <span className="toggle-txt">{filtersOpen ? 'Ẩn lọc' : 'Bộ lọc'}</span>
           </button>
+          <NotificationBell user={user} onOpenDash={openReportOnDash} />
           <div className={`filters ${filtersOpen ? 'is-open' : ''}`} id="filtersPanel">
             {page === 'pheu-doanh-thu' ? (
               <div className="field field-do-theo">

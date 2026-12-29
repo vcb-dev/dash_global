@@ -118,6 +118,19 @@ export async function getJson(path, opts = {}) {
   return res.json();
 }
 
+async function sendJson(method, path, body) {
+  const res = await fetch(`${apiOrigin()}${path}`, {
+    method,
+    credentials: 'include',
+    ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export const postJson = (path, body) => sendJson('POST', path, body);
+export const deleteJson = (path) => sendJson('DELETE', path);
+
 export async function api(path, filters = {}, opts = {}) {
   const u = new URL(path, apiOrigin() + '/');
   if (filters.from) u.searchParams.set('from', filters.from);

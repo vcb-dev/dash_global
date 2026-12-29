@@ -176,6 +176,12 @@ function isAllowed(email) {
   return ALLOWED.includes(String(email || '').toLowerCase());
 }
 
+/** Tài khoản còn được đăng nhập không. Dùng khi gửi thông báo: đã bị gỡ khỏi AUTH_USERS / ALLOWED_EMAILS thì thôi nhận. */
+function isActiveAccount(username) {
+  if (parseAuthUsers().some((u) => u.username === username)) return true;
+  return String(username).includes('@') && (googleEnabled() || devLoginEnabled()) && isAllowed(username);
+}
+
 function googleEnabled() {
   return !!(ENV.GOOGLE_CLIENT_ID && ENV.GOOGLE_CLIENT_SECRET);
 }
@@ -233,6 +239,7 @@ module.exports = {
   setSession,
   clearSession,
   isAllowed,
+  isActiveAccount,
   googleEnabled,
   googleAuthUrl,
   exchangeGoogleCode,

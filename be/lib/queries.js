@@ -3732,6 +3732,92 @@ async function tonKho(q) {
   }
 }
 
+/**
+ * Doanh thu và số đơn chốt / xuất / thành công trong khoảng ngày, cho báo cáo hằng ngày.
+ * Cùng câu tính với các ô ở Tổng quan và Phễu doanh thu (theo ngày phát sinh) nhưng không qua cache.
+ */
+async function revenueTotals(from, to) {
+  const p = [from, to];
+  const closedAmountSql = overviewDtChotKpiFromOrders({}) ? sqlOverviewDtChotOrderAgg({}, p) : sqlOverviewDtChotFactAgg({}, p).sql;
+  const orders = `FROM ${fq('fact_don_hang_moi_nhat')} o`;
+  const [closedAmount, closedOrders, shipped, delivered] = await Promise.all([
+    dbQuery(closedAmountSql, p),
+    dbQuery(
+      `SELECT count(*) FILTER (WHERE o.dem_don)::int AS orders ${orders}
+       WHERE o.ngay BETWEEN $1::date AND $2::date AND ${sqlDonKhongChiHop('o')}`,
+      p
+    ),
+    dbQuery(
+      `SELECT coalesce(sum(${tienXuat(sqlOrderDtClean('o'))}),0)::float AS amount, count(*)::int AS orders
+       ${orders} ${sqlJoinOrderDtClean('o')}
+       WHERE ${sqlXuatKyPred('o')} AND ${sqlDonKhongChiHop('o')}`,
+      p
+    ),
+    dbQuery(
+      `SELECT coalesce(sum(${tienTc(sqlOrderDtClean('o'))}),0)::float AS amount, count(*) FILTER (WHERE ${sqlDemTc('o')})::int AS orders
+       ${orders} ${sqlJoinOrderDtClean('o')}
+       WHERE ${sqlTcPred('o')} AND ${sqlDonKhongChiHop('o')}`,
+      p
+    ),
+  ]);
+  return {
+    closed: { amount: Number(closedAmount.rows[0]?.dt) || 0, orders: closedOrders.rows[0]?.orders || 0 },
+    shipped: shipped.rows[0],
+    delivered: delivered.rows[0],
+  };
+}
+
+/** Tồn xấu tại ngày tồn gần nhất ≤ `day`, cùng câu tính với trang Tồn kho cuối kỳ. Global: hai kho Nhật là một dòng. */
+async function badStockAt(day) {
+  const stockDate = await tonCuoiKyNgay(day, day);
+  if (!stockDate) return null;
+  const { p, baseCte } = tonKhoCte({}, stockDate);
+  const { rows } = await dbQuery(
+    `${baseCte}
+      SELECT spu_key, spunew, ten_san_pham, ${sqlNhomKho('kho')} AS warehouse, phan_khuc = 'Tồn xấu' AS is_bad,
+             ${sqlTuoiMaDays('ten_san_pham')} AS window_days, sum(sl)::float AS qty, sum(gt)::float AS value
+      FROM filtered GROUP BY 1, 2, 3, 4, 5`,
+    p
+  );
+  const items = rows.filter((r) => r.is_bad).sort((a, b) => b.value - a.value);
+  const sumValue = (list) => list.reduce((s, r) => s + (r.value || 0), 0);
+  return { stockDate, badValue: sumValue(items), totalValue: sumValue(rows), items };
+}
+
+/**
+ * Lịch sử của các mã vừa vào tồn xấu, để biết vì sao: lần bán cuối, tồn tại ngày `previousDate`, từng có hàng trước đó chưa.
+ * Trả Map theo «kho|spu_key»; Việt Nam, Đồ da gộp mọi kho nên phần kho để trống.
+ */
+async function badStockHistory(spuKeys, stockDate, previousDate) {
+  const warehouse = (col) => (currentSchema() === 'vietnam' ? "''::text" : sqlNhomKho(col));
+  const [sales, stock] = await Promise.all([
+    dbQuery(
+      `SELECT f.spu_key, ${warehouse('f.kho')} AS warehouse, max(f.ngay)::text AS last_sold
+       FROM ${fq('fact_doanh_thu_moi_nhat')} f
+       WHERE f.spu_key = ANY($1::text[]) AND f.ngay <= $2::date AND f.so_luong > 0
+       GROUP BY 1, 2`,
+      [spuKeys, stockDate]
+    ),
+    dbQuery(
+      `SELECT t.spu_key, ${warehouse('t.kho')} AS warehouse,
+              coalesce(sum(t.inventory_qty) FILTER (WHERE t.ngay = $3::date), 0)::float AS previous_qty
+       FROM ${fq('fact_ton_kho_moi_nhat')} t
+       WHERE t.spu_key = ANY($1::text[]) AND t.ngay < $2::date AND coalesce(t.inventory_qty, 0) <> 0 ${sqlTonKhoScope('t')}
+       GROUP BY 1, 2`,
+      [spuKeys, stockDate, previousDate]
+    ),
+  ]);
+  const history = new Map();
+  const entry = (r) => {
+    const key = `${r.warehouse}|${r.spu_key}`;
+    if (!history.has(key)) history.set(key, { lastSold: null, previousQty: 0, stockedBefore: false });
+    return history.get(key);
+  };
+  for (const r of sales.rows) entry(r).lastSold = r.last_sold;
+  for (const r of stock.rows) Object.assign(entry(r), { previousQty: r.previous_qty, stockedBefore: true });
+  return history;
+}
+
 /** Chi tiết SPU theo kho + phân khúc tính (SL 30n) — bấm ô matrix. */
 async function tonKhoChiTiet(q) {
   const { from, to } = parseRange(q);
@@ -5422,6 +5508,26 @@ async function dayTonXau(q) {
   });
 }
 
+/** Mã đang tồn xấu ở cuối ngày `since` rồi bán được từ hôm sau đến hết `day`: đúng danh sách «Đã đẩy» của trang Hiệu quả đẩy tồn xấu. */
+async function clearedBadStock(since, day) {
+  const { snap, rows } = await dayTonXau({ from: day, to: day, ngay_snapshot: since, trang_thai_day: 'Đã đẩy' });
+  if (snap !== since) throw new Error(`không có tồn kho ngày ${since} để tính tồn xấu đã đẩy`);
+  if (!rows.length) return [];
+  const codes = await dbQuery(`SELECT d.spu_key, d.spunew FROM ${fq('dim_spu')} d WHERE d.spu_key = ANY($1::text[])`, [rows.map((r) => r.spu_key)]);
+  const codeOf = new Map(codes.rows.map((r) => [r.spu_key, r.spunew]));
+  return rows
+    .map((r) => ({
+      code: codeOf.get(r.spu_key) || r.spu_key,
+      name: r.ten_san_pham,
+      warehouse: r.kho,
+      qty: r.sl_ban_sau_chot,
+      orders: r.don_chot,
+      revenue: r.dt_sau_chot,
+      remaining: r.ton_hien_tai,
+    }))
+    .sort((a, b) => b.revenue - a.revenue);
+}
+
 /**
  * Phễu theo 3 trục ngày POS (khác bảng/cột):
  * - Chốt (sale chốt đơn): o.ngay = ngày tạo Sapo, trừ hủy/hoàn (VN); POS = fact chốt
@@ -6922,6 +7028,10 @@ module.exports = {
   sanPham,
   tonKho,
   tonKhoChiTiet,
+  revenueTotals,
+  badStockAt,
+  badStockHistory,
+  clearedBadStock,
   hangDangVe,
   hanhDong,
   spuCheck,

@@ -177,6 +177,23 @@ async function pgQuery(sql, params) {
   }
 }
 
+/** Ghi bảng riêng của web (thông báo). dbQuery luôn chạy READ ONLY nên tách riêng; tên bảng trong câu phải ghi đủ schema. */
+async function dbWrite(sql, params) {
+  const c = await getPgPool().connect();
+  let broken = false;
+  try {
+    await c.query('BEGIN READ WRITE');
+    const r = await c.query(sql, params);
+    await c.query('COMMIT');
+    return { rows: r.rows };
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => { broken = true; });
+    throw e;
+  } finally {
+    c.release(broken);
+  }
+}
+
 async function runQuery(sql, params) {
   if (DB_DRIVER === 'pg') {
     try {
@@ -308,6 +325,7 @@ module.exports = {
   runWithSchema,
   prisma,
   dbQuery,
+  dbWrite,
   withDb,
   dbActiveLevel,
   DB_DRIVER,
