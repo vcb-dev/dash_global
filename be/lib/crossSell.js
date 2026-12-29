@@ -76,7 +76,7 @@ async function crossSell(q = {}) {
   let khoWhere = '';
   if (q.kho && q.kho !== 'All') {
     p.push(q.kho);
-    khoWhere = ` AND l.name = $${p.length}`;
+    khoWhere = ` AND l.name = ${queries.sqlGiaTriKho(`$${p.length}`, q.kho)}`;
   }
   const r = await dbQuery(
     `WITH l AS (

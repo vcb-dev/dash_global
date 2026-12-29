@@ -2,7 +2,7 @@
  * Đẩy tồn xấu theo đơn vị kinh doanh: gắn vào từng mã của danh sách tồn xấu team nào đã bán, team nào đã đăng video.
  *
  * - Bán: cùng quy tắc «SL đẩy» của trang (sau ngày chốt đến cuối kỳ, bỏ xuất hủy và đơn 0đ) nên tổng các team bằng tổng trang.
- *   VN chia theo page / kênh của đơn (donVi.js); Global chia theo kho: Thái = ĐVKD 9, Nhật = ĐVKD 10.
+ *   VN chia theo page / kênh của đơn (donVi.js); Global chia theo kho: Thái = ĐVKD 9, Nhật = ĐVKD 10, Mỹ = Team Mỹ.
  * - Video: chỉ video đăng sau ngày chốt đến cuối kỳ. Global: mỗi kho chỉ nhận video của team giữ kho đó.
  * - Phần này lỗi thì trang vẫn hiện như cũ.
  */
@@ -12,16 +12,16 @@ const { loadTraffic } = require('./traffic');
 const { chuanHoaTraffic, themKenh } = require('./maTraffic');
 const { teamCuaKenhVn } = require('./dvkd');
 const { DON_VI, TEN, teamCuaKenh } = require('./dvkdGlobal');
-const { DON_VI_VN, DV_THAI, DV_NHAT, dvDon } = require('./donVi');
+const { DON_VI_VN, DV_THAI, DV_NHAT, DV_MY, dvDon } = require('./donVi');
 
 const CHUA_RO = 'Chưa rõ đơn vị';
 const congNgay = (ymd, n) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-const dvKho = (kho) => (/^KHO NHẬT BẢN/.test(kho || '') ? DV_NHAT : /^KHO THÁI LAN/.test(kho || '') ? DV_THAI : CHUA_RO);
+const dvKho = (kho) => (/^KHO NHẬT BẢN/.test(kho || '') ? DV_NHAT : /^KHO THÁI LAN/.test(kho || '') ? DV_THAI : kho === 'KHO MỸ' ? DV_MY : CHUA_RO);
 
 /** VN: { spu → { đơn vị → { sl, dt, don } } }, cùng điều kiện với ban_sau / don_sau trong dayTonXau. */
 async function banTheoTeamVn(spus, snap, asOf, kho) {
   const p = [snap, asOf, spus];
-  const locKho = kho && kho !== 'All' ? ` AND l.name = $${p.push(kho)}` : '';
+  const locKho = kho && kho !== 'All' ? ` AND l.name = ${queries.sqlGiaTriKho(`$${p.push(kho)}`, kho)}` : '';
   const r = await dbQuery(
     `SELECT ol.spu, coalesce(o.tags,'') AS tags, coalesce(o.channel_key,'') AS kenh,
             sum(ol.quantity)::float AS sl,

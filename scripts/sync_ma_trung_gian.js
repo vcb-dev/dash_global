@@ -34,6 +34,7 @@ const KHO_MAP = {
   'KHO THÁI LAN': 'KHO THÁI LAN',
   'KHO NHẬT BẢN CÓ VAT': 'KHO NHẬT BẢN',
   'KHO NHẬT BẢN KHÔNG VAT': 'KHO NHẬT BẢN KHÔNG VAT',
+  'KHO MỸ': 'KHO MỸ',
 };
 
 async function apiGet(p, params) {

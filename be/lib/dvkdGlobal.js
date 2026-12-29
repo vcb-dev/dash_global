@@ -1,7 +1,7 @@
 /**
- * Đơn vị kinh doanh — Global: ĐVKD 9 Bangkok (Thái) và ĐVKD 10 Tokyo (Nhật).
+ * Đơn vị kinh doanh — Global: ĐVKD 9 Bangkok (Thái), ĐVKD 10 Tokyo (Nhật) và Team Mỹ.
  *
- * - Doanh thu, đơn, SL, tồn: chia theo kho. Kho Thái = ĐVKD 9; hai kho Nhật (có VAT + không VAT) = ĐVKD 10.
+ * - Doanh thu, đơn, SL, tồn: chia theo kho. Kho Thái = ĐVKD 9; hai kho Nhật (có VAT + không VAT) = ĐVKD 10; kho Mỹ = Team Mỹ.
  *   Doanh thu từ fact_doanh_thu (khớp DT chốt trang Tổng quan Global); bỏ hộp và dịch vụ khỏi bảng sản phẩm.
  * - Traffic: kênh → team theo donVi.js . Kênh chưa có trong sheet: tên chữ Nhật → ĐVKD 10, chữ Thái → ĐVKD 9.
  *   Tên trùng ở cả hai team → không gán, liệt kê ở kenh_chua_ro.
@@ -10,11 +10,11 @@ const { dbQuery } = require('./db');
 const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 const { thongTinSpu } = require('./anhSpu');
 const { themKenh } = require('./maTraffic');
-const { dvKenh, DV_THAI, DV_NHAT } = require('./donVi');
+const { dvKenh, DV_THAI, DV_NHAT, DV_MY } = require('./donVi');
 
-const DON_VI = [DV_THAI, DV_NHAT];
-const TEN = { [DV_THAI]: 'Bangkok (Thái)', [DV_NHAT]: 'Tokyo (Nhật)' };
-const sqlDv = (kho) => `CASE WHEN ${kho} LIKE 'KHO NHẬT BẢN%' THEN '${DV_NHAT}' WHEN ${kho} = 'KHO THÁI LAN' THEN '${DV_THAI}' END`;
+const DON_VI = [DV_THAI, DV_NHAT, DV_MY];
+const TEN = { [DV_THAI]: 'Bangkok (Thái)', [DV_NHAT]: 'Tokyo (Nhật)', [DV_MY]: '' };
+const sqlDv = (kho) => `CASE WHEN ${kho} LIKE 'KHO NHẬT BẢN%' THEN '${DV_NHAT}' WHEN ${kho} = 'KHO THÁI LAN' THEN '${DV_THAI}' WHEN ${kho} = 'KHO MỸ' THEN '${DV_MY}' END`;
 // Quà kèm (hộp, khăn, nước rửa): đơn chỉ có quà thì không đếm — cùng cách với số đơn trang Tổng quan.
 const LA_QUA = `(coalesce(d.loai_ma,'') = 'Hộp/Phụ kiện' OR coalesce(nullif(btrim(x.ten_san_pham),''), d.ten_san_pham, '')
   ~* '^h[ộo]p([[:space:]]|$)|kh[ăa]n[[:space:]]*lau|n[ưu][ớo]c[[:space:]]*r[ửu]a')`;
@@ -27,7 +27,7 @@ function teamCuaKenh(id, ten) {
   const ds = dvKenh(id, ten);
   if (ds.length) {
     const g = ds.filter((x) => DON_VI.includes(x));
-    if (!g.length) return { dv: null, bo: true }; // kênh của Việt Nam / Mỹ
+    if (!g.length) return { dv: null, bo: true }; // kênh của Việt Nam
     return ds.length === 1 ? { dv: g[0] } : { dv: null };
   }
   const nhat = /[\u3040-\u30ff\u4e00-\u9fff]/.test(ten || '');

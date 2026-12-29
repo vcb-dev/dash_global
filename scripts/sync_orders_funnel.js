@@ -36,6 +36,7 @@ const KHO_MAP = {
   'KHO THÁI LAN': 'KHO THÁI LAN',
   'KHO NHẬT BẢN CÓ VAT': 'KHO NHẬT BẢN',
   'KHO NHẬT BẢN KHÔNG VAT': 'KHO NHẬT BẢN KHÔNG VAT',
+  'KHO MỸ': 'KHO MỸ',
 };
 const WANTED = new Set(Object.keys(KHO_MAP));
 
@@ -207,7 +208,8 @@ async function main() {
         const ngay = toVnDate(o.inserted_at);
         const ngayTc = firstStatusAt(o.status_history, STATUS_TC);
         const thai = kho === 'KHO THÁI LAN';
-        let ngayXuat = firstStatusAt(o.status_history, thai ? STATUS_XUAT_THAI : STATUS_XUAT_NHAT);
+        const my = kho === 'KHO MỸ'; // Mỹ: chỉ tính «Đã gửi hàng», như sheet kế toán
+        let ngayXuat = firstStatusAt(o.status_history, thai || my ? STATUS_XUAT_THAI : STATUS_XUAT_NHAT);
         const ngayChoChuyen = thai ? firstStatusAt(o.status_history, STATUS_CHO_CHUYEN) : null;
         if (ngayChoChuyen && ngayChoChuyen >= THAI_CHO_CHUYEN_TU && (!ngayXuat || ngayChoChuyen < ngayXuat)) ngayXuat = ngayChoChuyen;
         if (!ngayXuat && ngayTc) {

@@ -80,7 +80,7 @@ function nhomDat80(rows) {
 }
 
 function tenKhoNgan(kho) {
-  const ten = { 'KHO NHẬT BẢN': 'Nhật có VAT', 'KHO NHẬT BẢN KHÔNG VAT': 'Nhật không VAT', 'KHO THÁI LAN': 'Thái' };
+  const ten = { 'KHO NHẬT BẢN': 'Nhật có VAT', 'KHO NHẬT BẢN KHÔNG VAT': 'Nhật không VAT', 'KHO THÁI LAN': 'Thái', 'KHO MỸ': 'Mỹ' };
   return String(kho || '').split('|').map((k) => ten[k] || k).join(', ');
 }
 

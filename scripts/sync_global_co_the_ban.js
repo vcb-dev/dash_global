@@ -30,6 +30,7 @@ const KHO_MAP = {
   'KHO THÁI LAN': 'KHO THÁI LAN',
   'KHO NHẬT BẢN CÓ VAT': 'KHO NHẬT BẢN',
   'KHO NHẬT BẢN KHÔNG VAT': 'KHO NHẬT BẢN KHÔNG VAT',
+  'KHO MỸ': 'KHO MỸ',
 };
 
 async function apiGet(pathname, params = {}) {
@@ -86,7 +87,7 @@ function spuTuSku(sku) {
     }
   }
   const rows = [...gom.values()].filter((r) => r.ton || r.ban || r.cho);
-  if (!rows.length || Object.keys(kho).length !== 3) throw new Error('Pancake trả thiếu kho hoặc không có dòng nào — không ghi');
+  if (!rows.length || Object.keys(kho).length !== Object.keys(KHO_MAP).length) throw new Error('Pancake trả thiếu kho hoặc không có dòng nào — không ghi');
 
   const c = new Client({ connectionString: ENV.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
   await c.connect();

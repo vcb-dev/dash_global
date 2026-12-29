@@ -54,7 +54,7 @@ function ghiChuKhoSapo(r) {
 }
 
 const tenKhoGon = (kho) =>
-  /NHẬT/.test(kho || '') ? 'Nhật Bản' : /THÁI/.test(kho || '') ? 'Thái Lan' : kho || '—';
+  /NHẬT/.test(kho || '') ? 'Nhật Bản' : /THÁI/.test(kho || '') ? 'Thái Lan' : kho === 'KHO MỸ' ? 'Mỹ' : kho || '—';
 
 const COT = [
   { key: 'spu_key', label: 'SPU', search: true },

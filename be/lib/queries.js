@@ -5,7 +5,7 @@ const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 
 function sqlTonKhoScope(alias = 't') {
   if (currentSchema() === 'global') {
-    return ` AND ${alias}.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')`;
+    return ` AND ${alias}.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT', 'KHO MỸ')`;
   }
   return '';
 }
@@ -250,9 +250,9 @@ function sqlGiuDtPred(spuExpr, tenExpr) {
   return `(${spuExpr} IN (${SPU_GIU_DT_SQL}) OR upper(coalesce(${tenExpr},'')) = 'XIVANGVANG')`;
 }
 
-/** Global: bộ lọc Kho có thể gồm nhiều kho, nối bằng «|» (vd. hai kho Nhật). VN luôn một kho. */
+/** Bộ lọc Kho có thể gồm nhiều kho, nối bằng «|» (vd. hai kho Nhật). */
 function laNhieuKho(kho) {
-  return currentSchema() === 'global' && String(kho || '').includes('|');
+  return String(kho || '').includes('|');
 }
 
 /** Vế phải của «cột kho = …» khi tham số `ref` đang giữ giá trị lọc `kho`. */
@@ -1138,13 +1138,14 @@ async function filterOptions(q = {}) {
   const pkBuilt = buildWhere(false);
   const nhomBuilt = buildWhere(true);
   const duDonPromise = ngayDuDon().catch(() => null); // lỗi thì dùng mốc dữ liệu mới nhất
-  // Kho list theo schema hiện tại: Global cố định 3 kho; VN lấy từ fact đơn.
+  // Kho list theo schema hiện tại: Global cố định 4 kho; VN lấy từ fact đơn.
   const khoListPromise =
     currentSchema() === 'global'
       ? Promise.resolve({ rows: [
           { v: 'KHO NHẬT BẢN' },
           { v: 'KHO NHẬT BẢN KHÔNG VAT' },
           { v: 'KHO THÁI LAN' },
+          { v: 'KHO MỸ' },
         ]})
       : dbQuery(
           `SELECT kho AS v, count(*) AS n
@@ -5176,7 +5177,7 @@ async function dayTonXau(q) {
       khoWhereT = ` AND t.kho = ${sqlGiaTriKho(kp, q.kho)}`;
       // Lọc 1 kho Nhật: tồn lấy đúng kho đó, số bán lấy chung cả hai kho Nhật.
       khoWhereF = ` AND ${sqlThuocNhomKho('f.kho', kp, q.kho)}`;
-      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${kp}` : ` AND ${sqlThuocNhomKho('ct.kho', kp, q.kho)}`;
+      khoWhereDon = currentSchema() === 'vietnam' ? ` AND l.name = ${sqlGiaTriKho(kp, q.kho)}` : ` AND ${sqlThuocNhomKho('ct.kho', kp, q.kho)}`;
     }
 
     let dimExtraWhere = '';
@@ -6991,6 +6992,7 @@ async function pheoOrders(q) {
 
 module.exports = {
   SQL_BAN_THAT_VN,
+  sqlGiaTriKho,
   DV_LINE_OK,
   mvOrderDtCleanDDL,
   overview,

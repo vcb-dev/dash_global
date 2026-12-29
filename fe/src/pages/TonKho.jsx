@@ -57,7 +57,7 @@ function heatStyle(rows, key, rgb) {
 }
 
 function khoShort(kho) {
-  return String(kho || '').replace(/^KHO\s+/i, '') || '—';
+  return String(kho || '').split('|').map((k) => k.replace(/^KHO\s+/i, '')).join(' + ') || '—';
 }
 
 const PK_MAU = {

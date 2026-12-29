@@ -122,6 +122,7 @@ const KHOS = [
   { id: 'KHO NHẬT BẢN', label: 'Nhật có VAT' },
   { id: 'KHO NHẬT BẢN KHÔNG VAT', label: 'Nhật không VAT' },
   { id: 'KHO THÁI LAN', label: 'Thái' },
+  { id: 'KHO MỸ', label: 'Mỹ' },
 ];
 
 const INITIAL_DEFAULT_RANGE = defaultWeekToTodayRange();
@@ -863,7 +864,9 @@ export default function App() {
           ? 'Nhật không VAT'
           : id === 'KHO THÁI LAN'
             ? 'Thái'
-            : id.replace('KHO ', '');
+            : id === 'KHO MỸ'
+              ? 'Mỹ'
+              : id.replace('KHO ', '');
     const khoChip = applied.kho.split('|').map(tenKhoChip).join(' + ');
     chips.push({ key: 'kho', label: `Kho: ${khoChip}` });
   }
@@ -1105,11 +1108,9 @@ export default function App() {
                 id === 'KHO NHẬT BẢN' ? 'Nhật có VAT'
                 : id === 'KHO NHẬT BẢN KHÔNG VAT' ? 'Nhật không VAT'
                 : id === 'KHO THÁI LAN' ? 'Thái'
+                : id === 'KHO MỸ' ? 'Mỹ'
                 : id;
-              if (project === 'global') {
-                return <KhoChon value={kho} khoList={khoList} labelFor={labelFor} onChange={setKhoNow} />;
-              }
-              if (khoList.length <= 2) {
+              if (project !== 'global' && khoList.length <= 2) {
                 const opts = [{ id: 'All', label: 'Tất cả' }, ...khoList.map((id) => ({ id, label: labelFor(id) }))];
                 return (
                   <div className="field field-kho">
@@ -1129,17 +1130,7 @@ export default function App() {
                   </div>
                 );
               }
-              return (
-                <label className="field">
-                  Kho
-                  <select value={kho} onChange={(e) => setKhoNow(e.target.value)}>
-                    <option value="All">Tất cả</option>
-                    {khoList.map((id) => (
-                      <option key={id} value={id}>{labelFor(id)}</option>
-                    ))}
-                  </select>
-                </label>
-              );
+              return <KhoChon value={kho} khoList={khoList} labelFor={labelFor} onChange={setKhoNow} />;
             })()}
             <KhoChon ten="Phân khúc" value={phanKhuc} khoList={filterOpts.phan_khuc || []} onChange={setPkNow} />
             <KhoChon ten="Phân nhóm" value={phanNhom} khoList={filterOpts.phan_nhom || []} onChange={setNhomNow} />

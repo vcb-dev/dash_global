@@ -113,7 +113,7 @@ async function main() {
           WHERE f.ngay BETWEEN (ref.snap - INTERVAL '${
             LA_SAPO ? '60 days' : '1 month'
           }')::date AND ref.snap
-            ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : ''}
+            ${SCHEMA === 'global' ? "AND f.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT', 'KHO MỸ')" : ''}
           GROUP BY f.spu_key${GOP_BAN ? '' : `, ${nhomKho('f.kho')}`}
         ),
         first_import AS (
@@ -132,7 +132,7 @@ async function main() {
           LEFT JOIN metric m ON m.spu_key = t.spu_key${GOP_BAN ? '' : ` AND m.kho = ${nhomKho('t.kho')}`}
           CROSS JOIN ref
           WHERE t.ngay = ref.snap
-            ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT')" : `AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = t.kho)`}
+            ${SCHEMA === 'global' ? "AND t.kho IN ('KHO THÁI LAN', 'KHO NHẬT BẢN', 'KHO NHẬT BẢN KHÔNG VAT', 'KHO MỸ')" : `AND NOT EXISTS (SELECT 1 FROM ${fq('kho_loai_tru')} x WHERE x.kho = t.kho)`}
             AND coalesce(t.inventory_qty, 0) > 0
             AND coalesce(d.loai_ma, 'Sản phẩm') = 'Sản phẩm'
             AND coalesce(d.phan_khuc, '') NOT IN ('Mã trung gian', 'Dịch vụ/Đặt hàng', 'Hàng mới', 'Xi')
