@@ -4736,14 +4736,26 @@ async function phanTichDoanhThu(q) {
     let khoK = '';
     if (q.kho && q.kho !== 'All') khoK = ` AND o.kho = ${sqlGiaTriKho('$5', q.kho)}`;
     const kenhParams = q.kho && q.kho !== 'All' ? [...pKenh, q.kho] : pKenh;
+    // Global: bỏ dòng chưa gắn mã trên POS như ô tổng doanh thu, để cộng các kênh đúng bằng ô tổng.
+    const laGlobal = currentSchema() === 'global';
+    const joinKhongMa = laGlobal
+      ? `LEFT JOIN (SELECT ct.order_id, sum(${ODC_LINE_REV})::float AS rev FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
+                    WHERE ct.spu_key = 'KHONG_XAC_DINH' GROUP BY 1) km ON km.order_id = o.order_id`
+      : '';
+    const dtKenh = laGlobal
+      ? `CASE WHEN coalesce(_odc.rev_all,0) > 0
+                 THEN ${sqlTienGoc('o')} * (greatest(_odc.rev_ok - coalesce(km.rev,0), 0) / _odc.rev_all)
+                 ELSE ${sqlTienGoc('o')} END`
+      : sqlOrderDtClean('o');
     const mkByKenh = () => dbQuery(
         `
         WITH cur AS (
           SELECT coalesce(nullif(btrim(o.kenh),''),'Web') AS kenh,
                  count(DISTINCT o.order_id) FILTER (WHERE o.dem_don)::int AS don,
-                 sum((${sqlOrderDtClean('o')})::float)::float AS dt
+                 sum((${dtKenh})::float)::float AS dt
           FROM ${fq('fact_don_hang_moi_nhat')} o
           ${sqlJoinOrderDtClean('o')}
+          ${joinKhongMa}
           WHERE o.ngay BETWEEN $1::date AND $2::date ${khoK}
             AND ${sqlDonKhongChiHop('o')}
           GROUP BY 1
@@ -4751,9 +4763,10 @@ async function phanTichDoanhThu(q) {
         prev AS (
           SELECT coalesce(nullif(btrim(o.kenh),''),'Web') AS kenh,
                  count(DISTINCT o.order_id) FILTER (WHERE o.dem_don)::int AS don,
-                 sum((${sqlOrderDtClean('o')})::float)::float AS dt
+                 sum((${dtKenh})::float)::float AS dt
           FROM ${fq('fact_don_hang_moi_nhat')} o
           ${sqlJoinOrderDtClean('o')}
+          ${joinKhongMa}
           WHERE o.ngay BETWEEN $3::date AND $4::date ${khoK}
             AND ${sqlDonKhongChiHop('o')}
           GROUP BY 1
