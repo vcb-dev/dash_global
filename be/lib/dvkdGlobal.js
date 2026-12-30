@@ -7,9 +7,12 @@
  *   Tên trùng ở cả hai team → không gán, liệt kê ở kenh_chua_ro.
  * - Kênh bán: page ghi trên đơn POS (scripts/nap_don_doi_global.js), ghép video theo mã page. Đơn không có page → theo nguồn đơn (Shopify, Line…).
  *   API video chỉ có page Facebook → kênh khác để trống số video.
+ * - Bộ lọc kho, phân khúc, phân nhóm, mã cũ / mới áp cho cả trang. Phân khúc gộp cả Global, tính lùi từ ngày cuối kỳ (cùng cách trang Sản phẩm).
+ * - Đang về: PO còn thiếu, không ghi team nhận nên chọn team nào cũng là số chung. Mã đang về mà chưa bán, chưa có video vẫn hiện.
  */
 const fs = require('fs');
 const { dbQuery } = require('./db');
+const { sqlDimPkGlobal, sqlSumSlInPkWindow, sqlMetricBanOuterWhere } = require('./queries');
 const { duongDan } = require('./tepDuLieu');
 const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 const { thongTinSpu } = require('./anhSpu');
@@ -71,7 +74,7 @@ function gomKenh(don, trang, trafficOk) {
   return [...m.values()].sort((a, b) => b.dt - a.dt || (b.video || 0) - (a.video || 0));
 }
 
-function gomTraffic(t, laMaLoc) {
+function gomTraffic(t, laMaLoc, dvXem) {
   if (!t.ok) return { traffic: { ok: false, loi: t.loi, rows: [] }, trang: [], chuaRo: [] };
   const rows = new Map();
   const trang = new Map();
@@ -93,6 +96,7 @@ function gomTraffic(t, laMaLoc) {
         if (!bo) cong(chuaRo, c.channel_id, { page: c.channel }, c);
         continue;
       }
+      if (!dvXem.has(dv)) continue;
       const k = `${dv}|${spu}`;
       cong(rows, k, { dv, spu_key: spu, ten_san_pham: s.name || '', kenh: [] }, c);
       themKenh(rows.get(k).kenh, c);
@@ -103,7 +107,31 @@ function gomTraffic(t, laMaLoc) {
   return { traffic: { ok: true, quet_luc: t.quet_luc, rows: [...rows.values()] }, trang: xep(trang), chuaRo: xep(chuaRo) };
 }
 
-async function loadTon(to) {
+const muc = (v) => (v && v !== 'All' ? String(v).split('|') : null);
+
+/** Danh mục mã Global kèm phân khúc, hàng đang về, SL 30 ngày theo team, tính lùi từ `moc`. */
+async function loadPhanKhuc(moc, kho) {
+  const [dm, ban, po] = await Promise.all([
+    dbQuery(
+      `SELECT d.spu_key, d.phan_khuc, d.chung_loai, coalesce(nullif(btrim(d.ma_cu_moi),''),'Mã cũ') AS ma_cu_moi
+       FROM ${sqlDimPkGlobal(moc)} d`
+    ),
+    dbQuery(
+      `SELECT ${sqlDv('f.kho')} AS dv, f.spu_key, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham')} AS sl
+       FROM global.fact_doanh_thu_moi_nhat f JOIN global.dim_spu d ON d.spu_key = f.spu_key
+       WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')} AND ($2::text[] IS NULL OR f.kho = ANY($2))
+       GROUP BY 1, 2`,
+      [moc, kho]
+    ),
+    dbQuery(
+      `SELECT spu_key, sum(so_luong_con_thieu)::float AS sl FROM global.fact_po_moi_nhat
+       WHERE coalesce(so_luong_con_thieu, 0) > 0 AND spu_key IS NOT NULL GROUP BY 1`
+    ),
+  ]);
+  return { dm: new Map(dm.rows.map((r) => [r.spu_key, r])), ban: ban.rows, po: new Map(po.rows.map((r) => [r.spu_key, r.sl])) };
+}
+
+async function loadTon(to, kho) {
   const ngay = (
     await dbQuery('SELECT max(ngay)::text AS d FROM global.fact_ton_kho_moi_nhat WHERE ngay <= $1::date', [to])
   ).rows[0]?.d;
@@ -111,23 +139,31 @@ async function loadTon(to) {
   const [ton, ctb] = await Promise.all([
     dbQuery(
       `SELECT ${sqlDv('kho')} AS dv, spu_key, sum(inventory_qty)::float AS sl
-       FROM global.fact_ton_kho_moi_nhat WHERE ngay = $1::date GROUP BY 1, 2`,
-      [ngay]
+       FROM global.fact_ton_kho_moi_nhat WHERE ngay = $1::date AND ($2::text[] IS NULL OR kho = ANY($2)) GROUP BY 1, 2`,
+      [ngay, kho]
     ),
     // POS chụp buổi sáng → bản hôm sau = cuối ngày cần xem; chưa có thì lấy bản trong ngày.
     dbQuery(
       `SELECT c.ngay::text AS ngay, ${sqlDv('c.kho')} AS dv, c.spu_key, sum(c.co_the_ban)::float AS sl
        FROM global.fact_co_the_ban c
        WHERE c.ngay = (SELECT max(ngay) FROM global.fact_co_the_ban WHERE ngay IN ($1::date, $1::date + 1))
+         AND ($2::text[] IS NULL OR c.kho = ANY($2))
        GROUP BY 1, 2, 3`,
-      [ngay]
+      [ngay, kho]
     ),
   ]);
   return { ngay, ngay_ctb: ctb.rows[0]?.ngay || null, ton: ton.rows, ctb: ctb.rows };
 }
 
-async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, trafficRaw }) {
-  const loc = spuLoc || null;
+async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = {} }) {
+  const kho = muc(q.kho);
+  const tonP = loadTon(to, kho);
+  const pk = await loadPhanKhuc((await tonP).ngay || to, kho);
+  const dk = [['phan_khuc', muc(q.phan_khuc)], ['chung_loai', muc(q.phan_nhom)], ['ma_cu_moi', muc(q.ma_cu_moi)]].filter(([, v]) => v);
+  const quaLoc = (k) => (!spuLoc || k === spuLoc) && dk.every(([c, v]) => v.includes(pk.dm.get(k)?.[c]));
+  // null = không lọc mã nào.
+  const loc = dk.length ? [...pk.dm.keys()].filter(quaLoc) : spuLoc ? [spuLoc] : null;
+  const dvXem = new Set(kho ? kho.map((k) => (k === 'KHO THÁI LAN' ? DV_THAI : k === 'KHO MỸ' ? DV_MY : DV_NHAT)) : DON_VI);
   const [ban, don, kenh, tonKho] = await Promise.all([
     dbQuery(
       `SELECT (x.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('x.kho')} AS dv, x.spu_key, d.ten_san_pham,
@@ -136,29 +172,30 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
        FROM ${SQL_DT_CHOT_GLOBAL} x
        LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
        WHERE (x.ngay BETWEEN $1::date AND $2::date OR x.ngay BETWEEN $3::date AND $4::date)
-         AND ($5::text IS NULL OR upper(x.spu_key) = $5)
+         AND ($5::text[] IS NULL OR upper(x.spu_key) = ANY($5)) AND ($6::text[] IS NULL OR x.kho = ANY($6))
        GROUP BY 1, 2, 3, 4, 5`,
-      [from, to, prevFrom, prevTo, loc]
+      [from, to, prevFrom, prevTo, loc, kho]
     ),
     dbQuery(
       `SELECT (o.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('o.kho')} AS dv, count(*) FILTER (WHERE o.dem_don)::int AS don
        FROM global.fact_don_hang_moi_nhat o
        WHERE (o.ngay BETWEEN $1::date AND $2::date OR o.ngay BETWEEN $3::date AND $4::date)
+         AND ($6::text[] IS NULL OR o.kho = ANY($6))
          AND EXISTS (
            SELECT 1 FROM global.fact_don_hang_ct_moi_nhat x LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
-           WHERE x.order_id = o.order_id AND ($5::text IS NULL OR x.so_luong > 0) AND NOT ${LA_QUA} AND ($5::text IS NULL OR upper(x.spu_key) = $5))
+           WHERE x.order_id = o.order_id AND ($5::text[] IS NULL OR x.so_luong > 0) AND NOT ${LA_QUA} AND ($5::text[] IS NULL OR upper(x.spu_key) = ANY($5)))
        GROUP BY 1, 2`,
-      [from, to, prevFrom, prevTo, loc]
+      [from, to, prevFrom, prevTo, loc, kho]
     ),
     dbQuery(
       `WITH l AS (
          SELECT o.order_id, ${sqlDv('o.kho')} AS dv, coalesce(nullif(o.kenh,''),'Không rõ kênh') AS kenh, o.tien_goc AS tien, o.dem_don,
-                ${LA_QUA} AS qua, ${KHONG_TIEN} AS khong_tien, ($5::text IS NULL OR upper(x.spu_key) = $5) AS trung,
+                ${LA_QUA} AS qua, ${KHONG_TIEN} AS khong_tien, ($5::text[] IS NULL OR upper(x.spu_key) = ANY($5)) AS trung,
                 greatest(x.so_luong * coalesce(x.gia_niem_yet,0) - coalesce(x.tong_giam_dong,0), 0) AS gt
          FROM global.fact_don_hang_moi_nhat o
          JOIN global.fact_don_hang_ct_moi_nhat x ON x.order_id = o.order_id
          LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
-         WHERE o.ngay BETWEEN $1::date AND $2::date AND ($5::text IS NULL OR x.so_luong > 0)
+         WHERE o.ngay BETWEEN $1::date AND $2::date AND ($5::text[] IS NULL OR x.so_luong > 0) AND ($6::text[] IS NULL OR o.kho = ANY($6))
            AND $3::date IS NOT NULL AND $4::date IS NOT NULL
        ), g AS (
          SELECT order_id, dv, kenh, tien, dem_don, sum(gt) AS tong, coalesce(sum(gt) FILTER (WHERE trung AND NOT khong_tien), 0) AS phan,
@@ -167,9 +204,9 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
        )
        SELECT order_id, dv, kenh, dem_don, (CASE WHEN tong > 0 THEN tien * phan / tong ELSE 0 END)::float AS dt
        FROM g WHERE co`,
-      [from, to, prevFrom, prevTo, loc]
+      [from, to, prevFrom, prevTo, loc, kho]
     ),
-    loadTon(to),
+    tonP,
   ]);
 
   const units = DON_VI.map((dv) => {
@@ -195,8 +232,9 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
     .map((r) => ({ dv: r.dv, spu_key: r.spu_key, ten_san_pham: r.ten_san_pham || '', don: r.don, sl: r.sl, dt: r.dt }))
     .sort((a, b) => b.dt - a.dt || b.sl - a.sl);
 
-  const { traffic, trang, chuaRo } = gomTraffic(trafficRaw, laMaLoc);
-  const dsSpu = [...new Set([...spuBan, ...traffic.rows].map((x) => x.spu_key).concat(spuLoc || []))];
+  const { traffic, trang, chuaRo } = gomTraffic(trafficRaw, quaLoc, dvXem);
+  const spuPo = [...pk.po.keys()].filter(quaLoc);
+  const dsSpu = [...new Set([...spuBan, ...traffic.rows].map((x) => x.spu_key).concat(spuPo, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
   const [anh, ten] = await Promise.all([
     thongTinSpu(dsSpu).catch((e) => {
       console.error('[anh-spu]', e.message || e);
@@ -217,9 +255,9 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
   const tonDv = Object.fromEntries(DON_VI.map((d) => [d, {}]));
   const co = new Set(dsSpu);
   for (const d of DON_VI) {
-    for (const k of dsSpu) tonDv[d][k] = [tonKho.ngay ? 0 : null, tonKho.ngay_ctb ? 0 : null];
+    for (const k of dsSpu) tonDv[d][k] = [tonKho.ngay ? 0 : null, tonKho.ngay_ctb ? 0 : null, 0];
   }
-  for (const [i, ds] of [tonKho.ton, tonKho.ctb].entries()) {
+  for (const [i, ds] of [tonKho.ton, tonKho.ctb, pk.ban].entries()) {
     for (const r of ds) if (r.dv && co.has(r.spu_key)) tonDv[r.dv][r.spu_key][i] += r.sl;
   }
   const cong = (k, i) => DON_VI.reduce((s, d) => (tonDv[d][k][i] == null ? null : s + tonDv[d][k][i]), 0);
@@ -229,7 +267,8 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
       const loai = anh[k]?.loai || g?.chung_loai || '';
       return [
         k,
-        { anh: anh[k]?.anh || null, ten: g?.ten_san_pham || anh[k]?.ten || '', loai, ma_con: g?.ma_con || null, ton: cong(k, 0), co_the_ban: cong(k, 1) },
+        { anh: anh[k]?.anh || null, ten: g?.ten_san_pham || anh[k]?.ten || '', loai, ma_con: g?.ma_con || null, ton: cong(k, 0), co_the_ban: cong(k, 1),
+          sl_30: cong(k, 2), phan_khuc: pk.dm.get(k)?.phan_khuc || '', dang_ve: pk.po.get(k) || 0 },
       ];
     })
   );
@@ -249,6 +288,7 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, traffic
     kenh_chua_ro: chuaRo,
     traffic,
     spu_loc: spuLoc || null,
+    spu_po: spuPo,
     spu_info: spuInfo,
     ton_dv: tonDv,
     ton_ngay: tonKho.ngay,

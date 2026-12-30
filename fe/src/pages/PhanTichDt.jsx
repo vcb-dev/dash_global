@@ -93,6 +93,31 @@ function CountCompareHint({ cur, prior, label }) {
   );
 }
 
+function KhachTable({ title, keyLabel, rows }) {
+  return (
+    <div className="card">
+      <h2>{title}</h2>
+      <DataTable
+        wrapClassName="pt-fill"
+        rows={rows}
+        columns={[
+          { key: 'ten', label: keyLabel },
+          { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
+          {
+            key: 'ty_le',
+            label: '% đơn',
+            className: 'num',
+            sort: true,
+            sortValue: (r) => r.ty_le ?? -1,
+            render: (r) => (r.ty_le == null ? '—' : `${(r.ty_le * 100).toFixed(1).replace('.', ',')}%`),
+          },
+          { key: 'dt', label: 'DT kỳ', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.moneyFull(r.dt) },
+        ]}
+      />
+    </div>
+  );
+}
+
 function BridgeTable({ rows, keyLabel }) {
   return (
     <div className="card">
@@ -422,6 +447,15 @@ function PhanTichDt({ filters, project }) {
       </div>
       <KpiGhiChu label={compareKpiLabel} />
 
+      {data.khach_vung ? (
+        <div className={data.khach_vung.gioi_tinh.length ? 'grid-2 pt-match-row pt-khach-vung' : 'pt-khach-vung'}>
+          <KhachTable title="Khu vực khách mua" keyLabel="Tỉnh / thành" rows={data.khach_vung.khu_vuc} />
+          {data.khach_vung.gioi_tinh.length ? (
+            <KhachTable title="Giới tính người mua" keyLabel="Giới tính" rows={data.khach_vung.gioi_tinh} />
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="pt-huy-hoan">
         <div className="card">
           <h2>Chi tiết đơn hoàn theo SPU</h2>
@@ -441,12 +475,6 @@ function PhanTichDt({ filters, project }) {
             columns={spuHuyHoanCols('hủy', getCurrentProject() === 'global')}
           />
         </div>
-      </div>
-
-      <div className="grid-3 pt-match-row">
-        <BridgeTable rows={data.bridge?.kho} keyLabel="Kho" />
-        <BridgeTable rows={data.bridge?.phan_khuc} keyLabel="Phân khúc" />
-        <BridgeTable rows={data.bridge?.chung_loai} keyLabel="Chủng loại" />
       </div>
 
       <div className="grid-2 pt-overview pt-match-row">
@@ -605,6 +633,12 @@ function PhanTichDt({ filters, project }) {
             },
           ]}
         />
+      </div>
+
+      <div className="grid-3 pt-match-row">
+        <BridgeTable rows={data.bridge?.kho} keyLabel="Kho" />
+        <BridgeTable rows={data.bridge?.phan_khuc} keyLabel="Phân khúc" />
+        <BridgeTable rows={data.bridge?.chung_loai} keyLabel="Chủng loại" />
       </div>
     </div>
   );

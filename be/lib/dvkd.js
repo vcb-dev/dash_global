@@ -6,12 +6,15 @@
  * - Doanh thu = DT chốt ở Tổng quan: bỏ đơn hủy / hoàn, hộp, phụ kiện, dịch vụ, bảo hành.
  * - Không hiện đồ da (ĐVKD 5) và Dịch vụ khách hàng (chỉ có đơn bảo hành).
  * - SPU đã bán: SL + DT (phân bổ tổng tiền đơn theo giá niêm yết × SL dòng), chỉ theo bộ lọc ngày.
- *   Trang này KHÔNG tính phân khúc / tồn xấu: bộ lọc có thể chỉ vài ngày nên không đủ 30 ngày để xếp loại.
+ * - Phân khúc, SL 30 ngày: lùi từ ngày cuối kỳ, cùng quy tắc trang Sản phẩm & phân khúc. Phân khúc luôn gộp mọi kho; SL 30 ngày theo kho đang lọc.
+ * - Bộ lọc kho, phân khúc, phân nhóm, mã cũ / mới áp cho cả trang, trừ traffic không chia theo kho. Lọc mã → tiền đơn chia theo phần của mã trong đơn.
+ * - Đang về: PO còn thiếu, số chung cả Việt Nam. Mã đang về mà chưa bán, chưa có video vẫn hiện.
  *   Bỏ hộp, khăn lau, nước rửa bạc, dịch vụ, mã trung gian (như ô SL bán).
  */
 const { dbQuery, currentSchema } = require('./db');
 const { loadTraffic } = require('./traffic');
 const { thongTinSpu } = require('./anhSpu');
+const { sqlDimPkTaiNgayCte, sqlSumSlInPkWindow, sqlMetricBanOuterWhere } = require('./queries');
 const { dvkdGlobal } = require('./dvkdGlobal');
 const { chuanHoaTraffic, dongCanhBao, themKenh, CHU_NHAT_THAI } = require('./maTraffic');
 const { DON_VI_VN, soKenh, dvKenh, dvDon, gon } = require('./donVi');
@@ -96,7 +99,7 @@ const KENH_TEN = {
 };
 
 /** Đơn chốt trong kỳ, gồm cả đơn hủy / hoàn (huy = true: tính tiền, không tính số lượng bán). tien = tiền cả đơn, gồm hộp, dịch vụ, bảo hành (khớp Tổng quan). */
-async function loadOrders(from, to) {
+async function loadOrders(from, to, kho) {
   const r = await dbQuery(
     `SELECT o.order_name AS order_id, coalesce(o.tags,'') AS tags, coalesce(o.channel_key,'') AS kenh,
             m.tien_goc::float AS tien_goc, m.trang_thai_ten IN ('canceled','returned','part_returned') AS huy,
@@ -104,8 +107,8 @@ async function loadOrders(from, to) {
             m.dem_don AS dem
      FROM vietnam.fact_order o
      JOIN vietnam.fact_don_hang_moi_nhat m ON m.system_id = o.order_key::text -- mã đơn có thể trùng (HK124160)
-     WHERE o.date_key BETWEEN $1::date AND $2::date`,
-    [from, to]
+     WHERE o.date_key BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR m.kho = ANY($3))`,
+    [from, to, kho]
   );
   return r.rows;
 }
@@ -144,19 +147,19 @@ async function loadLines(orderIds) {
 }
 
 /**
- * Tồn kho + có thể bán theo SPU ở cuối kỳ lọc (gộp mọi kho, trừ kho loại trừ) — không chia theo đơn vị.
+ * Tồn kho + có thể bán theo SPU ở cuối kỳ lọc (gộp mọi kho trừ kho loại trừ, hoặc kho đang lọc) — không chia theo đơn vị.
  * Tồn: cùng nguồn với trang Tồn kho. Có thể bán: bản chụp Sapo sáng hôm sau (= cuối ngày đó);
  * chưa có thì lấy bản chụp trong ngày; không có cả hai → null (không lấy tạm ngày khác).
  */
-async function loadTon(to) {
+async function loadTon(to, kho) {
   const ngay = (
     await dbQuery('SELECT max(ngay)::text AS d FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay <= $1::date', [to])
   ).rows[0]?.d;
   if (!ngay) return { ngay: null, ngay_ctb: null, ton: new Map(), ctb: new Map() };
   const [ton, ctb] = await Promise.all([
     dbQuery(
-      'SELECT spu_key, sum(inventory_qty)::float AS sl FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay = $1::date GROUP BY 1',
-      [ngay]
+      'SELECT spu_key, sum(inventory_qty)::float AS sl FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay = $1::date AND ($2::text[] IS NULL OR kho = ANY($2)) GROUP BY 1',
+      [ngay, kho]
     ),
     dbQuery(
       `WITH s AS (
@@ -172,9 +175,10 @@ async function loadTon(to) {
          LEFT JOIN vietnam.dim_product p ON p.product_key = v.product_key
          WHERE i.snapshot_date = s.d AND i.available <> 0
            AND NOT EXISTS (SELECT 1 FROM vietnam.kho_loai_tru k WHERE k.kho = l.name)
+           AND ($2::text[] IS NULL OR l.name = ANY($2))
          GROUP BY 1
        ) x ON true`,
-      [ngay]
+      [ngay, kho]
     ),
   ]);
   return {
@@ -185,7 +189,36 @@ async function loadTon(to) {
   };
 }
 
-/** Lọc 1 SPU: chỉ giữ đơn có mã đó, tiền = phần doanh thu phân bổ cho mã trong đơn. */
+/** Danh mục mã kèm phân khúc, SL 30 ngày tính lùi từ `moc`, hàng đang về. */
+async function loadPhanKhuc(moc, kho) {
+  const [dm, ban, po] = await Promise.all([
+    dbQuery(
+      `WITH ${sqlDimPkTaiNgayCte('$1')}
+       SELECT spu_key, ten_san_pham, phan_khuc, chung_loai, loai_ma, coalesce(nullif(btrim(ma_cu_moi),''),'Mã cũ') AS ma_cu_moi FROM dpk`,
+      [moc]
+    ),
+    dbQuery(
+      `SELECT f.spu_key, ${sqlSumSlInPkWindow('f.so_luong', 'f.ngay', '$1', 'd.ten_san_pham', 'f.kho')} AS sl
+       FROM vietnam.fact_doanh_thu_moi_nhat f JOIN vietnam.dim_spu d ON d.spu_key = f.spu_key
+       WHERE ${sqlMetricBanOuterWhere('f.ngay', '$1')} AND ($2::text[] IS NULL OR f.kho = ANY($2))
+       GROUP BY 1`,
+      [moc, kho]
+    ),
+    dbQuery(
+      `SELECT spu_key, sum(so_luong_con_thieu)::float AS sl FROM vietnam.fact_po_moi_nhat
+       WHERE coalesce(so_luong_con_thieu, 0) > 0 AND spu_key IS NOT NULL GROUP BY 1`
+    ),
+  ]);
+  return {
+    dm: new Map(dm.rows.map((r) => [r.spu_key, r])),
+    ban: new Map(ban.rows.map((r) => [r.spu_key, r.sl])),
+    po: new Map(po.rows.map((r) => [r.spu_key, r.sl])),
+  };
+}
+
+const muc = (v) => (v && v !== 'All' ? String(v).split('|') : null);
+
+/** Lọc theo mã: chỉ giữ đơn có mã đó, tiền = phần doanh thu phân bổ cho mã trong đơn. */
 function locDonTheoSpu(orders, lines) {
   const phan = new Map();
   for (const l of lines) if (l.sl > 0) phan.set(l.order_id, (phan.get(l.order_id) || 0) + (l.gt_don > 0 ? l.gt / l.gt_don : 0));
@@ -207,23 +240,28 @@ async function dvkd(q = {}) {
   const { prevFrom, prevTo } = prevMonthAlign(from, to);
   if (currentSchema() === 'global') {
     const { traffic: trafficRaw, canhBao } = await loadTraffic(from, to).then(chuanHoaTraffic);
-    const r = await dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, laMaLoc, trafficRaw });
+    const r = await dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q });
     return { ...r, ma_canh_bao: dongCanhBao(canhBao.filter((s) => laMaLoc(s.spu)), 'global') };
   }
 
-  const [curAll, prevAll, { traffic: trafficRaw, canhBao }, tonKho] = await Promise.all([
-    loadOrders(from, to),
-    loadOrders(prevFrom, prevTo),
+  const kho = muc(q.kho);
+  const tonP = loadTon(to, kho);
+  const [curAll, prevAll, { traffic: trafficRaw, canhBao }, tonKho, pk] = await Promise.all([
+    loadOrders(from, to, kho),
+    loadOrders(prevFrom, prevTo, kho),
     loadTraffic(from, to).then(chuanHoaTraffic),
-    loadTon(to),
+    tonP,
+    tonP.then((t) => loadPhanKhuc(t.ngay || to, kho)),
   ]);
+  const dk = [['phan_khuc', muc(q.phan_khuc)], ['chung_loai', muc(q.phan_nhom)], ['ma_cu_moi', muc(q.ma_cu_moi)]].filter(([, v]) => v);
+  const quaLoc = (k) => laMaLoc(k) && dk.every(([c, v]) => v.includes(pk.dm.get(String(k || '').trim().toUpperCase())?.[c]));
 
   let cur = curAll;
   let prev = prevAll;
-  if (spuLoc) {
+  if (spuLoc || dk.length) {
     const [lc, lp] = await Promise.all([curAll, prevAll].map((ds) => loadLines(ds.map((o) => o.order_id))));
-    cur = locDonTheoSpu(curAll, lc.filter((l) => laMaLoc(l.spu_key)));
-    prev = locDonTheoSpu(prevAll, lp.filter((l) => laMaLoc(l.spu_key)));
+    cur = locDonTheoSpu(curAll, lc.filter((l) => quaLoc(l.spu_key)));
+    prev = locDonTheoSpu(prevAll, lp.filter((l) => quaLoc(l.spu_key)));
   }
 
   const units = Object.fromEntries(DON_VI.map((d) => [d, emptyUnit(d)]));
@@ -283,13 +321,13 @@ async function dvkd(q = {}) {
   // SPU đã bán của từng đơn vị trong kỳ lọc
   const [lines, traffic] = await Promise.all([
     loadLines([...orderDv.keys()]),
-    trafficTheoDonVi({ ...trafficRaw, data: trafficRaw.data.filter((s) => laMaLoc(s.spu)) }),
+    trafficTheoDonVi({ ...trafficRaw, data: trafficRaw.data.filter((s) => quaLoc(s.spu)) }),
   ]);
   const tienDon = new Map(curAll.map((o) => [o.order_id, o.tien_goc]));
   const donHuy = new Set(curAll.filter((o) => o.huy).map((o) => o.order_id));
   const spuBan = new Map();
   for (const l of lines) {
-    if (!laMaLoc(l.spu_key)) continue;
+    if (!quaLoc(l.spu_key)) continue;
     const dvL = orderDv.get(l.order_id);
     // Bỏ dịch vụ (đánh sáng, khắc chữ…); mã trung gian vẫn giữ.
     if (dvL && !l.la_phu && (l.hang_ban || l.la_tg) && l.spu_key) {
@@ -328,7 +366,8 @@ async function dvkd(q = {}) {
     };
   });
 
-  const dsSpu = [...new Set([...spuBan.values(), ...traffic.rows].map((x) => x.spu_key).concat(spuLoc || []))];
+  const spuPo = [...pk.po.keys()].filter((k) => quaLoc(k) && pk.dm.get(k)?.loai_ma !== 'Hộp/Phụ kiện');
+  const dsSpu = [...new Set([...spuBan.values(), ...traffic.rows].map((x) => x.spu_key).concat(spuPo, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
   const spuInfo = await thongTinSpu(dsSpu).catch((e) => {
     console.error('[anh-spu]', e.message || e);
     return {};
@@ -337,8 +376,12 @@ async function dvkd(q = {}) {
   for (const k of dsSpu) {
     spuInfo[k] = {
       ...spuInfo[k],
+      ten: spuInfo[k]?.ten || pk.dm.get(k)?.ten_san_pham || '',
       ton: tonKho.ngay ? tonKho.ton.get(k) || 0 : null,
       co_the_ban: tonKho.ngay_ctb ? tonKho.ctb.get(k) || 0 : null,
+      sl_30: pk.ban.get(k) || 0,
+      phan_khuc: pk.dm.get(k)?.phan_khuc || '',
+      dang_ve: pk.po.get(k) || 0,
     };
   }
 
@@ -357,6 +400,7 @@ async function dvkd(q = {}) {
     traffic,
     ma_canh_bao: dongCanhBao(canhBao.filter((s) => laMaLoc(s.spu)), 'vietnam'),
     spu_loc: spuLoc || null,
+    spu_po: spuPo,
     spu_info: spuInfo,
     ton_ngay: tonKho.ngay,
     co_the_ban_ngay: tonKho.ngay_ctb,

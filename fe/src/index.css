@@ -4368,8 +4368,19 @@ table.data tr.row-more button {
 .dvkd-canh-bao h2 { color: var(--danger); }
 .dvkd-canh-bao table.data th { background: var(--danger); }
 .dvkd-canh-bao table.data td { background: color-mix(in srgb, var(--danger) 7%, white); }
-.dvkd-page .kpi-row.dvkd-kpis.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 640px) { .dvkd-page .kpi-row.dvkd-kpis.is-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dvkd-page .kpi-pop > .kpi { height: 100%; }
+.dvkd-page .kpi-spark-card .kpi-trend-row { margin-top: 0; padding-top: 0; }
+.dvkd-page .kpi-spark-card .kpi-spark { width: 56px; height: 20px; }
+.dvkd-page .kpi-spark-card .kpi-delta, .dvkd-page .kpi-spark-card .kpi-delta-hint { font-size: 0.66rem; }
+.dvkd-sp-phan { display: grid; gap: 8px; min-width: 0; }
+.dvkd-sp-phan .grid-2 { gap: 8px; }
+.dvkd-sp-phan .card { min-width: 0; margin: 0; }
+.dvkd-sp-phan .chart-box.tall { height: 190px !important; min-height: 190px !important; }
+.dvkd-sp-phan .sp-pk-card .overview-spu-donut .chart-box { width: min(100%, 200px); height: 200px !important; min-height: 200px !important; }
+.dvkd-sp-phan .sp-pk-card .overview-spu-legend { max-height: none; font-size: 0.8rem; }
+.dvkd-sp-phan .sp-pk-card .overview-spu-legend li { padding: 3px 0; }
+.dvkd-sp-phan .sp-pk-card .overview-spu-count { font-size: 0.82rem; }
+.dvkd-sp-phan .table-wrap.sp-top-table { max-height: 400px !important; }
 .dvkd-pages td .muted { font-size: inherit; }
 @media (min-width: 1101px) { .dvkd-kpis.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .dvkd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -4438,12 +4449,13 @@ table.data tr.row-more button {
 .dvkd-team li strong { min-width: 62px; text-align: right; }
 .dvkd-team-nut { padding: 0 4px; border: 0; background: none; font: inherit; color: #252e80; text-decoration: underline; cursor: pointer; }
 .dvkd-ma { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 860px; }
+.dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 1080px; }
+.dvkd-bang .badge { white-space: nowrap; }
 .dvkd-page .dvkd-bang table.data th, .dvkd-page .dvkd-bang table.data td { padding-left: 7px; padding-right: 7px; }
 .dvkd-bang .th-tip { display: none; }
 .dvkd-bang th:nth-child(1) { width: 104px; }
-.dvkd-bang th:nth-child(n + 3) { width: 78px; }
-.dvkd-bang th:nth-child(4), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(8), .dvkd-bang th:nth-child(10) { width: 92px; }
+.dvkd-bang th:nth-child(n + 3) { width: 82px; }
+.dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(13) { width: 98px; }
 .dvkd-phu { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 400; }
 .dvkd-anh { flex: none; width: 46px; height: 46px; border-radius: 6px; object-fit: cover; background: var(--line); }
 .dvkd-pages .table-wrap { max-height: 330px; }
@@ -4661,7 +4673,7 @@ table.data tr.row-more button {
   .pt-page .pt-huy-hoan td.pt-ly-do { min-width: 330px; }
   .pt-page .pt-huy-hoan th input { width: 84px; }
   .pt-page .pt-match-row td:first-child { min-width: 104px; }
-  .dvkd-bang table.data { min-width: 990px; }
+  .dvkd-bang table.data { min-width: 1080px; }
   .dvkd-bang th:nth-child(2) { width: 230px; }
 }
 

@@ -68,6 +68,7 @@ const PAGES = [
     short: 'Sản phẩm',
     group: 'Kinh doanh & sản phẩm',
     title: 'Sản phẩm & phân khúc',
+    an: ['global'], // Global xem ở trang Sản phẩm (dvkd)
   },
   {
     id: 'phan-tich-dt',
@@ -82,7 +83,8 @@ const PAGES = [
     short: 'ĐVKD',
     group: 'Kinh doanh & sản phẩm',
     title: 'Đơn vị kinh doanh',
-    labelGlobal: 'Đơn vị kinh doanh (Nhật, Thái)',
+    labelGlobal: 'Sản phẩm',
+    truocGlobal: 'phan-tich-dt', // Global: đứng ngay trên trang này
     an: ['do_da'],
   },
   {
@@ -156,7 +158,14 @@ const coTrang = (p, project) => (!p.project || p.project === project) && !(p.an 
 
 function groupPages(project) {
   const groups = [];
-  for (const p of PAGES.filter((x) => coTrang(x, project))) {
+  const ds = PAGES.filter((x) => coTrang(x, project));
+  if (project === 'global') {
+    for (const p of ds.filter((x) => x.truocGlobal)) {
+      ds.splice(ds.indexOf(p), 1);
+      ds.splice(ds.findIndex((x) => x.id === p.truocGlobal), 0, p);
+    }
+  }
+  for (const p of ds) {
     let g = groups.find((x) => x.title === p.group);
     if (!g) {
       g = { title: p.group, items: [] };
@@ -273,7 +282,7 @@ export default function App() {
   const allNavTitles = useMemo(() => navGroups.map((g) => g.title), [navGroups]);
 
   useEffect(() => {
-    if (!coTrang(meta, project)) setPage('overview');
+    if (!coTrang(meta, project)) setPage(meta.id === 'san-pham' ? 'dvkd' : 'overview');
   }, [meta, project]);
 
   useEffect(() => {
@@ -1108,8 +1117,6 @@ export default function App() {
               bounds={dateBounds}
               onApply={commitDateRange}
             />
-            {page !== 'dvkd' ? (
-              <>
             <label className="field">
               Mã cũ / mới
               <select value={maCuMoi} onChange={(e) => setMaNow(e.target.value)}>
@@ -1152,8 +1159,6 @@ export default function App() {
             })()}
             <KhoChon ten="Phân khúc" value={phanKhuc} khoList={filterOpts.phan_khuc || []} onChange={setPkNow} />
             <KhoChon ten="Phân nhóm" value={phanNhom} khoList={filterOpts.phan_nhom || []} onChange={setNhomNow} />
-              </>
-            ) : null}
             <label className="field field-spu-search">
               Tìm SPU
               <input

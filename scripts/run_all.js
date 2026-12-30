@@ -62,7 +62,8 @@ const STEPS = [
   { file: 'nap_don_doi_global.js', args: [] }, // Global: đơn đổi hàng → DT chốt, xuất chỉ tính 1 đơn; đơn đến từ page nào → trang Đơn vị kinh doanh
   { file: 'nap_ly_do_hoan.js', args: [] }, // lý do hoàn / hủy từng đơn → 2 bảng hoàn, hủy ở Phân tích doanh thu
   { file: 'nap_don_tra.js', args: [] }, // đơn khách có trả hàng (kể cả đơn sàn) → không tính vào DT thành công
-  { file: 'day_tep_len_db.js', args: [] }, // đẩy 5 file vừa nạp lên bảng global.dash_tep cho web thật đọc
+  { file: 'nap_khach_vung.js', args: [] }, // tỉnh, giới tính khách theo mã đơn → 2 bảng khách ở Chi tiết doanh thu
+  { file: 'day_tep_len_db.js', args: [] }, // đẩy 6 file vừa nạp lên bảng global.dash_tep cho web thật đọc
   { file: 'chot_ky_ton_xau.js', args: [] }, // chốt tồn xấu kỳ đầu/giữa/cuối tháng còn thiếu (global+vietnam+do_da)
 ];
 

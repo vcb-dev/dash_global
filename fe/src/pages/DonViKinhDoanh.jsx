@@ -2,10 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../lib/useApi';
 import { fmt } from '../lib/format';
 import { bar } from '../lib/charts';
+import BadgePk from '../components/BadgePk';
 import ChartCanvas from '../components/ChartCanvas';
 import DataTable from '../components/DataTable';
 import Kpi from '../components/Kpi';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
+import { KpiNhom80, KpiSpuCoBan, PhanKhucNhom, TopSpu } from '../components/SanPhamPhan';
 import XemTeam from '../components/XemTeam';
 
 function pctText(p) {
@@ -36,7 +38,10 @@ const Ico = {
 
 const ngayVn = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 const TIP = {
-  ton: (d) => `Tồn cuối ngày ${ngayVn(d.ton_ngay)}, ${d.ton_dv ? 'theo kho của team đang chọn' : 'gộp mọi kho, không chia theo team'}.`,
+  phan_khuc: (d) => `Theo số bán 30 ngày đến ${ngayVn(d.ton_ngay || d.to)} của cả ${d.ton_dv ? 'Global' : 'Việt Nam, gộp mọi kho'}: từ 30 là Bán chạy, 10–29 Bán thường, 1–9 Bán chậm, 0 Tồn xấu. Hàng chế tác xét 60 ngày.`,
+  sl_30: (d) => `Số bán 30 ngày đến ${ngayVn(d.ton_ngay || d.to)}, hàng chế tác 60 ngày. ${d.ton_dv ? 'Chọn team thì chỉ tính kho của team đó.' : 'Theo kho đang lọc, không chia theo team.'}`,
+  dang_ve: (d) => `Số còn thiếu trên PO mới nhất, hàng chưa về kho. PO không chia theo team nên chọn team nào cũng là số chung của ${d.ton_dv ? 'Global' : 'Việt Nam'}.`,
+  ton: (d) => `Tồn cuối ngày ${ngayVn(d.ton_ngay)}, ${d.ton_dv ? 'theo kho của team đang chọn' : 'theo kho đang lọc, không chia theo team'}.`,
   co_the_ban: (d) =>
     d.co_the_ban_ngay
       ? `Tồn trừ hàng đang giữ cho đơn, theo ${d.ton_dv ? 'POS' : 'Sapo'} sáng ${ngayVn(d.co_the_ban_ngay)}.`
@@ -76,6 +81,39 @@ function XemAnh({ sp, onDong }) {
   );
 }
 
+/** Global: số của trang Sản phẩm & phân khúc, chọn team nào thì lấy kho của team đó. */
+const KHO_DV = { 'ĐVKD 9': 'KHO THÁI LAN', 'ĐVKD 10': 'KHO NHẬT BẢN|KHO NHẬT BẢN KHÔNG VAT', 'Team Mỹ': 'KHO MỸ' };
+function locTheoTeam(filters, dv) {
+  if (!KHO_DV[dv]) return filters;
+  const kho = KHO_DV[dv].split('|');
+  const dangLoc = filters.kho && filters.kho !== 'All' ? kho.filter((k) => filters.kho.split('|').includes(k)) : kho;
+  return dangLoc.length ? { ...filters, kho: dangLoc.join('|') } : filters;
+}
+
+function KpiSanPham({ filters }) {
+  const { data, error } = useApi('/api/san-pham', filters);
+  if (!data) return ['SPU có bán', 'Nhóm đạt 80% DT'].map((x) => <Kpi key={x} label={x} value={error ? '—' : '…'} />);
+  const hint = data.compare_label || data.trend?.label || 'cùng kỳ tháng trước';
+  return (
+    <>
+      <KpiSpuCoBan data={data} compareHint={hint} />
+      <KpiNhom80 data={data} compareHint={hint} />
+    </>
+  );
+}
+
+function BangSanPham({ filters, ghiChu }) {
+  const { data, error, loading, refreshing } = useApi('/api/san-pham', filters);
+  if (!data) return error ? <div className="error">{error}</div> : loading ? <PageLoading inline>Đang tải…</PageLoading> : null;
+  return (
+    <div className="dvkd-sp-phan page-refetch-host">
+      <RefetchOverlay show={refreshing} />
+      <PhanKhucNhom data={data} filters={filters} isGlobal ghiChu={ghiChu} />
+      <TopSpu data={data} isGlobal />
+    </div>
+  );
+}
+
 const NAVY = '#252e80';
 const NAVY_SOFT = 'rgba(37,46,128,0.28)';
 
@@ -87,6 +125,7 @@ function DonViKinhDoanh({ filters }) {
   // Bấm lại đúng team → bỏ chọn.
   const toggleDv = useCallback((dv) => setDvFocus((c) => (c === dv ? '' : dv)), []);
   const units = data?.units || [];
+  const locSp = useMemo(() => locTheoTeam(filters, dvFocus), [filters, dvFocus]);
 
   const drawDt = useCallback(
     (canvas) => {
@@ -127,9 +166,11 @@ function DonViKinhDoanh({ filters }) {
     const loc = data?.spu_loc;
     const inf = loc && data.spu_info?.[loc];
     if (inf?.ten && !m.has(loc)) get({ spu_key: loc, ten_san_pham: inf.ten });
-    // Global: chọn team nào thì tồn, có thể bán theo kho của team đó.
+    // Mã đang về mà kỳ này chưa bán, chưa có video vẫn hiện.
+    if (!dvFocus) for (const k of data?.spu_po || []) if (!m.has(k)) get({ spu_key: k, ten_san_pham: data.spu_info?.[k]?.ten || '' });
+    // Global: chọn team nào thì tồn, có thể bán, SL 30 ngày theo kho của team đó.
     const tonDv = dvFocus && data?.ton_dv?.[dvFocus];
-    if (tonDv) for (const x of m.values()) [x.ton, x.co_the_ban] = tonDv[x.spu_key] || [null, null];
+    if (tonDv) for (const x of m.values()) [x.ton, x.co_the_ban, x.sl_30] = tonDv[x.spu_key] || [null, null, null];
     for (const x of m.values()) x.teams.sort((a, b) => b.view - a.view);
     return [...m.values()].sort((a, b) => b.sl - a.sl || (b.view || 0) - (a.view || 0));
   }, [data, tf, dvFocus]);
@@ -157,7 +198,12 @@ function DonViKinhDoanh({ filters }) {
   if (data.error) return <div className="error">{data.error}</div>;
 
   const laGlobal = !!data.ton_dv;
-  const tenDv = (dv) => units.find((u) => u.dv === dv)?.ten || dv;
+  // Global: bỏ chữ (Thái), (Nhật) sau tên đơn vị.
+  const tenGon = (u) => (laGlobal ? u.ten.replace(/\s*\(.*\)$/, '') : u.ten);
+  const tenDv = (dv) => {
+    const u = units.find((x) => x.dv === dv);
+    return (u && tenGon(u)) || dv;
+  };
   const chuaGanTong = (data.chua_gan || []).reduce((s, g) => s + g.dt, 0);
 
   return (
@@ -165,11 +211,12 @@ function DonViKinhDoanh({ filters }) {
       <RefetchOverlay show={refreshing} />
       <XemAnh sp={spXem} onDong={() => setSpXem(null)} />
       <XemTeam sp={spTeam} tenDv={tenDv} onDong={() => setSpTeam(null)} />
-      <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? ' is-4' : ' is-5'}`}>
+      <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? '' : ' is-5'}`}>
+        {laGlobal ? <KpiSanPham filters={locSp} /> : null}
         {units.map((u) => (
           <Kpi
             key={u.dv}
-            label={u.ten ? `${u.dv} · ${u.ten}` : u.dv}
+            label={u.ten ? `${u.dv} · ${tenGon(u)}` : u.dv}
             icon={Ico.team}
             value={u.don ? fmt.money(u.dt) : '—'}
             tone={u.pct == null ? undefined : u.pct >= 0 ? 'good' : 'bad'}
@@ -238,8 +285,18 @@ function DonViKinhDoanh({ filters }) {
                 </div>
               ),
             },
+            {
+              key: 'phan_khuc',
+              label: 'Phân khúc',
+              sort: true,
+              sortValue: (r) => r.phan_khuc || '',
+              tip: TIP.phan_khuc(data),
+              render: (r) => (r.phan_khuc ? <BadgePk pk={r.phan_khuc} /> : <span className="muted">—</span>),
+            },
             ...[
+              ['sl_30', 'SL 30N'],
               ['ton', 'Tồn kho'],
+              ['dang_ve', 'Đang về'],
               ['co_the_ban', 'Có thể bán'],
               ['sl', 'SL bán'],
               ['video', 'Video'],
@@ -270,7 +327,10 @@ function DonViKinhDoanh({ filters }) {
           ]}
           footer={[
             { content: `Tổng ${fmt.num(dtRows.length)} mã`, colSpan: 2 },
+            { content: '' },
+            { content: tongTraffic(dtRows, 'sl_30'), className: 'num' },
             { content: tongTraffic(dtRows, 'ton'), className: 'num' },
+            { content: tongTraffic(dtRows, 'dang_ve'), className: 'num' },
             { content: tongTraffic(dtRows, 'co_the_ban'), className: 'num' },
             { content: fmt.num(dtRows.reduce((x, r) => x + r.sl, 0)), className: 'num' },
             { content: tongTraffic(dtRows, 'video'), className: 'num' },
@@ -281,6 +341,8 @@ function DonViKinhDoanh({ filters }) {
           ]}
         />
       </div>
+
+      {laGlobal ? <BangSanPham filters={locSp} ghiChu={dvFocus} /> : null}
 
       <div className={laGlobal ? undefined : 'dvkd-main'}>
         {laGlobal ? null : (

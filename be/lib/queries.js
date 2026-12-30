@@ -1,5 +1,6 @@
 const { fq, withDb, dbQuery, parseRange, SYNC_RANGE_MIN, syncRangeMin, currentSchema, currentProject, ENV, CODE_REV } = require('./db');
 const { ghepLyDo } = require('./lyDoHoan');
+const { ghepKhachVung } = require('./khachVung');
 const { nhomDungNeuSai } = require('./nhomMa');
 const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 
@@ -2812,6 +2813,8 @@ async function sanPham(q) {
     const giuPk = `(coalesce(d.phan_khuc,'') NOT IN ('Mã trung gian','Dịch vụ/Đặt hàng')
       OR ${sqlGiuDtPred('d.spu_key', 'd.ten_san_pham')})`;
     const excludePk = `AND ${giuPk}`;
+    // Global: dịch vụ xi vàng vẫn tính doanh thu nhưng không phải sản phẩm nên không đếm vào «SPU có bán».
+    const boDvSpu = isGlobal ? ` AND NOT ${sqlGiuDtPred('d.spu_key', 'd.ten_san_pham')}` : '';
 
     function buildSaleWhere(params) {
       let where = '';
@@ -2909,7 +2912,7 @@ async function sanPham(q) {
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt,
                count(DISTINCT f.spu_key) FILTER (
-                 WHERE coalesce(f.so_luong,0) <> 0
+                 WHERE coalesce(f.so_luong,0) <> 0${boDvSpu}
                )::int AS so_spu
         FROM ${nguonDt} f
         JOIN ${dimBan} d ON d.spu_key = f.spu_key
@@ -2920,7 +2923,7 @@ async function sanPham(q) {
         `
         SELECT coalesce(sum(f.order_revenue_vnd),0)::float AS dt,
                count(DISTINCT f.spu_key) FILTER (
-                 WHERE coalesce(f.so_luong,0) <> 0
+                 WHERE coalesce(f.so_luong,0) <> 0${boDvSpu}
                )::int AS so_spu
         FROM ${nguonDt} f
         JOIN ${dimBan} d ON d.spu_key = f.spu_key
@@ -2963,7 +2966,7 @@ async function sanPham(q) {
                ),0)::float AS dt,
                count(DISTINCT f.spu_key) FILTER (
                  WHERE ${giuPk}
-                   AND coalesce(f.so_luong,0) <> 0
+                   AND coalesce(f.so_luong,0) <> 0${boDvSpu}
                )::int AS so_spu,
                count(DISTINCT coalesce(nullif(d.chung_loai,''),'(trống)')) FILTER (
                  WHERE ${giuPk}
@@ -4782,6 +4785,21 @@ async function phanTichDoanhThu(q) {
         kenhParams
     );
 
+    // ---- Khu vực, giới tính khách: cùng cách tính với bảng kênh nên cộng lại bằng ô tổng ----
+    const mkKhachVung = () => dbQuery(
+        `
+        SELECT ${laGlobal ? 'o.order_id' : 'o.system_id'}::text AS ma,
+               (CASE WHEN bool_or(o.dem_don) THEN 1 ELSE 0 END)::int AS don,
+               sum((${dtKenh})::float)::float AS dt
+        FROM ${fq('fact_don_hang_moi_nhat')} o
+        ${sqlJoinOrderDtClean('o')}
+        ${joinKhongMa}
+        WHERE o.ngay BETWEEN $1::date AND $2::date ${khoO}
+          AND ${sqlDonKhongChiHop('o')}
+        GROUP BY o.order_id, 1`,
+        pKh
+    );
+
     // ---- Giá / KM (từ dòng đơn) ----
     const pKm = [from, to];
     let khoCt = '';
@@ -4945,12 +4963,12 @@ async function phanTichDoanhThu(q) {
       rKpiCur, rKpiPrev, rDonSpCur, rDonSpPrev,
       rBridgeKho, rBridgePk2, rBridgeNhom,
       rKhach, rTopKh, rByKenh, rKm, rByNv, rTra,
-      rDonHoanRows, rDonHoanByNv, rDonHuyRows, rDonHuyByNv, rMaBo,
+      rDonHoanRows, rDonHoanByNv, rDonHuyRows, rDonHuyByNv, rMaBo, rKhachVung,
     ] = await ptDtAll([
       mkKpiCur, mkKpiPrev, mkDonSpCur, mkDonSpPrev,
       mkBridgeKho, mkBridgePk2, mkBridgeNhom,
       mkKhach, mkTopKh, mkByKenh, mkKm, mkByNv, mkTra,
-      mkDonHoanRows, mkDonHoanByNv, mkDonHuyRows, mkDonHuyByNv, mkMaBo,
+      mkDonHoanRows, mkDonHoanByNv, mkDonHuyRows, mkDonHuyByNv, mkMaBo, mkKhachVung,
     ]);
 
     const kpiCur = rKpiCur.rows[0];
@@ -5017,6 +5035,7 @@ async function phanTichDoanhThu(q) {
         chung_loai: bridgeNhom,
       },
       khach: { ...khach, top: topKh },
+      khach_vung: ghepKhachVung(rKhachVung.rows, laGlobal),
       kenh: byKenh,
       khuyen_mai: km,
       van_hanh: {
@@ -7035,6 +7054,10 @@ async function pheoOrders(q) {
 module.exports = {
   SQL_BAN_THAT_VN,
   sqlGiaTriKho,
+  sqlDimPkGlobal,
+  sqlDimPkTaiNgayCte,
+  sqlSumSlInPkWindow,
+  sqlMetricBanOuterWhere,
   DV_LINE_OK,
   mvOrderDtCleanDDL,
   overview,
