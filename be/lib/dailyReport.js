@@ -10,7 +10,7 @@ const { dbQuery, dbWrite } = require('./db');
 const { revenueTotals, badStockAt } = require('./queries');
 const common = require('./reportCommon');
 
-const { addDays, itemKey } = common;
+const { addDays, stockedKeys } = common;
 const kind = 'daily';
 /** Số mã liệt kê trong thông báo đẩy; đủ danh sách thì xem ở chuông. */
 const MAX_CODES_IN_PUSH = 5;
@@ -37,10 +37,10 @@ async function buildMarket(market, day) {
   ]);
   if (!stock) throw new Error(`${market}: chưa có tồn kho đến ngày ${day}`);
   const [reported, dayBefore] = await Promise.all([previousReport(market, stock.stockDate), badStockAt(addDays(stock.stockDate, -1))]);
-  const previous = reported || (dayBefore && { stockDate: dayBefore.stockDate, keys: dayBefore.items.map(itemKey) });
+  const previous = reported || (dayBefore && { stockDate: dayBefore.stockDate, keys: stockedKeys(dayBefore.items) });
   const [newItems, clearedItems] = await Promise.all([common.newBadItems(market, stock, previous), common.clearedItems(market, stock, previous)]);
   return {
-    keys: stock.items.map(itemKey),
+    keys: stockedKeys(stock.items),
     content: {
       date: day,
       revenue: { month: ofMonth, day: ofDay },

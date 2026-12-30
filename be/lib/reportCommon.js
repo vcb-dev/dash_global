@@ -65,6 +65,9 @@ async function buildMarkets(today, buildMarket, { skipFailed = false } = {}) {
 }
 
 const itemKey = (r) => `${r.warehouse}|${r.spu_key}`;
+/** Tồn âm là lỗi số tồn, không phải có hàng: không tính là mã tồn xấu mới, và khi có hàng thật thì mới báo. */
+const hasStock = (r) => r.qty > 0;
+const stockedKeys = (items) => items.filter(hasStock).map(itemKey);
 
 const stockSummary = (stock) => ({
   stock_date: stock.stockDate,
@@ -77,7 +80,7 @@ const stockSummary = (stock) => ({
 function reasonFor(item, history = { lastSold: null, previousQty: 0, stockedBefore: false }) {
   let type = 'no_sale';
   if (!history.stockedBefore) type = 'first_stock';
-  else if (history.previousQty === 0) type = 'restocked';
+  else if (history.previousQty <= 0) type = 'restocked';
   return { type, days: item.window_days, last_sold: history.lastSold };
 }
 
@@ -85,7 +88,7 @@ function reasonFor(item, history = { lastSold: null, previousQty: 0, stockedBefo
 async function newBadItems(market, stock, previous) {
   if (!previous) return [];
   const known = new Set(previous.keys);
-  const items = stock.items.filter((r) => !known.has(itemKey(r)));
+  const items = stock.items.filter((r) => hasStock(r) && !known.has(itemKey(r)));
   if (!items.length) return [];
   const history = await badStockHistory(items.map((r) => r.spu_key), stock.stockDate, previous.stockDate);
   const isGlobal = market === 'global';
@@ -162,7 +165,7 @@ module.exports = {
   addDays,
   isDataReady,
   buildMarkets,
-  itemKey,
+  stockedKeys,
   stockSummary,
   newBadItems,
   clearedItems,

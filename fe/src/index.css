@@ -4449,13 +4449,20 @@ table.data tr.row-more button {
 .dvkd-team li strong { min-width: 62px; text-align: right; }
 .dvkd-team-nut { padding: 0 4px; border: 0; background: none; font: inherit; color: #252e80; text-decoration: underline; cursor: pointer; }
 .dvkd-ma { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 1080px; }
+.dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 1320px; }
 .dvkd-bang .badge { white-space: nowrap; }
 .dvkd-page .dvkd-bang table.data th, .dvkd-page .dvkd-bang table.data td { padding-left: 7px; padding-right: 7px; }
 .dvkd-bang .th-tip { display: none; }
 .dvkd-bang th:nth-child(1) { width: 104px; }
 .dvkd-bang th:nth-child(n + 3) { width: 82px; }
 .dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(13) { width: 98px; }
+/* Màn hẹp: bó cột số lại để cột Tên sản phẩm luôn còn chỗ. */
+@media (max-width: 1540px) {
+  .dvkd-bang table.data { min-width: 1130px; }
+  .dvkd-bang th:nth-child(1) { width: 92px; }
+  .dvkd-bang th:nth-child(n + 3) { width: 70px; }
+  .dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(13) { width: 88px; }
+}
 .dvkd-phu { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 400; }
 .dvkd-anh { flex: none; width: 46px; height: 46px; border-radius: 6px; object-fit: cover; background: var(--line); }
 .dvkd-pages .table-wrap { max-height: 330px; }
@@ -4673,7 +4680,7 @@ table.data tr.row-more button {
   .pt-page .pt-huy-hoan td.pt-ly-do { min-width: 330px; }
   .pt-page .pt-huy-hoan th input { width: 84px; }
   .pt-page .pt-match-row td:first-child { min-width: 104px; }
-  .dvkd-bang table.data { min-width: 1080px; }
+  .dvkd-bang table.data { min-width: 1130px; }
   .dvkd-bang th:nth-child(2) { width: 230px; }
 }
 

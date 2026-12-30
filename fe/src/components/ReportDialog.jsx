@@ -5,6 +5,7 @@ import {
   dayBefore,
   formatChange,
   formatDay,
+  formatDayFrom,
   formatWeek,
   millions,
   money,
@@ -38,8 +39,8 @@ const longDate = (ymd) => {
 /** Bỏ nhãn trong ngoặc ở đầu và mã đơn ở cuối cho dễ đọc; tên đầy đủ xem khi rê chuột. */
 const shortName = (name) => String(name || '').replace(/^\s*\([^)]*\)\s*/, '').replace(/\s*-\s*HK\d+\s*$/i, '');
 
-function reasonText({ type, days, last_sold: lastSold }) {
-  const sold = lastSold ? `bán lần cuối ${formatDay(lastSold)}` : 'chưa bán được';
+function reasonText({ type, days, last_sold: lastSold }, day) {
+  const sold = lastSold ? `bán lần cuối ${formatDayFrom(lastSold, day)}` : 'chưa bán được';
   if (type === 'restocked') return `Hàng có lại, ${sold}`;
   if (type === 'first_stock') return `Mới có hàng, ${sold}`;
   return `${days} ngày chưa bán được`;
@@ -220,14 +221,14 @@ function newItemsNote({ loaded, newCodeCount }) {
   return parts.join(' ');
 }
 
-function NewItemsSection({ summary }) {
+function NewItemsSection({ summary, day }) {
   return (
     <ItemsSection
       title="Tồn xấu có thêm"
       count={summary.newCodeCount}
       items={summary.newItems}
       showMarket={summary.loaded.filter((m) => m.new_items.length).length > 1}
-      detail={(item) => reasonText(item.reason)}
+      detail={(item) => reasonText(item.reason, day)}
       amounts={(item) => [money(item.value), `${fmt.num(item.qty)} cái`]}
       empty="Không có mã nào mới vào tồn xấu."
       note={newItemsNote(summary)}
@@ -303,7 +304,7 @@ export default function ReportDialog({ report, onLater, onClose, onOpenDash }) {
               <RevenueSection summary={summary} day={day} weekly={weekly} text={text} />
               <BadStockSection summary={summary} text={text} />
               <div className="report-split">
-                <NewItemsSection summary={summary} />
+                <NewItemsSection summary={summary} day={day} />
                 <ClearedItemsSection summary={summary} />
               </div>
             </>

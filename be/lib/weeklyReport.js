@@ -9,7 +9,7 @@ const { dbWrite } = require('./db');
 const { revenueTotals, badStockAt } = require('./queries');
 const common = require('./reportCommon');
 
-const { addDays, itemKey } = common;
+const { addDays, stockedKeys } = common;
 const kind = 'weekly';
 const SATURDAY = 6;
 const DAYS = 7;
@@ -26,7 +26,7 @@ async function buildMarket(market, day) {
   ]);
   if (!stock) throw new Error(`${market}: chưa có tồn kho đến ngày ${day}`);
   const weekBefore = await badStockAt(addDays(stock.stockDate, -DAYS));
-  const previous = weekBefore && { stockDate: weekBefore.stockDate, keys: weekBefore.items.map(itemKey) };
+  const previous = weekBefore && { stockDate: weekBefore.stockDate, keys: stockedKeys(weekBefore.items) };
   const [newItems, clearedItems] = await Promise.all([common.newBadItems(market, stock, previous), common.clearedItems(market, stock, previous)]);
   return {
     date: day,
