@@ -22,8 +22,8 @@ function viDate(ymd) {
 
 function toCsv(rows) {
   const head = [
-    'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Khách chờ', 'Đang về', 'PO nháp',
-    'Bán 7 ngày SKU', 'Bán 15 ngày SKU', 'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo mã gốc',
+    'Mã SKU', 'Tên sản phẩm', 'SPU', 'Phân loại SPU', 'ISR', 'Tồn kho SKU', 'Có thể bán', 'Khách chờ', 'Đang về', 'PO nháp',
+    'Bán 7 ngày SKU', 'Bán 15 ngày SKU', 'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo SPU',
   ];
   const esc = (v) => {
     const s = v == null ? '' : String(v);
@@ -72,7 +72,7 @@ function buildColumns(T, snap = {}) {
   const moqSize = T.moq_size ?? 15;
   const moqKhac = T.moq_khac ?? 30;
   const isrText = (r) => {
-    const base = `ISR = Tồn mã gốc ÷ Bán 30 ngày mã gốc\n= ${n0(r.goc_ton)} ÷ ${n0(r.goc_b30)} = ${n2(r.isr_goc)}`;
+    const base = `ISR = Tồn SPU ÷ Bán 30 ngày SPU\n= ${n0(r.goc_ton)} ÷ ${n0(r.goc_b30)} = ${n2(r.isr_goc)}`;
     const nguong =
       r.nhom === 'Bán chạy'
         ? `Bán chạy: < ${T.bc_ton_it_duoi} tồn ít · ≥ ${T.bc_ton_nhieu_tu} tồn nhiều · còn lại tồn tốt`
@@ -81,10 +81,10 @@ function buildColumns(T, snap = {}) {
   };
   const duBaoText = (r) =>
     [
-      `Tốc độ mã gốc = ${w7}%×${n0(r.goc_b7)}/7 + ${w15}%×${n0(r.goc_b15)}/15 + ${w30}%×${n0(r.goc_b30)}/30`,
+      `Tốc độ SPU = ${w7}%×${n0(r.goc_b7)}/7 + ${w15}%×${n0(r.goc_b15)}/15 + ${w30}%×${n0(r.goc_b30)}/30`,
       `= ${n2(r.goc_toc_do)} SP/ngày`,
-      `Dự báo mã gốc = ${n2(r.goc_toc_do)} × ${sx} ngày SX${mv !== 1 ? ` × mùa vụ ${mv}` : ''} = ${n1(r.goc_du_bao)}`,
-      `Tỷ trọng SKU = bán 30N SKU ÷ mã gốc = ${n0(r.b30)} ÷ ${n0(r.goc_b30)} = ${fmt.pct(r.ty_trong)}`,
+      `Dự báo SPU = ${n2(r.goc_toc_do)} × ${sx} ngày SX${mv !== 1 ? ` × mùa vụ ${mv}` : ''} = ${n1(r.goc_du_bao)}`,
+      `Tỷ trọng SKU = bán 30N của SKU ÷ tổng bán 30N của SPU = ${n0(r.b30)} ÷ ${n0(r.goc_b30)} = ${fmt.pct(r.ty_trong)}`,
       `Dự báo SKU = ${fmt.pct(r.ty_trong)} × ${n1(r.goc_du_bao)} = ${n1(r.du_bao)}`,
     ].join('\n');
   const canDatText = (r) =>
@@ -100,7 +100,7 @@ function buildColumns(T, snap = {}) {
     }
     const tong = r.goc_can_dat_sku;
     const lines = [
-      `Dòng không size: tối thiểu ${moqKhac}/mã gốc mỗi lần đặt`,
+      `Dòng không size: tối thiểu ${moqKhac}/SPU mỗi lần đặt`,
       `Tổng cần đặt các SKU của ${r.ma_goc} = ${n0(tong)}`,
     ];
     if (r.sl_dat > r.can_dat) {
@@ -116,28 +116,28 @@ function buildColumns(T, snap = {}) {
     { key: 'ten', label: 'Tên sản phẩm', search: true, className: 'dkn-ten', render: (r) => <span title={r.ten}>{String(r.ten || '').replace(/\s*-\s*Viễn Chí Bảo\s*$/i, '')}</span> },
     {
       key: 'ma_goc',
-      label: 'Mã gốc',
+      label: 'SPU',
       sort: true,
       search: true,
-      tip: 'SKU dạng B0049-50-S-WH → mã gốc B0049. Mã chế tác, phụ kiện: mỗi SKU là một mã gốc.',
+      tip: 'SKU dạng B0049-50-S-WH → SPU B0049. Mã chế tác, phụ kiện: mỗi SKU là một SPU.',
     },
     {
       key: 'phan_loai',
-      label: 'Phân loại mã gốc',
+      label: 'Phân loại SPU',
       sort: true,
-      tip: `Nhóm bán theo bán 30 ngày mã gốc: ≥ ${T.ban_chay_tu} bán chạy · ${T.ban_thuong_tu}–${T.ban_chay_tu - 1} bán thường · ${T.ban_cham_tu}–${T.ban_thuong_tu - 1} bán chậm (không đặt).\nTồn ít / tốt / nhiều theo ISR.`,
+      tip: `Nhóm bán theo bán 30 ngày SPU: ≥ ${T.ban_chay_tu} bán chạy · ${T.ban_thuong_tu}–${T.ban_chay_tu - 1} bán thường · ${T.ban_cham_tu}–${T.ban_thuong_tu - 1} bán chậm (không đặt).\nTồn ít / tốt / nhiều theo ISR.`,
       render: (r) => (
-        <span className={`badge ${PL_TONE[r.phan_loai] || ''}`} title={`Bán 30 ngày mã gốc ${n0(r.goc_b30)} → ${r.nhom}\n${isrText(r)}`}>
+        <span className={`badge ${PL_TONE[r.phan_loai] || ''}`} title={`Bán 30 ngày SPU ${n0(r.goc_b30)} → ${r.nhom}\n${isrText(r)}`}>
           {r.phan_loai}
         </span>
       ),
     },
     {
       key: 'isr_goc',
-      label: 'ISR mã gốc',
+      label: 'ISR',
       sort: true,
       className: 'num',
-      tip: 'ISR = Tồn kho mã gốc ÷ Bán 30 ngày mã gốc (số tháng bán được với tồn hiện có).',
+      tip: 'ISR = Tồn kho SPU ÷ Bán 30 ngày SPU (số tháng bán được với tồn hiện có).',
       render: (r) => <Why text={isrText(r)}>{n2(r.isr_goc)}</Why>,
     },
     {
@@ -219,7 +219,7 @@ function buildColumns(T, snap = {}) {
       label: 'Dự báo',
       sort: true,
       className: 'num',
-      tip: `Dự báo nhu cầu SKU trong ${sx} ngày sản xuất = tỷ trọng bán 30N của SKU × dự báo mã gốc.\nTốc độ = ${w7}% tốc độ 7N + ${w15}% tốc độ 15N + ${w30}% tốc độ 30N.`,
+      tip: `Dự báo nhu cầu SKU trong ${sx} ngày sản xuất = tỷ trọng bán 30N của SKU × dự báo SPU.\nTốc độ = ${w7}% tốc độ 7N + ${w15}% tốc độ 15N + ${w30}% tốc độ 30N.`,
       render: (r) => <Why text={duBaoText(r)}>{n1(r.du_bao)}</Why>,
     },
     {
@@ -227,7 +227,7 @@ function buildColumns(T, snap = {}) {
       label: 'Cần đặt',
       sort: true,
       className: 'num',
-      tip: `Cần đặt = làm tròn lên(bán trong ${sx} ngày chờ hàng + tồn mục tiêu + khách chờ − tồn − đang về − PO nháp).\nMã gốc tồn nhiều thì không đặt.\nTồn mục tiêu = ISR mục tiêu (bán chạy ${T.isr_mt_ban_chay}, bán thường ${T.isr_mt_ban_thuong}) × dự báo.`,
+      tip: `Cần đặt = làm tròn lên(bán trong ${sx} ngày chờ hàng + tồn mục tiêu + khách chờ − tồn − đang về − PO nháp).\nSPU tồn nhiều thì không đặt.\nTồn mục tiêu = ISR mục tiêu (bán chạy ${T.isr_mt_ban_chay}, bán thường ${T.isr_mt_ban_thuong}) × dự báo.`,
       render: (r) => <Why text={canDatText(r)}>{n0(r.can_dat)}</Why>,
     },
     {
@@ -235,7 +235,7 @@ function buildColumns(T, snap = {}) {
       label: 'SL ĐẶT',
       sort: true,
       className: 'num',
-      tip: `SL đặt sau MOQ: nhẫn/kiềng/lắc tối thiểu ${moqSize}/SKU; dòng khác tối thiểu ${moqKhac}/mã gốc.`,
+      tip: `SL đặt sau MOQ: nhẫn/kiềng/lắc tối thiểu ${moqSize}/SKU; dòng khác tối thiểu ${moqKhac}/SPU.`,
       render: (r) => (
         <Why text={slDatText(r)} strong>
           {n0(r.sl_dat)}
@@ -247,7 +247,7 @@ function buildColumns(T, snap = {}) {
     {
       key: 'canh_bao',
       label: 'Cảnh báo',
-      tip: `Bán đột biến: tốc độ 7N ≥ ${T.dot_bien_x} lần tốc độ 30N (mã gốc bán 30N ≥ ${T.dot_bien_tu_b30}).`,
+      tip: `Bán đột biến: tốc độ 7N ≥ ${T.dot_bien_x} lần tốc độ 30N (SPU bán 30N ≥ ${T.dot_bien_tu_b30}).`,
       render: (r) =>
         r.canh_bao ? (
           <span
@@ -292,11 +292,11 @@ function DuKienNhap({ filters }) {
       <div className="kpi-row dkn-kpis">
         <Kpi label="Tổng SL đặt" value={fmt.num(s.tong_sl_dat)} tip="Tổng SL ĐẶT (sau MOQ) của các SKU cần đặt." />
         <Kpi label="Số SKU cần đặt" value={fmt.num(s.so_sku)} />
-        <Kpi label="Số mã gốc" value={fmt.num(s.so_ma_goc)} />
+        <Kpi label="Số SPU" value={fmt.num(s.so_ma_goc)} />
         <Kpi label="Hàng đang về" value={fmt.num(s.dang_ve)} tip="PO Đã đặt hàng / Nhận một phần — cột còn thiếu." />
         <Kpi label="Tồn 6 chi nhánh" value={fmt.num(s.ton)} tip="Tồn âm tính bằng 0." />
         <Kpi
-          label="Mã gốc bán đột biến"
+          label="SPU bán đột biến"
           value={fmt.num(s.dot_bien)}
           tone={s.dot_bien ? 'warn' : undefined}
           tip="Tốc độ bán 7 ngày ≥ 2 lần tốc độ 30 ngày (bán 30 ngày ≥ 10), trong các mã cần đặt."
