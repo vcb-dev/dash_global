@@ -29,9 +29,9 @@ export function useApi(path, filters, opts = {}) {
         setError('');
         const stamp = Number(d?._cached_at) || 0;
         const stale = !!(d && d.__stale);
-        if ((stale || (stamp && Date.now() - stamp > 20000))) {
-          // Hỏi lại tối đa 3 lần; dừng khi server có bản mới. Bản trùng stamp thì không setData (tránh vẽ lại cả trang).
-          const delays = [8000, 20000, 45000];
+        if (stale || d?._refreshing) {
+          // Server đang tính bản mới: hỏi lại tối đa 3 lần; dừng khi có bản mới. Bản trùng stamp thì không setData (tránh vẽ lại cả trang).
+          const delays = [4000, 10000, 30000];
           const poll = (i) => {
             if (i >= delays.length || !live) return;
             timers.push(setTimeout(() => {

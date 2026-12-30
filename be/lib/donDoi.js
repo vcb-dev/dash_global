@@ -388,11 +388,14 @@ function khoangNgay(sql, params) {
   return ds.length > 1 ? [ds[0], ds[ds.length - 1]] : ['0000-00-00', '9999-12-31'];
 }
 
+/** Chưa ai nạp gì mới thì danh sách đang có vẫn đúng, khỏi đọc lại (đọc mất vài giây). Gọi require muộn vì phienBanDuLieu cần db.js. */
+const conMoi = (at) => Date.now() - at < TTL || (Date.now() - at < 6 * 3_600_000 && require('./phienBanDuLieu').conDung(at));
+
 const luuTheo = {}; // thị trường → { at, kq }
 const docTheo = {};
 async function layDonDoi(q, tt = 'vietnam') {
   const luu = luuTheo[tt];
-  if (luu && Date.now() - luu.at < TTL) return luu.kq;
+  if (luu && conMoi(luu.at)) return luu.kq;
   if (!docTheo[tt]) {
     docTheo[tt] = docDonDoi(q)
       .then((kq) => { luuTheo[tt] = { at: Date.now(), kq }; return kq; })

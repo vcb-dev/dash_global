@@ -4,12 +4,14 @@ import path from 'path';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { CODE_REV, ENV } from '../../lib/db';
+import { conDung, hoi } from '../../lib/phienBanDuLieu';
 
 type Entry = { at: number; value: unknown; json?: string; enc?: Map<string, Promise<Buffer>> };
 
 export type ApiPayload = {
   json: string;
   etag: string | null;
+  refreshing?: boolean;
   encode: (enc: 'br' | 'gzip') => Promise<Buffer>;
 };
 
@@ -42,6 +44,23 @@ const HEAVY_PATHS = new Set([
   '/api/phan-tich-dt',
 ]);
 
+/** Trang chỉ đọc database: chưa ai nạp gì mới thì số cũ vẫn đúng, không tính lại mỗi 10 phút. Trang có gọi nguồn ngoài (traffic, Sapo) không nằm ở đây. */
+const DB_ONLY_PATHS = new Set([
+  '/api/overview',
+  '/api/pheu-doanh-thu',
+  '/api/ton-kho',
+  '/api/san-pham',
+  '/api/phan-tich-dt',
+  '/api/hanh-dong',
+  '/api/hang-dang-ve',
+  '/api/filters',
+]);
+const DB_ONLY_MAX_MS = 6 * 3_600_000;
+/** Không giới hạn thời gian tính nhưng được trả bản cũ trong lúc tính bản mới, như nhóm nặng. */
+const STALE_OK_PATHS = new Set(['/api/dvkd', '/api/hanh-dong', '/api/hang-dang-ve', '/api/du-kien-nhap', '/api/cross-sell', '/api/filters']);
+const DISK_KEEP_MS = 25 * 3_600_000;
+const DISK_SWEEP_MS = 3 * 3_600_000;
+
 const KEY_FIELDS = [
   'from', 'to', 'kho', 'phan_khuc', 'phan_nhom', 'ma_cu_moi', 'spu', 'ngay_snapshot',
   'trang_thai_day', 'flag_eta', 'trang_thai', 'tuoi_cho', 'lead_bucket', 'cau_noi',
@@ -62,13 +81,40 @@ export class ApiCacheService {
   private readonly inflight = new Map<string, Promise<unknown>>();
   private readonly diskDir = path.join(process.cwd(), '.cache', 'api');
 
+  constructor() {
+    this.sweepDisk();
+    setInterval(() => this.sweepDisk(), DISK_SWEEP_MS).unref();
+    hoi();
+    setInterval(() => hoi(), 60_000).unref();
+  }
+
+  /** Xóa bản lưu quá 25 giờ: không bao giờ được dùng lại (maxStale tối đa 24 giờ) mà chất đầy ổ đĩa. */
+  private async sweepDisk() {
+    for (const dir of [this.diskDir, path.join(process.cwd(), '.cache', 'overview')]) {
+      const files = await fs.promises.readdir(dir).catch(() => [] as string[]);
+      for (const f of files) {
+        if (!/^[0-9a-f]{40}\.json$/.test(f)) continue;
+        const p = path.join(dir, f);
+        try {
+          if (Date.now() - (await fs.promises.stat(p)).mtimeMs > DISK_KEEP_MS) await fs.promises.unlink(p);
+        } catch { /* tệp vừa bị ghi lại hoặc xóa */ }
+      }
+    }
+  }
+
+  private isFresh(pathname: string, at: number) {
+    const age = Date.now() - at;
+    if (age < this.cacheTtl(pathname)) return true;
+    return DB_ONLY_PATHS.has(pathname) && age < DB_ONLY_MAX_MS && conDung(at);
+  }
+
   private cacheTtl(pathname: string) {
     if (pathname === '/api/filters') return FILTERS_CACHE_TTL;
     return API_CACHE_TTL;
   }
 
   private maxStale(pathname: string) {
-    if (HEAVY_PATHS.has(pathname)) {
+    if (HEAVY_PATHS.has(pathname) || STALE_OK_PATHS.has(pathname)) {
       const n = Number(ENV.HEAVY_MAX_STALE_MS || 86_400_000);
       return Number.isFinite(n) && n > 0 ? n : 86_400_000;
     }
@@ -230,9 +276,8 @@ export class ApiCacheService {
     pathname: string,
     query: Record<string, string>,
     fn: () => Promise<unknown>,
-  ): Promise<{ key: string; entry: Entry | null; value: unknown }> {
+  ): Promise<{ key: string; entry: Entry | null; value: unknown; refreshing?: boolean }> {
     const key = this.apiCacheKey(pathname, query);
-    const ttl = this.cacheTtl(pathname);
     const maxStale = this.maxStale(pathname);
     let hit = this.store.get(key);
     if (!hit) {
@@ -245,10 +290,10 @@ export class ApiCacheService {
     }
     if (hit) {
       const age = Date.now() - hit.at;
-      if (age < ttl) return { key, entry: hit, value: hit.value };
+      if (this.isFresh(pathname, hit.at)) return { key, entry: hit, value: hit.value };
       if (age < maxStale) {
         this.load(key, fn).catch((e) => console.warn('cache refresh:', pathname, e?.message || e));
-        return { key, entry: hit, value: hit.value };
+        return { key, entry: hit, value: hit.value, refreshing: true };
       }
     }
 
@@ -273,7 +318,13 @@ export class ApiCacheService {
 
   /** Như cachedJson nhưng trả JSON đã serialize sẵn + ETag + bản nén dùng lại. */
   async cachedPayload(pathname: string, query: Record<string, string>, fn: () => Promise<unknown>): Promise<ApiPayload> {
-    const { key, entry, value } = await this.resolve(pathname, query, fn);
-    return this.payloadOf(key, entry, value);
+    const { key, entry, value, refreshing } = await this.resolve(pathname, query, fn);
+    const payload = this.payloadOf(key, entry, value);
+    // Đang tính bản mới ở phía sau: báo cho FE biết để hỏi lại, và không cho trình duyệt giữ bản này.
+    if (refreshing && payload.json.endsWith('}')) {
+      const json = `${payload.json.slice(0, -1)},"_refreshing":true}`;
+      return { json, etag: null, refreshing: true, encode: (enc) => compress(json, enc) };
+    }
+    return payload;
   }
 }

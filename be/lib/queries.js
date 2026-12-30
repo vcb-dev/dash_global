@@ -161,7 +161,9 @@ const VANG_HANG_TOI_DA = 3;
 function sqlVeKhoChuaDu60(asOfParam, gopMoiKho = false) {
   const m = `${asOfParam}::date`;
   const kho = gopMoiKho ? "''::text" : sqlNhomKho('t9.kho');
+  // Tính một lần (MATERIALIZED): để trần thì database có lúc tính lại cả bảng cho từng mã. VN chỉ cần ngày có hàng nên bỏ dòng tồn 0.
   return `(
+        WITH v9 AS MATERIALIZED (
         SELECT x9.spu_key, x9.kho,
                max(x9.ngay) FILTER (WHERE x9.nhap > 0 AND x9.ton > coalesce(x9.ton_truoc, 0)) AS ngay_ve,
                max(x9.ngay) FILTER (WHERE x9.ton > 0 AND x9.ngay - k9.ngay_truoc <= ${VANG_HANG_TOI_DA + 1}
@@ -173,7 +175,7 @@ function sqlVeKhoChuaDu60(asOfParam, gopMoiKho = false) {
                  max(CASE WHEN sum(t9.inventory_qty) > 0 THEN t9.ngay END) OVER (PARTITION BY t9.spu_key, ${kho} ORDER BY t9.ngay
                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS con_hang_truoc
           FROM ${fq('fact_ton_kho_moi_nhat')} t9
-          WHERE t9.ngay BETWEEN ${m} - ${PHAN_KHUC_BAN_NGAY_CHE_TAC + VANG_HANG_TOI_DA + 1} AND ${m}
+          WHERE t9.ngay BETWEEN ${m} - ${PHAN_KHUC_BAN_NGAY_CHE_TAC + VANG_HANG_TOI_DA + 1} AND ${m}${currentSchema() === 'vietnam' ? ' AND t9.inventory_qty <> 0' : ''}
           GROUP BY 1, 2, 3
         ) x9
         JOIN (
@@ -182,6 +184,7 @@ function sqlVeKhoChuaDu60(asOfParam, gopMoiKho = false) {
         ) k9 ON k9.ngay = x9.ngay
         WHERE x9.ngay > ${m} - ${PHAN_KHUC_BAN_NGAY_CHE_TAC}
         GROUP BY 1, 2
+        ) SELECT * FROM v9
       )`;
 }
 

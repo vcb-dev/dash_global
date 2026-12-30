@@ -17,16 +17,24 @@ const TTL = 10 * 60 * 1000;
 const NGAY_TOI_DA = 150;
 const HUY = new Set(['returned', 'canceled', 'part_returned']);
 
-const SQL_CAP = `SELECT n.order_id AS moi, n.trang_thai_ten AS moi_st, n.ngay::text AS moi_ngay, n.inserted_at::text AS moi_luc, n.tong_sau_giam::float AS moi_tien,
+// Ghép theo mã khách và theo số điện thoại ở hai nhánh riêng: gộp bằng OR thì database phải so từng cặp đơn (gần 2 giây).
+const SQL_CAP = `WITH d AS MATERIALIZED (
+    SELECT order_id, trang_thai_ten, ngay, inserted_at, tong_sau_giam, nullif(customer_id,'') AS khach,
+      nullif(regexp_replace(coalesce(bill_phone,''),'[^0-9]','','g'),'') AS so
+    FROM global.fact_don_hang_moi_nhat WHERE tong_sau_giam > 0
+  ), n AS MATERIALIZED (SELECT * FROM d WHERE order_id = ANY($1)
+  ), cap AS MATERIALIZED (
+    SELECT n.order_id AS moi, c.order_id AS cu FROM n JOIN d c ON c.khach = n.khach
+    UNION
+    SELECT n.order_id, c.order_id FROM n JOIN d c ON c.so = n.so WHERE length(n.so) > 7
+  ), hop AS MATERIALIZED (
+    SELECT n.order_id AS moi, c.* FROM cap JOIN n ON n.order_id = cap.moi JOIN d c ON c.order_id = cap.cu
+    WHERE c.order_id <> n.order_id AND c.inserted_at < n.inserted_at)
+  SELECT n.order_id AS moi, n.trang_thai_ten AS moi_st, n.ngay::text AS moi_ngay, n.inserted_at::text AS moi_luc, n.tong_sau_giam::float AS moi_tien,
     c.order_id AS cu, c.trang_thai_ten AS cu_st, c.inserted_at::text AS cu_luc, c.tong_sau_giam::float AS cu_tien, n.ngay - c.ngay AS cach,
     EXISTS (SELECT 1 FROM global.fact_don_hang_ct_moi_nhat a JOIN global.fact_don_hang_ct_moi_nhat b ON b.spu_key = a.spu_key
       WHERE a.order_id = n.order_id AND b.order_id = c.order_id) AS trung_ma
-  FROM global.fact_don_hang_moi_nhat n
-  LEFT JOIN global.fact_don_hang_moi_nhat c ON c.order_id <> n.order_id AND c.inserted_at < n.inserted_at AND c.tong_sau_giam > 0
-    AND (nullif(c.customer_id,'') = n.customer_id
-      OR (length(regexp_replace(coalesce(n.bill_phone,''),'[^0-9]','','g')) > 7
-        AND regexp_replace(coalesce(c.bill_phone,''),'[^0-9]','','g') = regexp_replace(n.bill_phone,'[^0-9]','','g')))
-  WHERE n.order_id = ANY($1) AND n.tong_sau_giam > 0`;
+  FROM n LEFT JOIN hop c ON c.moi = n.order_id`;
 
 /** Chọn đơn cũ: mã có trong ghi chú → đơn hoàn / hủy gần nhất → đơn gần nhất trùng mã hàng (chỉ khi đơn mới còn hiệu lực). */
 function chonCu(ds, ma) {
@@ -74,10 +82,13 @@ function docFile() {
   }
 }
 
+/** Như donDoi.js: chưa ai nạp gì mới thì khỏi đọc lại. */
+const conMoi = (at) => Date.now() - at < TTL || (Date.now() - at < 6 * 3_600_000 && require('./phienBanDuLieu').conDung(at));
+
 let luu = null;
 let dang = null;
 async function lay(q) {
-  if (luu && Date.now() - luu.at < TTL) return luu.kq;
+  if (luu && conMoi(luu.at)) return luu.kq;
   dang = dang || (async () => {
     const don = docFile();
     const ids = Object.keys(don);
@@ -87,6 +98,11 @@ async function lay(q) {
     luu = { at: Date.now(), kq };
     return kq;
   })().finally(() => { dang = null; });
+  // Vừa hết hạn: trả bản đang có, nạp bản mới ở phía sau (giống donDoi.js).
+  if (luu && Date.now() - luu.at < 2 * TTL) {
+    dang.catch((e) => console.warn('[don-doi-global] nạp lại lỗi:', e.message));
+    return luu.kq;
+  }
   return dang;
 }
 

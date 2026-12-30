@@ -13,7 +13,7 @@ export class ApiController {
     reply: FastifyReply,
   ) {
     const { payload, maxAge } = await this.api.handlePayload(pathname, query, req);
-    reply.header('Cache-Control', `private, max-age=${maxAge}`);
+    reply.header('Cache-Control', payload.refreshing ? 'no-store' : `private, max-age=${maxAge}`);
     reply.header('Vary', 'Accept-Encoding, Cookie');
     reply.type('application/json; charset=utf-8');
     if (payload.etag) {
