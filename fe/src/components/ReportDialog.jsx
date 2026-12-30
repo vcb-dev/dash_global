@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fmt } from '../lib/format';
 import {
   addDays,
   dayBefore,
   formatChange,
   formatDay,
+  formatDayFrom,
   formatWeek,
   millions,
   money,
@@ -26,6 +27,8 @@ const TEXT = {
   daily: { revenue: 'Doanh thu từ đầu tháng', before: 'Hôm trước' },
   weekly: { revenue: 'Doanh thu trong tuần', before: 'Tuần trước' },
 };
+const WAREHOUSE_LABEL = { 'KHO THÁI LAN': 'Kho Thái', 'KHO NHẬT BẢN (CẢ 2 KHO)': 'Kho Nhật' };
+const MAX_ITEMS_SHOWN = 5;
 const RING_RADIUS = 48;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
@@ -33,6 +36,16 @@ const longDate = (ymd) => {
   const weekday = new Date(`${ymd}T12:00:00Z`).toLocaleDateString('vi-VN', { weekday: 'long', timeZone: 'UTC' });
   return `${weekday.replace(/(^|\s)\S/g, (c) => c.toUpperCase())}, ${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`;
 };
+/** Bỏ nhãn trong ngoặc ở đầu và mã đơn ở cuối cho dễ đọc; tên đầy đủ xem khi rê chuột. */
+const shortName = (name) => String(name || '').replace(/^\s*\([^)]*\)\s*/, '').replace(/\s*-\s*HK\d+\s*$/i, '');
+
+function reasonText({ type, days, last_sold: lastSold }, day) {
+  const sold = lastSold ? `bán lần cuối ${formatDayFrom(lastSold, day)}` : 'chưa bán được';
+  if (type === 'restocked') return `Hàng có lại, ${sold}`;
+  if (type === 'first_stock') return `Mới có hàng, ${sold}`;
+  return `${days} ngày chưa bán được`;
+}
+
 /** Số bé trong thẻ doanh thu: ngày hôm trước kèm số đơn, hoặc tuần trước kèm % tăng giảm. */
 function OtherPeriod({ weekly, label, now, other }) {
   const change = weekly ? formatChange(now.amount, other.amount) : null;
@@ -149,6 +162,100 @@ function BadStockSection({ summary, text }) {
   );
 }
 
+/** Danh sách mã, hiện trước vài dòng. `detail(mã)`: dòng chữ nhỏ dưới tên; `amounts(mã)`: [số chính, số phụ] bên phải. */
+function ItemsSection({ title, count, tone, intro, items, showMarket, detail, amounts, empty, note }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? items : items.slice(0, MAX_ITEMS_SHOWN);
+  return (
+    <section className="report-section">
+      <h3>
+        {title} <span className={`report-badge${tone ? ` is-${tone}` : ''}`}>{fmt.num(count)} mã</span>
+      </h3>
+      {items.length ? (
+        <>
+          {intro ? <p className="report-muted report-intro">{intro}</p> : null}
+          <ul className="report-items">
+            {shown.map((item) => {
+              const [main, sub] = amounts(item);
+              const place = item.warehouse ? WAREHOUSE_LABEL[item.warehouse] || item.warehouse : null;
+              return (
+                <li key={`${item.market}|${item.warehouse}|${item.code}`}>
+                  <div>
+                    <b>{item.code}</b>
+                    <span className="report-item-name" title={item.name}>{shortName(item.name)}</span>
+                    <span className="report-muted">{[showMarket ? item.marketLabel : null, place, detail(item)].filter(Boolean).join(' · ')}</span>
+                  </div>
+                  <div className="report-item-value">
+                    <b>{main}</b>
+                    <span className="report-muted">{sub}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <p className="report-muted">{empty}</p>
+      )}
+      {items.length > shown.length ? (
+        <button type="button" className="report-more" onClick={() => setShowAll(true)}>
+          Xem thêm {fmt.num(items.length - shown.length)} dòng
+        </button>
+      ) : null}
+      {note ? <p className="report-muted">{note}</p> : null}
+    </section>
+  );
+}
+
+/** «Cả 3 mã đều của Việt Nam. Global và Đồ da không có mã mới.» */
+function newItemsNote({ loaded, newCodeCount }) {
+  const withNew = loaded.filter((m) => m.new_items.length);
+  const without = loaded.filter((m) => !m.new_items.length).map((m) => m.label);
+  const parts = [];
+  if (withNew.length === 1 && loaded.length > 1) {
+    parts.push(newCodeCount > 1 ? `Cả ${newCodeCount} mã đều của ${withNew[0].label}.` : `Mã này của ${withNew[0].label}.`);
+  }
+  if (withNew.length && without.length) {
+    parts.push(`${without.join(', ').replace(/, ([^,]*)$/, ' và $1')} không có mã mới.`);
+  }
+  return parts.join(' ');
+}
+
+function NewItemsSection({ summary, day }) {
+  return (
+    <ItemsSection
+      title="Tồn xấu có thêm"
+      count={summary.newCodeCount}
+      items={summary.newItems}
+      showMarket={summary.loaded.filter((m) => m.new_items.length).length > 1}
+      detail={(item) => reasonText(item.reason, day)}
+      amounts={(item) => [money(item.value), `${fmt.num(item.qty)} cái`]}
+      empty="Không có mã nào mới vào tồn xấu."
+      note={newItemsNote(summary)}
+    />
+  );
+}
+
+/** Mã đang tồn xấu mà bán được, tính như trang Hiệu quả đẩy tồn xấu. */
+function ClearedItemsSection({ summary }) {
+  const { clearedItems } = summary;
+  const total = (field) => clearedItems.reduce((sum, item) => sum + item[field], 0);
+  return (
+    <ItemsSection
+      title="Tồn xấu được đẩy đi"
+      count={summary.clearedCodeCount}
+      tone="ok"
+      intro={`Bán được ${fmt.num(total('qty'))} cái, doanh thu ${money(total('revenue'))}`}
+      items={clearedItems}
+      showMarket={summary.loaded.length > 1}
+      detail={(item) => (item.remaining > 0 ? `Còn ${fmt.num(item.remaining)} cái` : 'Đã hết hàng')}
+      // Bán rồi trả ngay thì số cái bằng 0, trang Hiệu quả đẩy tồn xấu vẫn tính là đã đẩy vì có đơn.
+      amounts={(item) => [money(item.revenue), item.qty > 0 ? `Bán ${fmt.num(item.qty)} cái` : `${fmt.num(item.orders)} đơn`]}
+      empty="Chưa đẩy được mã tồn xấu nào."
+    />
+  );
+}
+
 /** Báo cáo ngày hoặc báo cáo tuần. `onLater`: đóng nhưng vẫn để là chưa xem; `onClose`: đã xem; `onOpenDash({ from, to })`: mở Tổng quan. */
 export default function ReportDialog({ report, onLater, onClose, onOpenDash }) {
   const ref = useRef(null);
@@ -196,6 +303,10 @@ export default function ReportDialog({ report, onLater, onClose, onOpenDash }) {
             <>
               <RevenueSection summary={summary} day={day} weekly={weekly} text={text} />
               <BadStockSection summary={summary} text={text} />
+              <div className="report-split">
+                <NewItemsSection summary={summary} day={day} />
+                <ClearedItemsSection summary={summary} />
+              </div>
             </>
           ) : (
             <p className="report-empty report-muted">Chưa lấy được số của báo cáo này.</p>

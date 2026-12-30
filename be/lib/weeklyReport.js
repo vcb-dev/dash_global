@@ -64,7 +64,8 @@ function changeNote(now, before) {
 
 function pushLine(r) {
   const { week, previous_week: previousWeek } = r.revenue;
-  return `DT chốt ${common.formatMoney(week.closed.amount)}${changeNote(week.closed.amount, previousWeek.closed.amount)} · tồn xấu ${common.formatBadRatio(r)}`;
+  const codes = common.countCodes(r.new_items);
+  return `DT chốt ${common.formatMoney(week.closed.amount)}${changeNote(week.closed.amount, previousWeek.closed.amount)} · tồn xấu ${common.formatBadRatio(r)} · đẩy đi ${common.countCodes(r.cleared_items)} mã · ${codes ? `${codes} mã mới` : 'không có mã mới'}`;
 }
 
 const pushText = (report, markets) =>

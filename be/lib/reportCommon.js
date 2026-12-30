@@ -158,6 +158,8 @@ function composePush(report, markets, { title, line }) {
   return { title: `${title(mainDate)}${missingNote}`, body: body.join('\n') };
 }
 
+const countCodes = (items) => new Set(items.map((i) => i.code)).size;
+
 module.exports = {
   MARKETS,
   addDays,
@@ -174,4 +176,5 @@ module.exports = {
   formatDay,
   formatBadRatio,
   composePush,
+  countCodes,
 };
