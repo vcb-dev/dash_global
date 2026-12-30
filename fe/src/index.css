@@ -4382,7 +4382,13 @@ table.data tr.row-more button {
 .dvkd-sp-phan .sp-pk-card .overview-spu-count { font-size: 0.82rem; }
 .dvkd-sp-phan .table-wrap.sp-top-table { max-height: 400px !important; }
 .dvkd-pages td .muted { font-size: inherit; }
-@media (min-width: 1101px) { .dvkd-kpis.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (min-width: 1101px) { .dvkd-kpis.is-1-hang { grid-template-columns: repeat(var(--so-o, 9), minmax(0, 1fr)); } }
+.dvkd-kpis.is-1-hang .kpi-ico { display: none; }
+@media (min-width: 1101px) and (max-width: 1700px) {
+  .dvkd-kpis.is-1-hang .kpi { padding: 6px 8px; }
+  .dvkd-kpis.is-1-hang .kpi .label { min-height: 2.5em; line-height: 1.25; }
+  .dvkd-kpis.is-1-hang .kpi .kpi-sub { font-size: 0.62rem; white-space: nowrap; }
+}
 @media (max-width: 1100px) { .dvkd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .dvkd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .dvkd-page .kpi { padding: 6px 10px; border-radius: 10px; min-height: 0; box-shadow: none; }

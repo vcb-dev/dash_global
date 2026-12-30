@@ -211,7 +211,7 @@ function DonViKinhDoanh({ filters }) {
       <RefetchOverlay show={refreshing} />
       <XemAnh sp={spXem} onDong={() => setSpXem(null)} />
       <XemTeam sp={spTeam} tenDv={tenDv} onDong={() => setSpTeam(null)} />
-      <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? '' : ' is-5'}`}>
+      <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? '' : ' is-1-hang'}`} style={laGlobal ? undefined : { '--so-o': units.length }}>
         {laGlobal ? <KpiSanPham filters={locSp} /> : null}
         {units.map((u) => (
           <Kpi
@@ -226,13 +226,14 @@ function DonViKinhDoanh({ filters }) {
             className={dvFocus === u.dv ? 'is-active' : ''}
           />
         ))}
-        <Kpi
-          label={data.nhan_tong || 'Tổng các đơn vị'}
-          icon={Ico.money}
-          value={fmt.money(tongK.dt)}
-          sub={`${fmt.num(tongK.don)} đơn${laGlobal ? '' : ` · ${fmt.pct(data.tong_dt ? tongK.dt / data.tong_dt : 0)} toàn VN`}`}
-          tip={laGlobal ? undefined : `DT chốt toàn VN trong kỳ: ${fmt.money(data.tong_dt)} (${fmt.num(data.tong_don)} đơn).`}
-        />
+        {laGlobal ? (
+          <Kpi
+            label={data.nhan_tong || 'Tổng các đơn vị'}
+            icon={Ico.money}
+            value={fmt.money(tongK.dt)}
+            sub={`${fmt.num(tongK.don)} đơn`}
+          />
+        ) : null}
       </div>
 
       <div className="card table-card dvkd-detail">
