@@ -12,9 +12,6 @@ const common = require('./reportCommon');
 
 const { addDays, stockedKeys } = common;
 const kind = 'daily';
-/** Số mã liệt kê trong thông báo đẩy; đủ danh sách thì xem ở chuông. */
-const MAX_CODES_IN_PUSH = 5;
-
 const isDue = () => true;
 
 /** Danh sách mã tồn xấu của lần báo gần nhất có ngày tồn trước `stockDate`. */
@@ -74,10 +71,7 @@ async function saveReport(report) {
 }
 
 function pushLine(r) {
-  const codes = [...new Set(r.new_items.map((i) => i.code))];
-  const more = codes.length > MAX_CODES_IN_PUSH ? ` và ${codes.length - MAX_CODES_IN_PUSH} mã khác` : '';
-  const newCodes = codes.length ? `${codes.length} mã mới: ${codes.slice(0, MAX_CODES_IN_PUSH).join(', ')}${more}` : 'không có mã mới';
-  return `DT chốt ${common.formatMoney(r.revenue.day.closed.amount)} · tồn xấu ${common.formatBadRatio(r)} · đẩy đi ${common.countCodes(r.cleared_items)} mã · ${newCodes}`;
+  return `DT chốt ${common.formatMoney(r.revenue.day.closed.amount)} · tồn xấu ${common.formatBadRatio(r)}`;
 }
 
 const pushText = (report, markets) =>

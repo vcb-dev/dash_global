@@ -20,8 +20,6 @@ export const moneyParts = (v) => (Math.abs(v) >= 1e9 ? { number: decimal(v / 1e9
 export const money = (v) => Object.values(moneyParts(v)).join(' ');
 
 export const formatDay = (ymd) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
-/** Kèm năm khi khác năm của `day`: «11/10/2025». */
-export const formatDayFrom = (ymd, day) => (ymd.slice(0, 4) === day.slice(0, 4) ? formatDay(ymd) : `${formatDay(ymd)}/${ymd.slice(0, 4)}`);
 export const addDays = (ymd, n) => new Date(Date.parse(`${ymd}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 export const dayBefore = (ymd) => addDays(ymd, -1);
 /** 7 ngày đến hết `lastDay`: «19/12 – 25/12», không ngắt dòng ở giữa. */
@@ -54,9 +52,7 @@ export function summarizeReport(report) {
   const markets = MARKETS.filter((m) => report.content[m.id]).map((m) => {
     const data = report.content[m.id];
     if (data.error) return { ...m, error: true };
-    // Báo cáo lưu trước đây còn lẫn mã tồn âm (lỗi số tồn) trong danh sách mã mới.
-    const newItems = data.new_items.filter((item) => item.qty > 0);
-    return { ...m, ...data, new_items: newItems, revenue: { main: data.revenue[fields.main], other: data.revenue[fields.other] }, before: data[fields.before] };
+    return { ...m, ...data, revenue: { main: data.revenue[fields.main], other: data.revenue[fields.other] }, before: data[fields.before] };
   });
   const loaded = markets.filter((m) => !m.error);
   const sum = (pick) => loaded.reduce((total, m) => total + (pick(m) || 0), 0);
@@ -65,9 +61,6 @@ export function summarizeReport(report) {
     amount: sum((m) => m.revenue[period][metric].amount),
     orders: sum((m) => m.revenue[period][metric].orders),
   });
-  const itemsOf = (field) => loaded.flatMap((m) => m[field].map((item) => ({ ...item, market: m.id, marketLabel: m.label })));
-  /** Một mã nằm ở hai kho Global vẫn đếm là một mã. */
-  const codeCount = (field) => sum((m) => new Set(m[field].map((i) => i.code)).size);
   const compared = loaded.length > 0 && loaded.every((m) => m.before);
   const badValue = sum((m) => m.bad_stock_value);
   const stockValue = sum((m) => m.stock_value);
@@ -79,9 +72,5 @@ export function summarizeReport(report) {
     stockValue,
     badRatio: ratio(badValue, stockValue),
     badRatioBefore: compared ? ratio(sum((m) => m.before.bad_stock_value), sum((m) => m.before.stock_value)) : null,
-    newItems: itemsOf('new_items').sort((a, b) => b.value - a.value),
-    newCodeCount: codeCount('new_items'),
-    clearedItems: itemsOf('cleared_items').sort((a, b) => b.revenue - a.revenue),
-    clearedCodeCount: codeCount('cleared_items'),
   };
 }

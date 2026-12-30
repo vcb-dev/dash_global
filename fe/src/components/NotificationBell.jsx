@@ -35,19 +35,14 @@ function readLastSeen() {
   return { daily: read(LAST_SEEN_KEY.daily), weekly: read(LAST_SEEN_KEY.weekly) };
 }
 
-/** «Chốt 5,10 tỷ trong tuần (+7,6%) · Tồn xấu 29,4%, thêm 59 mã, đẩy đi 32 mã» */
+/** «Chốt 5,10 tỷ trong tuần (+7,6%) · Tồn xấu 29,4%» */
 function rowSummary(report) {
   const summary = summarizeReport(report);
   if (!summary.loaded.length) return 'Chưa lấy được số.';
   const { amount } = summary.revenue('closed', 'main');
   const change = report.kind === 'weekly' ? formatChange(amount, summary.revenue('closed', 'other').amount) : null;
   const period = report.kind === 'weekly' ? `trong tuần${change ? ` (${change})` : ''}` : 'từ đầu tháng';
-  const stock = [
-    `Tồn xấu ${fmt.pct(summary.badRatio)}`,
-    summary.newCodeCount ? `thêm ${summary.newCodeCount} mã` : null,
-    summary.clearedCodeCount ? `đẩy đi ${summary.clearedCodeCount} mã` : null,
-  ];
-  return `Chốt ${money(amount)} ${period} · ${stock.filter(Boolean).join(', ')}`;
+  return `Chốt ${money(amount)} ${period} · Tồn xấu ${fmt.pct(summary.badRatio)}`;
 }
 
 /** Nút bật / tắt thông báo đẩy 9h sáng, chỉ áp dụng cho thiết bị đang dùng. */
