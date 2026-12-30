@@ -3,7 +3,8 @@
  *
  * Chỉ ĐỌC dữ liệu Sapo đã có trong schema vietnam (không tạo/sửa bảng):
  *  - Bán 7/15/30 ngày: fact_order_line + fact_order (bỏ đơn hủy), trừ hàng trả lại.
- *  - Hàng trả lại: Sapo Admin API /order_returns (DB chưa đủ); thiếu key Sapo → ước từ fact_order.ngay_hoan.
+ *  - Hàng trả lại: phiếu trả đã nạp mỗi lần kéo dữ liệu (scripts/nap_don_tra.js, phần «mon»); chưa có thì gọi Sapo /order_returns,
+ *    không gọi được nữa mới ước từ fact_order.ngay_hoan (thiếu nhiều phiếu).
  *  - Tồn kho: fact_inventory snapshot mới nhất, cộng 6 chi nhánh như Tham_so (tồn âm = 0).
  *  - Đang về + ETA: fact_po_moi_nhat (Đã đặt hàng / Nhận một phần, cột còn thiếu).
  *  - PO nháp: cùng file PO, trạng thái Nháp — trừ khi tính cần đặt để không đặt trùng.
@@ -22,6 +23,7 @@
 const fs = require('fs');
 const path = require('path');
 const { dbQuery, currentSchema } = require('./db');
+const { duongDan } = require('./tepDuLieu');
 
 const THAM_SO = {
   thoi_gian_sx: 30,
@@ -172,6 +174,21 @@ async function sapoReturns(fromYmd, toYmd) {
   return rows;
 }
 
+/** Hàng trả đã nạp sẵn: [{ ngay, sku, qty }] theo ngày tạo phiếu; file chưa có phần «mon» thì null. */
+let tepTra = null; // { mtime, mon }
+function napSanReturns(fromYmd, toYmd) {
+  const f = duongDan('don_tra');
+  let mtime;
+  try {
+    mtime = fs.statSync(f).mtimeMs;
+    if (!tepTra || tepTra.mtime !== mtime) tepTra = { mtime, mon: JSON.parse(fs.readFileSync(f, 'utf8')).mon || null };
+  } catch {
+    return null;
+  }
+  if (!tepTra.mon?.length) return null;
+  return tepTra.mon.filter((x) => x[0] >= fromYmd && x[0] <= toYmd).map(([ngay, sku, qty]) => ({ ngay, sku, qty }));
+}
+
 async function dbReturns(fromYmd, toYmd) {
   const r = await dbQuery(
     `SELECT coalesce(o.ngay_hoan, o.ngay_hoan_1p)::text AS ngay, upper(trim(ol.sku)) AS sku, sum(ol.quantity)::float AS qty
@@ -275,6 +292,8 @@ async function duKienNhap(q = {}) {
         ORDER BY upper(trim(v.sku)), v.updated_at DESC NULLS LAST`
     ),
     (async () => {
+      const sanCo = napSanReturns(tu30, den);
+      if (sanCo) return { src: 'nap_san', rows: sanCo };
       let lyDo = 'thiếu SAPO_STORE_URL / SAPO_API_KEY / SAPO_API_SECRET';
       try {
         const r = await sapoReturns(tu30, den);

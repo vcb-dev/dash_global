@@ -2,7 +2,7 @@
 /**
  * Việt Nam + Đồ da: phiếu khách trả hàng, từng món và ngày hàng về kho (chốt 28/12/2026: DT thành công chỉ trừ món bị trả, trừ vào ngày trả, như kế toán).
  * Phiếu trả của đơn sàn (TikTok, Shopee) mang mã riêng của sàn, không có mã đơn, nên phải nối theo order_id của Sapo.
- * Ghi be/.cache/don_tra.json cho be/lib/donDoi.js dùng. Phiếu đã hủy thì bỏ. Chỉ đọc Sapo. Chạy: node scripts/nap_don_tra.js
+ * Ghi be/.cache/don_tra.json cho be/lib/donDoi.js dùng. Phần «mon» (số món trả theo ngày tạo phiếu và SKU) cho trang Dự kiến nhập hàng. Phiếu đã hủy thì bỏ. Chỉ đọc Sapo. Chạy: node scripts/nap_don_tra.js
  */
 const fs = require('fs');
 const path = require('path');
@@ -30,6 +30,7 @@ const nghi = (ms) => new Promise((r) => setTimeout(r, ms));
   };
   const don = {};
   const dsPhieu = []; // [order_id, ngày, [[line_id, số lượng, tiền], …]]; hàng chưa về kho thì ngày để trống
+  const mon = new Map(); // «ngày tạo phiếu|SKU» → số lượng trả
   let phieu = 0;
   let huy = 0;
   for (let p = 1, het = false; !het; p += LUONG) {
@@ -39,6 +40,12 @@ const nghi = (ms) => new Promise((r) => setTimeout(r, ms));
       for (const r of g) {
         phieu++;
         if (r.cancelled_on || r.status === 'canceled' || r.status === 'cancelled') { huy++; continue; }
+        for (const l of r.line_items || []) {
+          const sku = String(l.sku || '').trim().toUpperCase();
+          const sl = Number(l.quantity) || 0;
+          const k = `${ngayVn(r.created_on)}|${sku}`;
+          if (sku && sl) mon.set(k, (mon.get(k) || 0) + sl);
+        }
         if (!r.order_id) continue;
         don[r.order_id] = 1;
         dsPhieu.push([String(r.order_id), ngayVn((r.restocked_ons || [])[0]),
@@ -49,7 +56,8 @@ const nghi = (ms) => new Promise((r) => setTimeout(r, ms));
   const so = Object.keys(don).length;
   if (!so) throw new Error('không đọc được phiếu trả nào, không ghi file');
   fs.mkdirSync(path.dirname(FILE_TRA), { recursive: true });
-  fs.writeFileSync(FILE_TRA, JSON.stringify({ luc: new Date().toISOString(), don: Object.keys(don), phieu: dsPhieu }));
+  fs.writeFileSync(FILE_TRA, JSON.stringify({ luc: new Date().toISOString(), don: Object.keys(don), phieu: dsPhieu,
+    mon: [...mon].map(([k, sl]) => [k.slice(0, 10), k.slice(11), sl]) }));
   console.log(`[don-tra] ${phieu} phiếu trả (${huy} đã hủy) → ${so} đơn có trả hàng`);
   process.exit(0);
 })().catch((e) => { console.error('[don-tra]', e.message); process.exit(1); });

@@ -23,7 +23,7 @@ function viDate(ymd) {
 function toCsv(rows) {
   const head = [
     'Mã SKU', 'Tên sản phẩm', 'Mã gốc', 'Phân loại mã gốc', 'ISR mã gốc', 'Tồn kho SKU', 'Có thể bán', 'Khách chờ', 'Đang về', 'PO nháp',
-    'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo mã gốc',
+    'Bán 7 ngày SKU', 'Bán 15 ngày SKU', 'Bán 30 ngày SKU', 'Dự báo nhu cầu SKU', 'Cần đặt (tính toán)', 'SL ĐẶT (sau MOQ)', 'ETA PO sớm nhất', 'Ghi chú', 'Cảnh báo mã gốc',
   ];
   const esc = (v) => {
     const s = v == null ? '' : String(v);
@@ -32,7 +32,7 @@ function toCsv(rows) {
   const lines = rows.map((r) =>
     [
       r.sku, r.ten, r.ma_goc, r.phan_loai, r.isr_goc != null ? r.isr_goc.toFixed(2) : '', r.ton, r.co_the_ban ?? '', r.don_khach, r.dang_ve, r.po_nhap,
-      r.b30, r.du_bao.toFixed(1), r.can_dat, r.sl_dat, r.eta ? viDate(r.eta) : '', r.ghi_chu, r.canh_bao,
+      r.b7, r.b15, r.b30, r.du_bao.toFixed(1), r.can_dat, r.sl_dat, r.eta ? viDate(r.eta) : '', r.ghi_chu, r.canh_bao,
     ].map(esc).join(',')
   );
   return '\uFEFF' + [head.join(','), ...lines].join('\n');
@@ -189,6 +189,22 @@ function buildColumns(T, snap = {}) {
       className: 'num',
       tip: 'PO còn ở trạng thái Nháp — trừ vào Cần đặt để không đặt trùng.',
       render: (r) => n0(r.po_nhap),
+    },
+    {
+      key: 'b7',
+      label: 'Bán 7N',
+      sort: true,
+      className: 'num',
+      tip: 'Số lượng thực 7 ngày = bán − hàng trả lại (âm tính bằng 0), bỏ đơn hủy.',
+      render: (r) => n0(r.b7),
+    },
+    {
+      key: 'b15',
+      label: 'Bán 15N',
+      sort: true,
+      className: 'num',
+      tip: 'Số lượng thực 15 ngày = bán − hàng trả lại (âm tính bằng 0), bỏ đơn hủy.',
+      render: (r) => n0(r.b15),
     },
     {
       key: 'b30',
