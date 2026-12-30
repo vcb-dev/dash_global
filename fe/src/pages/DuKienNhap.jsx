@@ -89,9 +89,7 @@ function buildColumns(T, snap = {}) {
     ].join('\n');
   const canDatText = (r) =>
     [
-      `Tồn mục tiêu khi hàng về = ISR mục tiêu ${n1(r.isr_mt)} × dự báo ${n1(r.du_bao)} = ${n1(r.ton_mt)}`,
-      `Bán trong ${sx} ngày chờ hàng = ${n1(r.ban_cho)}`,
-      `Cần đặt = làm tròn lên(${n1(r.ban_cho)} + ${n1(r.ton_mt)} + khách chờ ${n0(r.don_khach)} − tồn ${n0(r.ton)} − đang về ${n0(r.dang_ve)} − PO nháp ${n0(r.po_nhap)})`,
+      `Cần đặt = làm tròn lên(dự báo ${n1(r.du_bao)} − đang về ${n0(r.dang_ve)} − tồn ${n0(r.ton)})`,
       `= ${n0(r.can_dat)}`,
     ].join('\n');
   const slDatText = (r) => {
@@ -151,7 +149,7 @@ function buildColumns(T, snap = {}) {
     {
       key: 'co_the_ban',
       label: 'Có thể bán',
-      tip: 'Sapo «Có thể bán» = tồn − hàng đang giữ cho đơn, cộng 6 chi nhánh. Số âm là khách đã đặt mà chưa có hàng, được cộng vào Cần đặt (cột Khách chờ).',
+      tip: 'Sapo «Có thể bán» = tồn − hàng đang giữ cho đơn, cộng 6 chi nhánh. Số âm là khách đã đặt mà chưa có hàng (cột Khách chờ).',
       sort: true,
       className: 'num',
       render: (r) => (
@@ -187,7 +185,7 @@ function buildColumns(T, snap = {}) {
       label: 'PO nháp',
       sort: true,
       className: 'num',
-      tip: 'PO còn ở trạng thái Nháp — trừ vào Cần đặt để không đặt trùng.',
+      tip: 'PO còn ở trạng thái Nháp, chưa trừ vào Cần đặt.',
       render: (r) => n0(r.po_nhap),
     },
     {
@@ -227,7 +225,7 @@ function buildColumns(T, snap = {}) {
       label: 'Cần đặt',
       sort: true,
       className: 'num',
-      tip: `Cần đặt = làm tròn lên(bán trong ${sx} ngày chờ hàng + tồn mục tiêu + khách chờ − tồn − đang về − PO nháp).\nSPU tồn nhiều thì không đặt.\nTồn mục tiêu = ISR mục tiêu (bán chạy ${T.isr_mt_ban_chay}, bán thường ${T.isr_mt_ban_thuong}) × dự báo.`,
+      tip: 'Cần đặt = làm tròn lên(dự báo − đang về − tồn kho).\nKhông đặt: SPU tồn nhiều, mã tên có (DN), (BHDB), (Dừng nhập).',
       render: (r) => <Why text={canDatText(r)}>{n0(r.can_dat)}</Why>,
     },
     {

@@ -7,16 +7,15 @@
  *    không gọi được nữa mới ước từ fact_order.ngay_hoan (thiếu nhiều phiếu).
  *  - Tồn kho: fact_inventory snapshot mới nhất, cộng 6 chi nhánh như Tham_so (tồn âm = 0).
  *  - Đang về + ETA: fact_po_moi_nhat (Đã đặt hàng / Nhận một phần, cột còn thiếu).
- *  - PO nháp: cùng file PO, trạng thái Nháp — trừ khi tính cần đặt để không đặt trùng.
+ *  - PO nháp: cùng file PO, trạng thái Nháp — chỉ hiện, không trừ vào cần đặt.
  *  - Đơn khách chưa có tồn (sheet nhập tay ở tab Don_dat): lấy phần «Có thể bán» bị âm trên Sapo.
  *
- * Công thức (đã đối chiếu với sheet):
+ * Công thức (riêng cần đặt đổi theo yêu cầu 30/12/2026, không còn giống sheet):
  *  - Mã gốc: SKU dạng ^[A-Z]\d{4}-\d{2} → 5 ký tự đầu ("Chuẩn"); còn lại mỗi SKU là một mã gốc ("Ngoài QƯ").
  *  - Nhóm bán theo bán 30 ngày mã gốc; ISR = tồn / bán 30 ngày.
  *  - Tốc độ = 20%·b7/7 + 40%·b15/15 + 40%·b30/30; Dự báo = tốc độ × thời gian SX × mùa vụ.
- *  - SKU: dự báo SKU = tỷ trọng bán 30 ngày × dự báo mã gốc; tồn mục tiêu = ISR mục tiêu × dự báo SKU;
- *    cần đặt = ROUNDUP(dự báo + tồn mục tiêu + đơn khách − tồn − đang về − PO nháp), tối thiểu 0.
- *    Cộng «dự báo» = lượng bán trong lúc chờ hàng, theo tab Huong_dan (tham số cong_ban_cho_hang).
+ *  - SKU: dự báo SKU = tỷ trọng bán 30 ngày × dự báo mã gốc; cần đặt = ROUNDUP(dự báo − đang về − tồn), tối thiểu 0.
+ *  - Tên có (DN), (BHDB), (Dừng nhập): sắp cắt mã nên không đặt; số bán vẫn tính vào tổng của mã gốc.
  *  - Mã gốc «tồn nhiều» không đặt (tham số bo_ton_nhieu).
  *  - MOQ: dòng có size (N, K, L) ≥ 15/SKU; dòng khác ≥ 30/mã gốc (phần thiếu dồn vào SKU cần nhiều nhất).
  */
@@ -39,8 +38,6 @@ const THAM_SO = {
   bt_ton_it_duoi: 1,
   bt_ton_nhieu_tren: 1.5,
   bcham_ton_nhieu_tren: 1,
-  isr_mt_ban_chay: 1.5,
-  isr_mt_ban_thuong: 1,
   moq_size: 15,
   moq_khac: 30,
   dong_size: ['N', 'K', 'L'],
@@ -60,7 +57,6 @@ const THAM_SO = {
   loai_tru_ten: ['nước rửa', 'khăn', 'hộp', 'túi', 'đo ni', 'giấy đảm bảo', 'dịch vụ', 'đánh sáng', 'nút bông tai'],
   po_trang_thai: ['Đã đặt hàng', 'Nhận một phần'],
   po_nhap: ['Nháp / Chờ duyệt', 'Nháp'],
-  cong_ban_cho_hang: true, // cộng lượng bán trong thời gian chờ hàng vào cần đặt
   bo_ton_nhieu: true, // mã gốc tồn nhiều thì không đặt thêm
 };
 
@@ -72,6 +68,9 @@ const UU_TIEN = {
   'Bán thường tồn tốt': 5,
   'Bán thường tồn nhiều': 6,
 };
+
+/** Mã sắp cắt: tên có (DN), (BHDB), (Dừng nhập). */
+const SAP_CAT = /\(\s*(DN|BHDB|Dừng\s+nhập)\s*\)/i;
 
 const ymd = (d) => d.toISOString().slice(0, 10);
 function addDays(ymdStr, n) {
@@ -175,13 +174,18 @@ async function sapoReturns(fromYmd, toYmd) {
 }
 
 /** Hàng trả đã nạp sẵn: [{ ngay, sku, qty }] theo ngày tạo phiếu; file chưa có phần «mon» thì null. */
-let tepTra = null; // { mtime, mon }
+let tepTra = null; // { mtime, mon, dong }
 function napSanReturns(fromYmd, toYmd) {
   const f = duongDan('don_tra');
   let mtime;
   try {
     mtime = fs.statSync(f).mtimeMs;
-    if (!tepTra || tepTra.mtime !== mtime) tepTra = { mtime, mon: JSON.parse(fs.readFileSync(f, 'utf8')).mon || null };
+    if (!tepTra || tepTra.mtime !== mtime) {
+      const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const dong = new Map(); // mã dòng hàng trên đơn → số đã trả
+      for (const [, , ds] of j.phieu || []) for (const [l, sl] of ds || []) dong.set(String(l), (dong.get(String(l)) || 0) + sl);
+      tepTra = { mtime, mon: j.mon || null, dong };
+    }
   } catch {
     return null;
   }
@@ -221,7 +225,7 @@ async function duKienNhap(q = {}) {
   const tu7 = addDays(den, -6);
 
   const chiNhanh = T.chi_nhanh.map((s) => s.toLowerCase());
-  const [salesRes, invRes, poRes, nameRes, returnsRows] = await Promise.all([
+  const [salesRes, invRes, poRes, nameRes, returnsRows, giamRes] = await Promise.all([
     dbQuery(
       `SELECT upper(trim(ol.sku)) AS sku,
               max(ol.title) AS title,
@@ -304,6 +308,16 @@ async function duKienNhap(q = {}) {
       }
       return { src: 'db', lyDo, rows: await dbReturns(tu30, den) };
     })(),
+    // Dòng hàng Sapo đã tự giảm số lượng (khách trả hoặc sửa đơn).
+    dbQuery(
+      `SELECT ol.line_id::text AS l, upper(trim(ol.sku)) AS sku, (ol.ordered_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS ngay,
+              (ol.quantity_goc - ol.quantity)::float AS giam
+         FROM vietnam.fact_order_line ol
+         JOIN vietnam.fact_order o ON o.order_key = ol.order_key
+        WHERE (ol.ordered_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $1::date AND $2::date
+          AND o.cancelled_at IS NULL AND ol.quantity_goc > ol.quantity`,
+      [tu30, den]
+    ),
   ]);
 
   const loaiTru = new Set(T.loai_tru_sku.map((s) => s.toUpperCase()));
@@ -320,6 +334,17 @@ async function duKienNhap(q = {}) {
     x.b15 = r.b15;
     x.b30 = r.b30;
     if (!x.ten) x.ten = r.title || '';
+  }
+  // Món trả mà Sapo đã giảm sẵn trên đơn: cộng lại, vì phiếu trả ở dưới sẽ trừ — không thì trừ 2 lần.
+  if (returnsRows.src === 'nap_san') {
+    for (const r of giamRes.rows) {
+      const x = sku.get(r.sku);
+      const n = Math.min(r.giam, tepTra.dong.get(r.l) || 0);
+      if (!x || !n) continue;
+      x.b30 += n;
+      if (r.ngay >= tu15) x.b15 += n;
+      if (r.ngay >= tu7) x.b7 += n;
+    }
   }
   for (const r of returnsRows.rows) {
     if (!sku.has(r.sku)) continue;
@@ -395,23 +420,19 @@ async function duKienNhap(q = {}) {
     const uuTien = UU_TIEN[phanLoai] || 9;
     const tocDo = (T.w7 * g.b7) / 7 + (T.w15 * g.b15) / 15 + (T.w30 * g.b30) / 30;
     const duBao = tocDo * T.thoi_gian_sx * T.mua_vu;
-    const isrMt = nhom === 'Bán chạy' ? T.isr_mt_ban_chay : nhom === 'Bán thường' ? T.isr_mt_ban_thuong : 0;
     const dotBien = g.b30 >= T.dot_bien_tu_b30 && g.b7 / 7 >= T.dot_bien_x * (g.b30 / 30);
     const canhBao = dotBien ? 'Bán đột biến 7 ngày' : '';
     const coSize = g.loai_ma === 'Chuẩn' && T.dong_size.includes(g.ma_goc[0]);
     const tenGoc = (g.skus.find((s) => s.ten) || {}).ten || '';
 
-    const khongDat = isrMt <= 0 || (T.bo_ton_nhieu && phanLoai.endsWith('tồn nhiều'));
-    const choHang = T.cong_ban_cho_hang ? 1 : 0;
+    const khongDat = (nhom !== 'Bán chạy' && nhom !== 'Bán thường') || (T.bo_ton_nhieu && phanLoai.endsWith('tồn nhiều'));
 
     // Chia xuống SKU
     for (const x of g.skus) {
       const tyTrong = g.b30 > 0 ? x.b30 / g.b30 : 0;
       x.ty_trong = tyTrong;
       x.du_bao = tyTrong * duBao;
-      x.ton_mt = isrMt * x.du_bao;
-      x.ban_cho = choHang * x.du_bao;
-      x.can_dat = khongDat ? 0 : ceilQty(x.ban_cho + x.ton_mt + x.don_khach - x.ton - x.dang_ve - x.po_nhap);
+      x.can_dat = khongDat || SAP_CAT.test(x.ten.normalize('NFC')) ? 0 : ceilQty(x.du_bao - x.dang_ve - x.ton);
       x.sl_dat = x.can_dat;
     }
     // MOQ
@@ -424,7 +445,7 @@ async function duKienNhap(q = {}) {
         top.sl_dat += T.moq_khac - tong;
       }
     }
-    const canDatGoc = khongDat ? 0 : ceilQty((choHang + isrMt) * duBao + g.don_khach - g.ton - g.dang_ve - g.po_nhap);
+    const canDatGoc = g.skus.reduce((s, x) => s + x.can_dat, 0);
     const slDatGoc = g.skus.reduce((s, x) => s + x.sl_dat, 0);
     tongHopGoc.push({
       ma_goc: g.ma_goc,
@@ -451,7 +472,6 @@ async function duKienNhap(q = {}) {
       if (x.sl_dat <= 0) continue;
       const ghiChu = [];
       if (x.sl_dat > x.can_dat) ghiChu.push('Nâng theo MOQ.');
-      if (/\(BHDB\)/i.test(x.ten)) ghiChu.push('Tên SP có (BHDB).');
       rows.push({
         sku: x.sku,
         ten: x.ten,
@@ -471,10 +491,7 @@ async function duKienNhap(q = {}) {
         b15: x.b15,
         don_khach: x.don_khach,
         po_nhap: x.po_nhap,
-        ban_cho: x.ban_cho,
         ty_trong: x.ty_trong,
-        ton_mt: x.ton_mt,
-        isr_mt: isrMt,
         nhom,
         goc_b7: g.b7,
         goc_b15: g.b15,
