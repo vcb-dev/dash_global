@@ -17,6 +17,7 @@ const { duongDan } = require('./tepDuLieu');
 const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 const { thongTinSpu } = require('./anhSpu');
 const { themKenh } = require('./maTraffic');
+const { maWin, locWin } = require('./maWin');
 const { dvKenh, DV_THAI, DV_NHAT, DV_MY } = require('./donVi');
 
 const DON_VI = [DV_THAI, DV_NHAT, DV_MY];
@@ -55,13 +56,14 @@ function docPageDon() {
 
 const nenCuaPage = (id) => (/^igo_/.test(id) ? 'Instagram' : /^ttm_/.test(id) ? 'Tiktok' : /^yt_/.test(id) ? 'Youtube' : 'Facebook');
 
-/** Mỗi page (hoặc nguồn đơn) một dòng: số video, đơn, doanh thu. Page có video mà chưa có đơn vẫn hiện. */
+/** Mỗi page (hoặc nguồn đơn) một dòng: video, view, like, comment, đơn, doanh thu. Page có video mà chưa có đơn vẫn hiện. */
 function gomKenh(don, trang, trafficOk) {
   const { page, don: donPage } = docPageDon();
   const m = new Map();
   const lay = (dv, id, kenh, nen) => {
     const k = `${dv}|${id || kenh}`;
-    if (!m.has(k)) m.set(k, { dv, kenh, nen, video: trafficOk && id && nen === 'Facebook' ? 0 : null, don: 0, dt: 0 });
+    const n = trafficOk && id && nen === 'Facebook' ? 0 : null;
+    if (!m.has(k)) m.set(k, { dv, kenh, nen, video: n, view: n, like: n, comment: n, don: 0, dt: 0 });
     return m.get(k);
   };
   for (const r of don) {
@@ -70,7 +72,7 @@ function gomKenh(don, trang, trafficOk) {
     x.don += r.dem_don ? 1 : 0;
     x.dt += r.dt;
   }
-  for (const t of trang) lay(t.dv, String(t.id), t.page, 'Facebook').video = t.video;
+  for (const t of trang) Object.assign(lay(t.dv, String(t.id), t.page, 'Facebook'), { video: t.video, view: t.view, like: t.like, comment: t.comment });
   return [...m.values()].sort((a, b) => b.dt - a.dt || (b.video || 0) - (a.video || 0));
 }
 
@@ -155,6 +157,20 @@ async function loadTon(to, kho) {
   return { ngay, ngay_ctb: ctb.rows[0]?.ngay || null, ton: ton.rows, ctb: ctb.rows };
 }
 
+/** Số bán theo mã × team trong một khoảng ngày, bỏ hộp, dịch vụ, mã trung gian (dùng cho mã win). */
+async function loadBanTheoDv(from, to, kho) {
+  const r = await dbQuery(
+    `SELECT x.spu_key, max(d.ten_san_pham) AS ten, coalesce(${sqlDv('x.kho')},'') AS dv, sum(x.so_luong)::float AS sl
+     FROM ${SQL_DT_CHOT_GLOBAL} x
+     LEFT JOIN global.dim_spu d ON d.spu_key = x.spu_key
+     WHERE x.ngay BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR x.kho = ANY($3))
+       AND NOT (${KHONG_TIEN} OR ${LA_DV}) AND coalesce(d.phan_khuc,'') <> 'Mã trung gian'
+     GROUP BY 1, 3 HAVING sum(x.so_luong) > 0`,
+    [from, to, kho]
+  );
+  return r.rows;
+}
+
 async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = {} }) {
   const kho = muc(q.kho);
   const tonP = loadTon(to, kho);
@@ -164,6 +180,8 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = 
   // null = không lọc mã nào.
   const loc = dk.length ? [...pk.dm.keys()].filter(quaLoc) : spuLoc ? [spuLoc] : null;
   const dvXem = new Set(kho ? kho.map((k) => (k === 'KHO THÁI LAN' ? DV_THAI : k === 'KHO MỸ' ? DV_MY : DV_NHAT)) : DON_VI);
+  const winP = tonP.then((t) => maWin(t.ngay || to, (a, b) => loadBanTheoDv(a, b, kho), kho ? dvXem : null));
+  winP.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
   const [ban, don, kenh, tonKho] = await Promise.all([
     dbQuery(
       `SELECT (x.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('x.kho')} AS dv, x.spu_key, d.ten_san_pham,
@@ -234,7 +252,8 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = 
 
   const { traffic, trang, chuaRo } = gomTraffic(trafficRaw, quaLoc, dvXem);
   const spuPo = [...pk.po.keys()].filter(quaLoc);
-  const dsSpu = [...new Set([...spuBan, ...traffic.rows].map((x) => x.spu_key).concat(spuPo, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
+  const win = locWin(await winP, quaLoc);
+  const dsSpu = [...new Set([...spuBan, ...traffic.rows].map((x) => x.spu_key).concat(spuPo, win.ma, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
   const [anh, ten] = await Promise.all([
     thongTinSpu(dsSpu).catch((e) => {
       console.error('[anh-spu]', e.message || e);
@@ -287,6 +306,7 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = 
     trang_traffic: trang,
     kenh_chua_ro: chuaRo,
     traffic,
+    ma_win: win,
     spu_loc: spuLoc || null,
     spu_po: spuPo,
     spu_info: spuInfo,

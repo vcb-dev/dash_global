@@ -17,6 +17,7 @@ const { thongTinSpu } = require('./anhSpu');
 const { sqlDimPkTaiNgayCte, sqlSumSlInPkWindow, sqlMetricBanOuterWhere } = require('./queries');
 const { dvkdGlobal } = require('./dvkdGlobal');
 const { chuanHoaTraffic, dongCanhBao, themKenh, CHU_NHAT_THAI } = require('./maTraffic');
+const { maWin, locWin } = require('./maWin');
 const { DON_VI_VN, soKenh, dvKenh, dvDon, gon } = require('./donVi');
 
 const DON_VI = DON_VI_VN.map((x) => x.dv);
@@ -29,11 +30,14 @@ function teamCuaKenhVn(id, ten) {
   return { dv: ds.length === 1 ? ds[0] : null };
 }
 
-/** Traffic theo đơn vị × SPU và theo page, chỉ kênh của các đơn vị Việt Nam. */
+const KENH_VIDEO = { facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok', youtube: 'Youtube' };
+
+/** Traffic theo đơn vị × SPU, theo page và theo kênh, chỉ kênh của các đơn vị Việt Nam. */
 async function trafficTheoDonVi(t) {
-  if (!t.ok) return { ok: false, loi: t.loi, rows: [], trang: [], chua_co: [] };
+  if (!t.ok) return { ok: false, loi: t.loi, rows: [], trang: [], kenh: [], chua_co: [] };
   const acc = new Map();
   const trang = new Map();
+  const kenh = new Map();
   const chuaCo = new Map();
   const cong = (m, k, goc, c) => {
     if (!m.has(k)) m.set(k, { ...goc, video: 0, view: 0, like: 0, comment: 0 });
@@ -56,6 +60,8 @@ async function trafficTheoDonVi(t) {
       cong(acc, k, { dv, spu_key: spu, ten_san_pham: s.name || '', kenh: [] }, c);
       themKenh(acc.get(k).kenh, c);
       cong(trang, `${dv}|${gon(c.channel)}`, { dv, page: c.channel }, c);
+      const nen = KENH_VIDEO[c.platform] || c.platform || 'Không rõ kênh';
+      cong(kenh, `${dv}|${nen}`, { dv, kenh: nen }, c);
     }
   }
   const rows = [...acc.values()];
@@ -66,7 +72,7 @@ async function trafficTheoDonVi(t) {
     const ten = new Map(r.rows.map((x) => [x.spu_key, x.ten_san_pham]));
     for (const x of rows) x.ten_san_pham = ten.get(x.spu_key) || x.ten_san_pham;
   }
-  return { ok: true, quet_luc: t.quet_luc, rows, trang: [...trang.values()], chua_co: [...chuaCo.values()].sort((a, b) => b.view - a.view) };
+  return { ok: true, quet_luc: t.quet_luc, rows, trang: [...trang.values()], kenh: [...kenh.values()], chua_co: [...chuaCo.values()].sort((a, b) => b.view - a.view) };
 }
 
 function prevMonthAlign(from, to) {
@@ -96,6 +102,23 @@ const KENH_TEN = {
   'bao-hanh': 'Bảo hành',
   admin: 'Admin',
   instagram: 'Instagram',
+};
+
+/** Kênh Sapo → kênh ở bảng Traffic theo kênh. TikTok Shop là sàn bán hàng nên để riêng với TikTok. */
+const KENH_GOP = {
+  facebook: 'Facebook',
+  facebook_shopping: 'Facebook',
+  instagram: 'Instagram',
+  'tiktok-for-business': 'TikTok',
+  'tiktok-personal': 'TikTok',
+  tiktokshop: 'TikTok Shop',
+  shopee: 'Shopee',
+  pos: 'Cửa hàng (POS)',
+  web: 'Website',
+  zalo: 'Zalo',
+  'zalo-oa': 'Zalo',
+  'bao-hanh': 'Bảo hành',
+  admin: 'Admin',
 };
 
 /** Đơn chốt trong kỳ, gồm cả đơn hủy / hoàn (huy = true: tính tiền, không tính số lượng bán). tien = tiền cả đơn, gồm hộp, dịch vụ, bảo hành (khớp Tổng quan). */
@@ -229,6 +252,24 @@ function emptyUnit(dv) {
   return { dv, don: 0, dt: 0, don_prev: 0, dt_prev: 0, sl: 0 };
 }
 
+/** Số bán theo mã × đơn vị trong một khoảng ngày, trừ đơn hủy / hoàn, bỏ hộp, dịch vụ, mã trung gian (dùng cho mã win). */
+async function loadBanTheoDv(from, to, kho) {
+  const don = await loadOrders(from, to, kho);
+  const dvCuaDon = new Map(
+    don.filter((o) => !o.huy).map((o) => [o.order_id, dvDon(o.tags.split(',').map((x) => x.trim()).filter(Boolean), o.kenh).dv])
+  );
+  const ban = new Map();
+  for (const l of await loadLines([...dvCuaDon.keys()])) {
+    if (!l.hang_ban || !l.spu_key) continue;
+    const ds = dvCuaDon.get(l.order_id);
+    const dv = ds.length === 1 ? ds[0] : '';
+    const k = `${l.spu_key}|${dv}`;
+    if (!ban.has(k)) ban.set(k, { spu_key: l.spu_key, ten: l.ten, dv, sl: 0 });
+    ban.get(k).sl += l.sl;
+  }
+  return [...ban.values()];
+}
+
 async function dvkd(q = {}) {
   const from = String(q.from || '').slice(0, 10);
   const to = String(q.to || '').slice(0, 10);
@@ -246,6 +287,8 @@ async function dvkd(q = {}) {
 
   const kho = muc(q.kho);
   const tonP = loadTon(to, kho);
+  const winP = tonP.then((t) => maWin(t.ngay || to, (a, b) => loadBanTheoDv(a, b, kho)));
+  winP.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
   const [curAll, prevAll, { traffic: trafficRaw, canhBao }, tonKho, pk] = await Promise.all([
     loadOrders(from, to, kho),
     loadOrders(prevFrom, prevTo, kho),
@@ -266,6 +309,7 @@ async function dvkd(q = {}) {
 
   const units = Object.fromEntries(DON_VI.map((d) => [d, emptyUnit(d)]));
   const pages = new Map(); // dv|page → row
+  const kenhDon = new Map(); // dv|kênh → { don, dt }, cùng các đơn với ô đơn vị
   const chuaGan = new Map(); // nhóm → { don, dt }
   const pageLa = new Map(); // page chưa có trong sheet → { don, dt }
   const orderDv = new Map(); // order_id → đơn vị
@@ -285,6 +329,11 @@ async function dvkd(q = {}) {
       units[dv].dt += o.tien;
       orderDv.set(o.order_id, dv);
       const ten = page || KENH_TEN[o.kenh] || o.kenh || '(không rõ page)';
+      const kg = KENH_GOP[o.kenh] || o.kenh || 'Không rõ kênh';
+      const kd = kenhDon.get(`${dv}|${kg}`) || { dv, kenh: kg, don: 0, dt: 0 };
+      kd.don += o.dem ? 1 : 0;
+      kd.dt += o.tien;
+      kenhDon.set(`${dv}|${kg}`, kd);
       const key = `${dv}|${gon(ten)}`;
       if (!pages.has(key)) pages.set(key, { dv, page: ten, don: 0, dt: 0 });
       const p = pages.get(key);
@@ -351,6 +400,17 @@ async function dvkd(q = {}) {
     Object.assign(pages.get(key), { video: t.video, view: t.view });
   }
 
+  // API video hiện chỉ có page Facebook của các đơn vị → kênh khác để trống (null) cho đến khi có số.
+  const kenh = [...kenhDon.values()].map((r) => {
+    const n = traffic.ok && r.kenh === 'Facebook' ? 0 : null;
+    return { ...r, video: n, view: n, like: n, comment: n };
+  });
+  for (const { dv, kenh: ten, ...so } of traffic.kenh) {
+    let r = kenh.find((x) => x.dv === dv && x.kenh === ten);
+    if (!r) kenh.push((r = { dv, kenh: ten, don: 0, dt: 0 }));
+    Object.assign(r, so);
+  }
+
   const unitRows = DON_VI_VN.map(({ dv: d, ten }) => {
     const u = units[d];
     return {
@@ -367,7 +427,8 @@ async function dvkd(q = {}) {
   });
 
   const spuPo = [...pk.po.keys()].filter((k) => quaLoc(k) && pk.dm.get(k)?.loai_ma !== 'Hộp/Phụ kiện');
-  const dsSpu = [...new Set([...spuBan.values(), ...traffic.rows].map((x) => x.spu_key).concat(spuPo, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
+  const win = locWin(await winP, quaLoc);
+  const dsSpu = [...new Set([...spuBan.values(), ...traffic.rows].map((x) => x.spu_key).concat(spuPo, win.ma, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
   const spuInfo = await thongTinSpu(dsSpu).catch((e) => {
     console.error('[anh-spu]', e.message || e);
     return {};
@@ -395,9 +456,11 @@ async function dvkd(q = {}) {
     tong_don: tongDon,
     units: unitRows,
     pages: [...pages.values()].sort((a, b) => b.dt - a.dt || (b.view || 0) - (a.view || 0)),
+    kenh,
     chua_gan: [...chuaGan.values()].filter((g) => g.dt > 0).sort((a, b) => b.dt - a.dt),
     page_chua_co: [...pageLa.values()].sort((a, b) => b.dt - a.dt),
     traffic,
+    ma_win: win,
     ma_canh_bao: dongCanhBao(canhBao.filter((s) => laMaLoc(s.spu)), 'vietnam'),
     spu_loc: spuLoc || null,
     spu_po: spuPo,

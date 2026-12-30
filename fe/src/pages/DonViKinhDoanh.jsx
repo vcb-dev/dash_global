@@ -114,6 +114,147 @@ function BangSanPham({ filters, ghiChu }) {
   );
 }
 
+/** Mã win lùi từ ngày cuối kỳ lọc. Chọn đơn vị nào thì chỉ tính view và số bán của đơn vị đó. */
+function dongMaWin(data, dv) {
+  const w = data?.ma_win;
+  if (!w) return [];
+  const m = new Map();
+  const lay = (r) => {
+    if (!m.has(r.spu_key)) {
+      const i = data.spu_info?.[r.spu_key];
+      m.set(r.spu_key, { ...i, spu_key: r.spu_key, ten_san_pham: i?.ten || r.ten || '', view: w.view_ok ? 0 : null, ban: 0, trang: [] });
+    }
+    return m.get(r.spu_key);
+  };
+  const dung = (r) => !dv || r.dv === dv;
+  for (const r of w.ban) if (dung(r)) lay(r).ban += r.sl;
+  for (const r of w.view) {
+    if (!dung(r)) continue;
+    const x = lay(r);
+    x.view += r.view;
+    x.trang.push(r);
+  }
+  // Global: chọn team nào thì có thể bán theo kho của team đó.
+  const tonDv = dv && data.ton_dv?.[dv];
+  if (tonDv) for (const x of m.values()) x.co_the_ban = tonDv[x.spu_key]?.[1] ?? null;
+  return [...m.values()]
+    .map((x) => ({ ...x, win_view: x.view > w.muc_view, win_ban: x.ban > w.muc_ban, trang: x.trang.sort((a, b) => b.view - a.view) }))
+    .filter((x) => x.win_view || x.win_ban)
+    .sort((a, b) => b.win_view - a.win_view || b.ban - a.ban || b.view - a.view);
+}
+
+function BangMaWin({ data, dv, onXem }) {
+  const rows = useMemo(() => dongMaWin(data, dv), [data, dv]);
+  const w = data.ma_win;
+  if (!w) return null;
+  const ngan = (d) => ngayVn(d).slice(0, 5);
+  const so = (v, dam) => (v == null ? <span className="muted">—</span> : dam ? <strong>{fmt.num(v)}</strong> : fmt.num(v));
+  const tenTrang = (t) => `${t.page}${t.dv ? ` (${t.dv})` : ' (chưa gán đơn vị)'}`;
+  return (
+    <DataTable
+      searchPlaceholder="Tìm SPU / tên…"
+      rows={rows}
+      pageSize={500}
+      columns={[
+        { key: 'spu_key', label: 'Mã SPU', search: true, render: (r) => <strong>{r.spu_key}</strong> },
+        {
+          key: 'ten_san_pham',
+          label: 'Tên sản phẩm',
+          search: true,
+          render: (r) => (
+            <div className="dvkd-sp">
+              <AnhSpu key={r.anh || r.spu_key} src={r.anh} ten={r.ten_san_pham} onXem={() => onXem(r)} />
+              <span className="dvkd-ten" title={r.ten_san_pham}>{r.ten_san_pham || '—'}</span>
+            </div>
+          ),
+        },
+        {
+          key: 'win',
+          label: 'Win',
+          sort: true,
+          sortValue: (r) => (r.win_view ? 2 : 0) + (r.win_ban ? 1 : 0),
+          tip: `Traffic: trên ${fmt.num(w.muc_view)} view trong 3 ngày. Bán: trên ${fmt.num(w.muc_ban)} sản phẩm trong 7 ngày.`,
+          render: (r) => [r.win_view && 'Traffic', r.win_ban && 'Bán'].filter(Boolean).join(' + '),
+        },
+        {
+          key: 'view',
+          label: 'View 3N',
+          className: 'num',
+          sort: true,
+          sortValue: (r) => r.view ?? -1,
+          tip: `View đến nay của video đăng ${ngan(w.view_tu)}–${ngan(w.den)}, tính mọi page của cả Việt Nam và Global, kể cả page chưa gán đơn vị.`,
+          render: (r) => so(r.view, r.win_view),
+        },
+        {
+          key: 'trang',
+          label: 'Page nhiều view nhất',
+          render: (r) =>
+            r.trang.length ? (
+              <span title={r.trang.map((t) => `${tenTrang(t)}: ${fmt.num(t.video)} video, ${fmt.num(t.view)} view`).join('\n')}>
+                {tenTrang(r.trang[0])}
+              </span>
+            ) : (
+              <span className="muted">—</span>
+            ),
+        },
+        {
+          key: 'ban',
+          label: 'Bán 7N',
+          className: 'num',
+          sort: true,
+          sortValue: (r) => r.ban,
+          tip: `Số bán ${ngan(w.ban_tu)}–${ngan(w.den)} của ${data.ton_dv ? 'Global' : 'Việt Nam'}, trừ đơn hủy và hoàn.`,
+          render: (r) => so(r.ban, r.win_ban),
+        },
+        { key: 'co_the_ban', label: 'Có thể bán', className: 'num', sort: true, sortValue: (r) => r.co_the_ban ?? -1e9, tip: TIP.co_the_ban(data), render: (r) => so(r.co_the_ban) },
+        { key: 'dang_ve', label: 'Đang về', className: 'num', sort: true, sortValue: (r) => r.dang_ve ?? -1, tip: TIP.dang_ve(data), render: (r) => so(r.dang_ve) },
+      ]}
+    />
+  );
+}
+
+/** Gộp các page thành một dòng cho mỗi kênh (Facebook, Instagram, Shopify…). Kênh API chưa có số video thì để null. */
+function gopKenh(ds) {
+  const m = new Map();
+  for (const r of ds) {
+    const kenh = r.nen || String(r.kenh).replace(' (đơn không ghi page)', '');
+    const k = kenh.toLowerCase();
+    if (!m.has(k)) m.set(k, { kenh, video: null, view: null, like: null, comment: null, don: 0, dt: 0 });
+    const x = m.get(k);
+    for (const c of ['video', 'view', 'like', 'comment']) if (r[c] != null) x[c] = (x[c] || 0) + r[c];
+    x.don += r.don;
+    x.dt += r.dt;
+  }
+  return [...m.values()].sort((a, b) => b.dt - a.dt);
+}
+
+function BangKenh({ rows }) {
+  return (
+    <DataTable
+      rows={rows}
+      columns={[
+      { key: 'kenh', label: 'Kênh' },
+      ...[
+        ['video', 'Video', 'Video có gắn mã sản phẩm, đăng trong khoảng ngày lọc. Hiện chỉ có số của page Facebook, kênh khác để —.'],
+        ['view', 'Traffic'],
+        ['like', 'Like'],
+        ['comment', 'Comment'],
+      ].map(([k, label, tip]) => ({
+        key: k,
+        label,
+        tip,
+        className: 'num',
+        sort: true,
+        sortValue: (r) => r[k] ?? -1,
+        render: (r) => (r[k] == null ? <span className="muted">—</span> : fmt.num(r[k])),
+      })),
+      { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
+      { key: 'dt', label: 'Doanh thu', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.money(r.dt) },
+      ]}
+    />
+  );
+}
+
 const NAVY = '#252e80';
 const NAVY_SOFT = 'rgba(37,46,128,0.28)';
 
@@ -184,8 +325,7 @@ function DonViKinhDoanh({ filters }) {
     [units]
   );
   const theoTeam = useCallback((ds) => (dvFocus ? (ds || []).filter((p) => p.dv === dvFocus) : ds || []), [dvFocus]);
-  const pages = useMemo(() => theoTeam(data?.kenh || data?.pages), [data, theoTeam]);
-  const trang = useMemo(() => theoTeam(data?.trang_traffic), [data, theoTeam]);
+  const kenhGop = useMemo(() => gopKenh(theoTeam(data?.kenh)), [data, theoTeam]);
 
   if (error && !data) return <div className="error">{error}</div>;
   if (!data) {
@@ -343,8 +483,6 @@ function DonViKinhDoanh({ filters }) {
         />
       </div>
 
-      {laGlobal ? <BangSanPham filters={locSp} ghiChu={dvFocus} /> : null}
-
       <div className={laGlobal ? undefined : 'dvkd-main'}>
         {laGlobal ? null : (
           <div className="card dvkd-chart-card">
@@ -357,7 +495,7 @@ function DonViKinhDoanh({ filters }) {
         <div className="card table-card dvkd-pages">
           <div className="table-card-head">
             <h2>
-              {laGlobal ? 'Kênh bán' : 'Doanh thu & traffic theo page'}
+              Mã win
               {dvFocus ? <span className="muted"> · {dvFocus}</span> : null}
             </h2>
             {dvFocus ? (
@@ -366,68 +504,21 @@ function DonViKinhDoanh({ filters }) {
               </button>
             ) : null}
           </div>
-          <DataTable
-            searchPlaceholder={laGlobal ? undefined : 'Tìm page…'}
-            rows={pages}
-            columns={[
-              { key: 'dv', label: 'Đơn vị', sort: true, sortValue: (r) => r.dv },
-              ...(laGlobal
-                ? [
-                    {
-                      key: 'kenh',
-                      label: 'Kênh bán',
-                      render: (r) => (
-                        <>
-                          {r.kenh}
-                          {r.nen ? <span className="muted"> · {r.nen}</span> : null}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'video',
-                      label: 'Video',
-                      className: 'num',
-                      sort: true,
-                      sortValue: (r) => r.video ?? -1,
-                      tip: 'Video có gắn mã sản phẩm, đăng trong khoảng ngày lọc. Hiện chỉ có số của page Facebook, kênh khác để —.',
-                      render: (r) => (r.video == null ? <span className="muted">—</span> : fmt.num(r.video)),
-                    },
-                  ]
-                : [{ key: 'page', label: 'Page / kênh', search: true }]),
-              { key: 'don', label: 'Đơn', className: 'num', sort: true, sortValue: (r) => r.don, render: (r) => fmt.num(r.don) },
-              { key: 'dt', label: 'Doanh thu', className: 'num', sort: true, sortValue: (r) => r.dt, render: (r) => fmt.money(r.dt) },
-              ...(laGlobal
-                ? []
-                : [
-                    ['video', 'Video'],
-                    ['view', 'Traffic'],
-                  ].map(([k, label]) => ({ key: k, label, className: 'num', sort: true, sortValue: (r) => r[k] ?? -1, render: (r) => fmt.num(r[k]) }))),
-            ]}
-          />
+          <BangMaWin data={data} dv={dvFocus} onXem={setSpXem} />
         </div>
       </div>
+
+      {laGlobal ? <BangSanPham filters={locSp} ghiChu={dvFocus} /> : null}
 
       {laGlobal ? (
       <div className="card table-card">
         <div className="table-card-head">
           <h2>
-            Traffic theo page
+            Traffic theo kênh
             {dvFocus ? <span className="muted"> · {dvFocus}</span> : null}
           </h2>
         </div>
-        <DataTable
-          rows={trang}
-          columns={[
-            { key: 'dv', label: 'Đơn vị', sort: true, sortValue: (r) => r.dv },
-            { key: 'page', label: 'Page' },
-            ...[
-              ['video', 'Video'],
-              ['view', 'Traffic'],
-              ['like', 'Like'],
-              ['comment', 'Comment'],
-            ].map(([k, label]) => ({ key: k, label, className: 'num', sort: true, sortValue: (r) => r[k], render: (r) => fmt.num(r[k]) })),
-          ]}
-        />
+        <BangKenh rows={kenhGop} />
         {data.kenh_chua_ro?.length ? (
           <p className="page-note">
             Trùng tên ở nhiều đơn vị, chưa tính cho team nào:{' '}
@@ -436,6 +527,16 @@ function DonViKinhDoanh({ filters }) {
         ) : null}
       </div>
       ) : (
+      <>
+      <div className="card table-card">
+        <div className="table-card-head">
+          <h2>
+            Traffic theo kênh
+            {dvFocus ? <span className="muted"> · {dvFocus}</span> : null}
+          </h2>
+        </div>
+        <BangKenh rows={kenhGop} />
+      </div>
       <div className="card table-card">
         <div className="table-card-head">
           <h2>Chưa gán được đơn vị</h2>
@@ -466,6 +567,7 @@ function DonViKinhDoanh({ filters }) {
           </p>
         ) : null}
       </div>
+      </>
       )}
 
       {data.ma_canh_bao?.length ? (
