@@ -12,8 +12,11 @@ const WARM_INTERVAL_MS = Math.max(
 // Lần hâm đầu sau khi BE lên — nhường pool cho /api/filters + overview lúc mở FE.
 const WARM_START_DELAY_MS = Math.max(
   0,
-  Number(ENV.WARM_START_DELAY_SEC || 120) * 1000,
+  Number(ENV.WARM_START_DELAY_SEC || 15) * 1000,
 );
+
+/** Lúc định hâm mà database đang bận thì thử lại sau chừng này, không đợi hết chu kỳ. */
+const RETRY_MS = 60_000;
 
 @Injectable()
 export class WarmCacheService implements OnModuleInit, OnModuleDestroy {
@@ -27,7 +30,8 @@ export class WarmCacheService implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      await this.api.warmCache();
+      const xong = await this.api.warmCache();
+      if (!xong) setTimeout(() => this.runWarm(), RETRY_MS).unref();
     } catch (e) {
       console.warn('warm cache:', e instanceof Error ? e.message : e);
     } finally {

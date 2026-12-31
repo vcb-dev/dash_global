@@ -8,7 +8,7 @@ import { dayTonXauTeam } from '../../lib/dayTonXauTeam';
 import { hanhDongDat } from '../../lib/hanhDongDat';
 import { crossSell } from '../../lib/crossSell';
 import { soGia, tangGiam } from '../../lib/maGiam';
-import { ApiCacheService, type ApiPayload } from './api-cache.service';
+import { ApiCacheService, type ApiPayload, DB_ONLY_PATHS } from './api-cache.service';
 import { resolveProject } from './project.util';
 
 type ReqLike = { headers: { cookie?: string } };
@@ -131,14 +131,17 @@ export class ApiService {
     bounds: { min?: string; max?: string } | null | undefined,
     envFrom: string,
     envTo: string,
-  ): Array<{ from: string; to: string }> {
+  ): Array<{ from: string; to: string; caThang?: boolean }> {
     const todayVn = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 10);
     const to = envTo || (bounds?.max && bounds.max < todayVn ? bounds.max : todayVn);
     if (envFrom) return [{ from: envFrom, to }];
     const clampMin = (ymd: string) => (bounds?.min && ymd < bounds.min ? bounds.min : ymd);
     const monday = new Date(`${to}T00:00:00Z`);
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-    const ranges = [{ from: clampMin(monday.toISOString().slice(0, 10)), to }];
+    const ranges: Array<{ from: string; to: string; caThang?: boolean }> = [{ from: clampMin(monday.toISOString().slice(0, 10)), to }];
+    // Từ đầu tháng đến nay: khoảng hay được lọc nhất sau khoảng mặc định, mà cũng nặng nhất.
+    const dauThang = clampMin(`${to.slice(0, 7)}-01`);
+    if (dauThang !== ranges[0].from) ranges.push({ from: dauThang, to, caThang: true });
     if (ENV.WARM_DAYS && bounds?.max) {
       const maxDays = Math.max(7, Math.min(90, Number(ENV.WARM_DAYS)));
       const start = new Date(`${bounds.max}T12:00:00Z`);
@@ -149,11 +152,11 @@ export class ApiService {
   }
 
   /** Hâm sẵn tất cả endpoint cho từng dự án (WARM_FROM/WARM_TO hoặc WARM_DAYS). Chạy tuần tự từng trang. */
-  async warmCache() {
+  async warmCache(): Promise<boolean> {
     const busy = Math.max(2, Number(ENV.WARM_SKIP_DB_ACTIVE || 3));
     if (dbActiveLevel() >= busy) {
       console.warn('warm cache: skip — DB đang bận (active >=', busy, ')');
-      return;
+      return false;
     }
     // Khoảng ngày hâm sẵn phải TRÙNG khoảng FE dùng ở lần bấm đầu, nếu không
     // key cache lệch → hâm vô ích. Mặc định mirror DEFAULT_FROM/DEFAULT_TO trong
@@ -164,7 +167,7 @@ export class ApiService {
     for (const project of ALLOWED_SCHEMAS) {
       const load = (pathname: string, query: Record<string, string>) => {
         const q = { ...query, __project: project };
-        return this.cache.cachedJson(pathname, q, () =>
+        return this.cache.warm(pathname, q, () =>
           runWithSchema(project, () => this.dispatch(pathname, q)),
         );
       };
@@ -173,8 +176,9 @@ export class ApiService {
         const filters = (await load('/api/filters', {}).catch(() => null)) as {
           date_bounds?: { min?: string; max?: string };
         } | null;
-        for (const { from, to } of this.warmDateRanges(filters?.date_bounds, envFrom, envTo)) {
+        for (const { from, to, caThang } of this.warmDateRanges(filters?.date_bounds, envFrom, envTo)) {
           for (const [pathname, query] of this.warmTargets(from, to, project)) {
+            if (caThang && !DB_ONLY_PATHS.has(pathname)) continue;
             await load(pathname, query).catch((e) =>
               console.warn('warm cache:', project, pathname, e?.message || e),
             );
@@ -184,5 +188,6 @@ export class ApiService {
         console.warn('warm cache:', project, e.message);
       }
     }
+    return true;
   }
 }

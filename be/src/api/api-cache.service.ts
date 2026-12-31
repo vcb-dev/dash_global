@@ -45,7 +45,7 @@ const HEAVY_PATHS = new Set([
 ]);
 
 /** Trang chỉ đọc database: chưa ai nạp gì mới thì số cũ vẫn đúng, không tính lại mỗi 10 phút. Trang có gọi nguồn ngoài (traffic, Sapo) không nằm ở đây. */
-const DB_ONLY_PATHS = new Set([
+export const DB_ONLY_PATHS = new Set([
   '/api/overview',
   '/api/pheu-doanh-thu',
   '/api/ton-kho',
@@ -312,6 +312,19 @@ export class ApiCacheService {
       }
       throw e;
     }
+  }
+
+  /** Hâm sẵn: còn mới thì thôi, cũ thì tính lại và CHỜ xong, để hâm lần lượt từng trang chứ không dồn vào database cùng lúc. */
+  async warm(pathname: string, query: Record<string, string>, fn: () => Promise<unknown>): Promise<unknown> {
+    const key = this.apiCacheKey(pathname, query);
+    let hit = this.store.get(key);
+    if (!hit) {
+      const disk = await this.readDisk(key);
+      hit = this.store.get(key) || disk || undefined;
+      if (hit && Date.now() - hit.at < this.maxStale(pathname)) this.store.set(key, hit);
+    }
+    if (hit && this.isFresh(pathname, hit.at)) return hit.value;
+    return this.load(key, fn);
   }
 
   async cachedJson<T>(pathname: string, query: Record<string, string>, fn: () => Promise<T>): Promise<T> {

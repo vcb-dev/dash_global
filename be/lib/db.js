@@ -46,6 +46,7 @@ ALLOWED_SCHEMAS.add(DO_DA);
 const donDoi = require('./donDoi');
 const donDoiGlobal = require('./donDoiGlobal');
 const tepDuLieu = require('./tepDuLieu');
+const tinhSan = require('./tinhSan');
 const reqCtx = new AsyncLocalStorage();
 
 function currentProject() {
@@ -153,13 +154,15 @@ function compactParams(sql, params) {
  */
 // Câu đã ghép quy tắc đơn đổi / trả (donDoi.js): database hay ước thiếu số đơn rồi so từng cặp dòng trong bộ nhớ, rất chậm.
 const RE_CAU_DON_DOI = /^WITH (dd_|tra_)/;
+// Câu có ghép hàng trả: ghép kiểu merge phải sắp xếp lại cả 200 nghìn dòng hàng ra ổ đĩa.
+const RE_CAU_HANG_TRA = /\btra_don_ AS MATERIALIZED/;
 
 async function pgQuery(sql, params) {
   const c = await getPgPool().connect();
   let broken = false;
   let daTra = false;
   try {
-    await c.query(`BEGIN READ ONLY; SET LOCAL extra_float_digits = 3${RE_CAU_DON_DOI.test(sql) ? '; SET LOCAL enable_material = off' : ''}`);
+    await c.query(`BEGIN READ ONLY; SET LOCAL extra_float_digits = 3; SET LOCAL work_mem = '16MB'${RE_CAU_DON_DOI.test(sql) ? '; SET LOCAL enable_material = off' : ''}${RE_CAU_HANG_TRA.test(sql) ? '; SET LOCAL enable_mergejoin = off' : ''}`);
     const r = await c.query(sql, params);
     // Chỉ đọc: có kết quả là trả luôn, COMMIT chạy nốt phía sau (bớt một lượt đi về mỗi câu).
     daTra = true;
@@ -241,7 +244,8 @@ function isTransientDbErr(e) {
 }
 
 /** Doanh thu VN: bỏ phí ship, đơn đổi hàng chỉ tính phần khách trả thêm, đơn đã trả hết hàng là đơn hoàn — đặt ở đây để mọi trang dùng chung. */
-async function dbQuery(sql, params) {
+async function dbQuery(cauGoc, params) {
+  const sql = await tinhSan.thay(cauGoc, params, async (s) => (await dbQueryGoc(s)).rows, currentProject());
   await tepDuLieu.capNhat(async (s, p) => (await dbQueryGoc(s, p)).rows);
   if (donDoiGlobal.canApDung(sql)) {
     const g = await donDoiGlobal.lay(async (s, p) => (await dbQueryGoc(s, p)).rows);

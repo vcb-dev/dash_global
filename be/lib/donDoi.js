@@ -243,18 +243,19 @@ async function lapDongTra(q, dsDon, phieu, conLai) {
 }
 
 async function docDonDoi(q) {
-  const hoan = await q(SQL_DA_TRA_HET);
-  const daHoan = new Set(hoan.map((o) => o.k));
   const cot = `o.order_key::text AS k, o.order_name AS id, o.date_key::text AS ngay, extract(epoch FROM o.ordered_at)::float AS luc,
     coalesce(o.subtotal_price,0)::float AS tien, o.ngay_thanh_cong IS NOT NULL AS co_tc, o.financial_status AS fs, o.customer_key::text AS khach, o.ngay_xuat IS NOT NULL AS co_xuat,
     EXISTS (SELECT 1 FROM vietnam.dim_location l JOIN vietnam.kho_loai_tru x ON x.kho = l.name WHERE l.location_key = o.location_key) AS loai_kho,
     (o.cancelled_at IS NULL AND coalesce(o.financial_status,'') <> 'refunded'
       AND NOT EXISTS (SELECT 1 FROM vietnam.dim_location l JOIN vietnam.kho_loai_tru x ON x.kho = l.name WHERE l.location_key = o.location_key)) AS tinh`;
-  const moiTatCa = await q(`SELECT ${cot}, o.note, normalize(o.note, NFC) ~* '${NOTE_DOI}' AS co_doi FROM vietnam.fact_order o
-    WHERE normalize(o.note, NFC) ~* '${NOTE_DOI}|${NOTE_GUI_LAI}'`);
-  const daGhi = new Set(moiTatCa.map((n) => n.id));
-  const cuDaGhi = new Set(moiTatCa.flatMap((n) => maDonCu(n.note, n.id)));
-  const tuNhan = tuNhanDoi((await q(`WITH p AS MATERIALIZED (
+  // Các câu không phụ thuộc nhau chạy cùng lúc.
+  const fTra = docDonTra();
+  const daThu = docTienCoc();
+  const [hoan, moiTatCa, ungVien, dsCoc, dsLoai] = await Promise.all([
+    q(SQL_DA_TRA_HET),
+    q(`SELECT ${cot}, o.note, normalize(o.note, NFC) ~* '${NOTE_DOI}' AS co_doi FROM vietnam.fact_order o
+    WHERE normalize(o.note, NFC) ~* '${NOTE_DOI}|${NOTE_GUI_LAI}'`),
+    q(`WITH p AS MATERIALIZED (
       SELECT split_part(ma_phieu,'-R',1) AS id, min(ngay) AS ngay FROM vietnam.fact_stock_move WHERE loai = 'khach_tra' AND ma_phieu LIKE 'HK%' GROUP BY 1)
     SELECT ${cot}, o.note, c.order_name AS cu, c.subtotal_price::float AS tien_cu, abs(o.date_key - p.ngay)::int AS cach
     FROM p JOIN vietnam.fact_order c ON c.order_name = p.id
@@ -262,7 +263,14 @@ async function docDonDoi(q) {
       AND o.date_key BETWEEN p.ngay - ${TU_NHAN.ngay} AND p.ngay + ${TU_NHAN.ngay}
     WHERE c.financial_status = 'paid' AND c.cancelled_at IS NULL AND c.subtotal_price > 0 AND o.subtotal_price > 0
       AND normalize(o.note, NFC) ~* 'cọc|coc|ck|chuyển khoản'
-      AND (SELECT count(*) FROM vietnam.fact_order z WHERE z.customer_key = o.customer_key) <= 20`))
+      AND (SELECT count(*) FROM vietnam.fact_order z WHERE z.customer_key = o.customer_key) <= 20`),
+    Object.keys(daThu).length ? q(SQL_COC_TRA_HET) : [],
+    q(SQL_LOAI_TC, [fTra.don]),
+  ]);
+  const daHoan = new Set(hoan.map((o) => o.k));
+  const daGhi = new Set(moiTatCa.map((n) => n.id));
+  const cuDaGhi = new Set(moiTatCa.flatMap((n) => maDonCu(n.note, n.id)));
+  const tuNhan = tuNhanDoi(ungVien
     .filter((x) => x.tinh && !daHoan.has(x.k) && !daGhi.has(x.id) && !cuDaGhi.has(x.cu)));
   const moi = moiTatCa.filter((x) => x.tinh && !daHoan.has(x.k));
   for (const o of moiTatCa) if (daHoan.has(o.k)) o.tinh = false;
@@ -309,16 +317,13 @@ async function docDonDoi(q) {
   const cocCua = new Map(tuNhan.map((x) => [x.k, x.coc]));
   kq.tuNhan = tinhTru(tuNhan.map((x) => ({ ...x, note: `đổi hàng ${x.cu}` })), new Map(cuTuNhan.map((o) => [o.id, o])),
     new Map(phieuTuNhan.filter((p) => p.tien > 0).map((p) => [p.id, p.tien]))).chiTiet.map((x) => ({ ...x, coc: cocCua.get(x.moi_k) }));
-  const daThu = docTienCoc();
   kq.coc = [];
-  for (const o of Object.keys(daThu).length ? await q(SQL_COC_TRA_HET) : []) {
+  for (const o of dsCoc) {
     if (!(o.k in daThu)) continue;
     const bo = Math.max(kq.tru.get(o.k) || 0, o.tien - daThu[o.k]); // đơn đổi đã trừ nhiều hơn thì giữ
     if (bo > 0) kq.tru.set(o.k, bo);
     kq.coc.push({ k: o.k, id: o.id, tien: o.tien, da_thu: daThu[o.k], bo });
   }
-  const fTra = docDonTra();
-  const dsLoai = await q(SQL_LOAI_TC, [fTra.don]);
   const coTra = new Set(dsLoai.map((x) => x.k)); // có trả hàng: đơn đổi được tính đủ
   kq.truChot = tinhTruChot(moiTatCa, cu, phieu, cungKhach, [...kq.chiTiet, ...kq.tuNhan], coTra);
   const coPhieuTra = new Set(fTra.phieu.map((p) => p[0]));

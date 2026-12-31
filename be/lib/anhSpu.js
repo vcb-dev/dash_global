@@ -2,30 +2,54 @@
  * Ảnh, loại hàng, số mã con theo SPU (Việt Nam).
  *
  * - Loại hàng và số mã con: vietnam.dim_product / dim_variant.
- * - Ảnh: Sapo products.json (chỉ GET), giữ trong bộ nhớ 24 giờ. Sapo lỗi hoặc chậm → không có ảnh, trang vẫn chạy.
+ * - Ảnh: Sapo products.json (chỉ GET), giữ 24 giờ trong bộ nhớ và be/.cache/anh_spu.json (khởi động lại khỏi tải lại). Sapo lỗi hoặc chậm → không có ảnh, trang vẫn chạy.
  * - Một SPU có thể gồm nhiều sản phẩm (hàng khách đặt riêng): ưu tiên sản phẩm trùng tên SPU, rồi hàng không phải chế tác.
  */
+const fs = require('fs');
 const { dbQuery } = require('./db');
+const { duongDan } = require('./tepDuLieu');
 const { sapoCreds, sapoFetch } = require('./duKienNhap');
 
 const TTL_MS = 24 * 3600 * 1000;
 const CHO_TOI_DA_MS = 5000;
 const MOI_LUOT = 100;
+const CUNG_LUC = 4;
 const UNG_VIEN = 3;
-const cache = new Map(); // product_key → { at, src }
+const TEP = duongDan('anh_spu');
+const cache = docTep(); // product_key → { at, src }
+
+function docTep() {
+  try {
+    return new Map(Object.entries(JSON.parse(fs.readFileSync(TEP, 'utf8'))).filter(([, x]) => Date.now() - x.at < TTL_MS));
+  } catch {
+    return new Map();
+  }
+}
+
+function ghiTep() {
+  const tam = `${TEP}.${process.pid}.tmp`;
+  fs.promises.writeFile(tam, JSON.stringify(Object.fromEntries(cache))).then(() => fs.promises.rename(tam, TEP)).catch(() => {}); // không ghi được thì chỉ giữ trong bộ nhớ
+}
 
 const thuNho = (src) => String(src).replace('bizweb.dktcdn.net/', 'bizweb.dktcdn.net/thumb/compact/');
 
 async function napAnh(ids) {
   const c = sapoCreds();
   if (!c || !ids.length) return;
-  for (let i = 0; i < ids.length; i += MOI_LUOT) {
-    const lo = ids.slice(i, i + MOI_LUOT);
-    const res = await sapoFetch(`${c.base}/products.json?ids=${lo.join(',')}&limit=250`, c.auth);
-    if (!res.ok) throw new Error(`Sapo products ${res.status}`);
-    const co = new Map(((await res.json()).products || []).map((p) => [String(p.id), p.image?.src || p.images?.[0]?.src || null]));
-    for (const id of lo) cache.set(id, { at: Date.now(), src: co.get(id) || null });
-  }
+  const lots = [];
+  for (let i = 0; i < ids.length; i += MOI_LUOT) lots.push(ids.slice(i, i + MOI_LUOT));
+  const chay = async () => {
+    for (let lo = lots.shift(); lo; lo = lots.shift()) await napLo(c, lo);
+  };
+  await Promise.all(Array.from({ length: CUNG_LUC }, chay));
+  ghiTep();
+}
+
+async function napLo(c, lo) {
+  const res = await sapoFetch(`${c.base}/products.json?ids=${lo.join(',')}&limit=250`, c.auth);
+  if (!res.ok) throw new Error(`Sapo products ${res.status}`);
+  const co = new Map(((await res.json()).products || []).map((p) => [String(p.id), p.image?.src || p.images?.[0]?.src || null]));
+  for (const id of lo) cache.set(id, { at: Date.now(), src: co.get(id) || null });
 }
 
 const tenLoai = (t) => {

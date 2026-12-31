@@ -134,10 +134,10 @@ async function loadPhanKhuc(moc, kho) {
   return { dm: new Map(dm.rows.map((r) => [r.spu_key, r])), ban: ban.rows, po: new Map(po.rows.map((r) => [r.spu_key, r.sl])) };
 }
 
-async function loadTon(to, kho) {
-  const ngay = (
-    await dbQuery('SELECT max(ngay)::text AS d FROM global.fact_ton_kho_moi_nhat WHERE ngay <= $1::date', [to])
-  ).rows[0]?.d;
+const loadNgayTon = (to) =>
+  dbQuery('SELECT max(ngay)::text AS d FROM global.fact_ton_kho_moi_nhat WHERE ngay <= $1::date', [to]).then((r) => r.rows[0]?.d || null);
+
+async function loadTon(ngay, kho) {
   if (!ngay) return { ngay: null, ngay_ctb: null, ton: [], ctb: [] };
   const [ton, ctb] = await Promise.all([
     dbQuery(
@@ -174,14 +174,16 @@ async function loadBanTheoDv(from, to, kho) {
 
 async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = {} }) {
   const kho = muc(q.kho);
-  const tonP = loadTon(to, kho);
-  const pk = await loadPhanKhuc((await tonP).ngay || to, kho);
+  const ngayTon = await loadNgayTon(to);
+  const tonP = loadTon(ngayTon, kho);
+  tonP.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
+  const pk = await loadPhanKhuc(ngayTon || to, kho);
   const dk = [['phan_khuc', muc(q.phan_khuc)], ['chung_loai', muc(q.phan_nhom)], ['ma_cu_moi', muc(q.ma_cu_moi)]].filter(([, v]) => v);
   const quaLoc = (k) => (!spuLoc || k === spuLoc) && dk.every(([c, v]) => v.includes(pk.dm.get(k)?.[c]));
   // null = không lọc mã nào.
   const loc = dk.length ? [...pk.dm.keys()].filter(quaLoc) : spuLoc ? [spuLoc] : null;
   const dvXem = new Set(kho ? kho.map((k) => (k === 'KHO THÁI LAN' ? DV_THAI : k === 'KHO MỸ' ? DV_MY : DV_NHAT)) : DON_VI);
-  const winP = tonP.then((t) => maWin(t.ngay || to, (a, b) => loadBanTheoDv(a, b, kho), kho ? dvXem : null));
+  const winP = maWin(ngayTon || to, (a, b) => loadBanTheoDv(a, b, kho), kho ? dvXem : null);
   winP.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
   const tungBanP = maTungBan(to);
   tungBanP.catch(() => {});

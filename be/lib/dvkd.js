@@ -174,10 +174,10 @@ async function loadLines(orderIds) {
  * Tồn: cùng nguồn với trang Tồn kho. Có thể bán: bản chụp Sapo sáng hôm sau (= cuối ngày đó);
  * chưa có thì lấy bản chụp trong ngày; không có cả hai → null (không lấy tạm ngày khác).
  */
-async function loadTon(to, kho) {
-  const ngay = (
-    await dbQuery('SELECT max(ngay)::text AS d FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay <= $1::date', [to])
-  ).rows[0]?.d;
+const loadNgayTon = (to) =>
+  dbQuery('SELECT max(ngay)::text AS d FROM vietnam.fact_ton_kho_moi_nhat WHERE ngay <= $1::date', [to]).then((r) => r.rows[0]?.d || null);
+
+async function loadTon(ngay, kho) {
   if (!ngay) return { ngay: null, ngay_ctb: null, ton: new Map(), ctb: new Map() };
   const [ton, ctb] = await Promise.all([
     dbQuery(
@@ -270,6 +270,9 @@ async function loadBanTheoDv(from, to, kho) {
   return [...ban.values()];
 }
 
+const classify = (o) => dvDon(o.tags.split(',').map((t) => t.trim()).filter(Boolean), o.kenh);
+const trongVn = (ds) => ds.length === 1 && DON_VI.includes(ds[0]);
+
 async function dvkd(q = {}) {
   const from = String(q.from || '').slice(0, 10);
   const to = String(q.to || '').slice(0, 10);
@@ -286,15 +289,19 @@ async function dvkd(q = {}) {
   }
 
   const kho = muc(q.kho);
-  const tonP = loadTon(to, kho);
-  const winP = tonP.then((t) => maWin(t.ngay || to, (a, b) => loadBanTheoDv(a, b, kho)));
-  winP.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
+  const ngayTonP = loadNgayTon(to);
+  const tonP = ngayTonP.then((d) => loadTon(d, kho));
+  const curP = loadOrders(from, to, kho);
+  // Dòng hàng của các đơn thuộc đơn vị: đọc ngay khi có đơn, không đợi phân khúc và tồn.
+  const linesP = curP.then((ds) => loadLines(ds.filter((o) => trongVn(classify(o).dv)).map((o) => o.order_id)));
+  const winP = ngayTonP.then((d) => maWin(d || to, (a, b) => loadBanTheoDv(a, b, kho)));
+  for (const p of [tonP, winP, linesP]) p.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
   const [curAll, prevAll, { traffic: trafficRaw, canhBao }, tonKho, pk] = await Promise.all([
-    loadOrders(from, to, kho),
+    curP,
     loadOrders(prevFrom, prevTo, kho),
     loadTraffic(from, to).then(chuanHoaTraffic),
     tonP,
-    tonP.then((t) => loadPhanKhuc(t.ngay || to, kho)),
+    ngayTonP.then((d) => loadPhanKhuc(d || to, kho)),
   ]);
   const dk = [['phan_khuc', muc(q.phan_khuc)], ['chung_loai', muc(q.phan_nhom)], ['ma_cu_moi', muc(q.ma_cu_moi)]].filter(([, v]) => v);
   const quaLoc = (k) => laMaLoc(k) && dk.every(([c, v]) => v.includes(pk.dm.get(String(k || '').trim().toUpperCase())?.[c]));
@@ -315,9 +322,6 @@ async function dvkd(q = {}) {
   const orderDv = new Map(); // order_id → đơn vị
   let tongDt = 0;
   let tongDon = 0;
-
-  const classify = (o) => dvDon(o.tags.split(',').map((t) => t.trim()).filter(Boolean), o.kenh);
-  const trongVn = (ds) => ds.length === 1 && DON_VI.includes(ds[0]);
 
   for (const o of cur) {
     tongDt += o.tien;
@@ -369,7 +373,7 @@ async function dvkd(q = {}) {
 
   // SPU đã bán của từng đơn vị trong kỳ lọc
   const [lines, traffic] = await Promise.all([
-    loadLines([...orderDv.keys()]),
+    linesP, // có thể dư đơn khi đang lọc mã, bên dưới bỏ đơn không nằm trong orderDv
     trafficTheoDonVi({ ...trafficRaw, data: trafficRaw.data.filter((s) => quaLoc(s.spu)) }),
   ]);
   const tienDon = new Map(curAll.map((o) => [o.order_id, o.tien_goc]));
