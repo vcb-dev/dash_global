@@ -100,6 +100,9 @@ function dvKenh(id, ten) {
   return [];
 }
 
+/** Tên kênh để dò trong danh sách: API traffic ghi tài khoản Instagram là «@tên», danh sách ghi không có @. */
+const tenKenh = (c) => (c.platform === 'instagram' ? String(c.channel || '').replace(/^@/, '') : c.channel);
+
 /** Đơn Sapo → { dv: [đơn vị], page, coTagPage }. Tag: page_<tên>, page_id_<ID>, tiktok_business_<tên>. */
 function dvDon(tags, kenhSapo) {
   const id = [];
@@ -118,4 +121,4 @@ function dvDon(tags, kenhSapo) {
   return { dv: [...new Set(dv)], page, coTagPage };
 }
 
-module.exports = { DON_VI_VN, DV_THAI, DV_NHAT, DV_MY, DV_DO_DA, soKenh, dvKenh, dvDon, gon };
+module.exports = { DON_VI_VN, DV_THAI, DV_NHAT, DV_MY, DV_DO_DA, soKenh, dvKenh, tenKenh, dvDon, gon };

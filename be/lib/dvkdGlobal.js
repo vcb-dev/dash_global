@@ -6,7 +6,7 @@
  * - Traffic: kênh → team theo donVi.js . Kênh chưa có trong sheet: tên chữ Nhật → ĐVKD 10, chữ Thái → ĐVKD 9.
  *   Tên trùng ở cả hai team → không gán, liệt kê ở kenh_chua_ro.
  * - Kênh bán: page ghi trên đơn POS (scripts/nap_don_doi_global.js), ghép video theo mã page. Đơn không có page → theo nguồn đơn (Shopify, Line…).
- *   API video chỉ có page Facebook → kênh khác để trống số video.
+ *   API video chỉ có Facebook và Instagram → kênh khác để trống số video.
  * - Bộ lọc kho, phân khúc, phân nhóm, mã cũ / mới áp cho cả trang. Phân khúc gộp cả Global, tính lùi từ ngày cuối kỳ (cùng cách trang Sản phẩm).
  * - Đang về: PO còn thiếu, không ghi team nhận nên chọn team nào cũng là số chung. Mã đang về mà chưa bán, chưa có video vẫn hiện.
  */
@@ -19,7 +19,7 @@ const { thongTinSpu } = require('./anhSpu');
 const { themKenh } = require('./maTraffic');
 const { maWin, locWin } = require('./maWin');
 const { maTungBan } = require('./maGiam');
-const { dvKenh, DV_THAI, DV_NHAT, DV_MY } = require('./donVi');
+const { dvKenh, tenKenh, DV_THAI, DV_NHAT, DV_MY } = require('./donVi');
 
 const DON_VI = [DV_THAI, DV_NHAT, DV_MY];
 const TEN = { [DV_THAI]: 'Bangkok (Thái)', [DV_NHAT]: 'Tokyo (Nhật)', [DV_MY]: '' };
@@ -55,6 +55,7 @@ function docPageDon() {
   }
 }
 
+const nenCuaVideo = (c) => (c.platform === 'instagram' ? 'Instagram' : 'Facebook');
 const nenCuaPage = (id) => (/^igo_/.test(id) ? 'Instagram' : /^ttm_/.test(id) ? 'Tiktok' : /^yt_/.test(id) ? 'Youtube' : 'Facebook');
 
 /** Mỗi page (hoặc nguồn đơn) một dòng: video, view, like, comment, đơn, doanh thu. Page có video mà chưa có đơn vẫn hiện. */
@@ -63,7 +64,7 @@ function gomKenh(don, trang, trafficOk) {
   const m = new Map();
   const lay = (dv, id, kenh, nen) => {
     const k = `${dv}|${id || kenh}`;
-    const n = trafficOk && id && nen === 'Facebook' ? 0 : null;
+    const n = trafficOk && id && (nen === 'Facebook' || nen === 'Instagram') ? 0 : null;
     if (!m.has(k)) m.set(k, { dv, kenh, nen, video: n, view: n, like: n, comment: n, don: 0, dt: 0 });
     return m.get(k);
   };
@@ -73,7 +74,7 @@ function gomKenh(don, trang, trafficOk) {
     x.don += r.dem_don ? 1 : 0;
     x.dt += r.dt;
   }
-  for (const t of trang) Object.assign(lay(t.dv, String(t.id), t.page, 'Facebook'), { video: t.video, view: t.view, like: t.like, comment: t.comment });
+  for (const t of trang) Object.assign(lay(t.dv, String(t.id), t.page, t.nen), { video: t.video, view: t.view, like: t.like, comment: t.comment });
   return [...m.values()].sort((a, b) => b.dt - a.dt || (b.video || 0) - (a.video || 0));
 }
 
@@ -94,7 +95,7 @@ function gomTraffic(t, laMaLoc, dvXem) {
     const spu = String(s.spu || '').trim().toUpperCase();
     if (!spu || !laMaLoc(spu)) continue;
     for (const c of s.channels || []) {
-      const { dv, bo } = teamCuaKenh(c.channel_id, c.channel);
+      const { dv, bo } = teamCuaKenh(c.channel_id, tenKenh(c));
       if (!dv) {
         if (!bo) cong(chuaRo, c.channel_id, { page: c.channel }, c);
         continue;
@@ -103,7 +104,7 @@ function gomTraffic(t, laMaLoc, dvXem) {
       const k = `${dv}|${spu}`;
       cong(rows, k, { dv, spu_key: spu, ten_san_pham: s.name || '', kenh: [] }, c);
       themKenh(rows.get(k).kenh, c);
-      cong(trang, c.channel_id, { dv, id: c.channel_id, page: c.channel }, c);
+      cong(trang, c.channel_id, { dv, id: c.channel_id, page: c.channel, nen: nenCuaVideo(c) }, c);
     }
   }
   const xep = (m) => [...m.values()].sort((a, b) => b.view - a.view);

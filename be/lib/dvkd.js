@@ -18,7 +18,7 @@ const { sqlDimPkTaiNgayCte, sqlSumSlInPkWindow, sqlMetricBanOuterWhere } = requi
 const { dvkdGlobal } = require('./dvkdGlobal');
 const { chuanHoaTraffic, dongCanhBao, themKenh, CHU_NHAT_THAI } = require('./maTraffic');
 const { maWin, locWin } = require('./maWin');
-const { DON_VI_VN, soKenh, dvKenh, dvDon, gon } = require('./donVi');
+const { DON_VI_VN, soKenh, dvKenh, tenKenh, dvDon, gon } = require('./donVi');
 
 const DON_VI = DON_VI_VN.map((x) => x.dv);
 
@@ -51,7 +51,7 @@ async function trafficTheoDonVi(t) {
     const spu = String(s.spu || '').trim().toUpperCase();
     if (!spu) continue;
     for (const c of s.channels || []) {
-      const ds = dvKenh(c.channel_id, c.channel);
+      const ds = dvKenh(c.channel_id, tenKenh(c));
       // Kênh chưa có trong sheet: chữ Nhật / Thái là của Global, còn lại liệt kê ra để bổ sung.
       if (!ds.length && !CHU_NHAT_THAI.test(c.channel || '')) cong(chuaCo, c.channel_id, { page: c.channel }, c);
       if (ds.length !== 1 || !DON_VI.includes(ds[0])) continue;
@@ -404,9 +404,9 @@ async function dvkd(q = {}) {
     Object.assign(pages.get(key), { video: t.video, view: t.view });
   }
 
-  // API video hiện chỉ có page Facebook của các đơn vị → kênh khác để trống (null) cho đến khi có số.
+  // API video chỉ có Facebook và Instagram → kênh khác để trống (null) cho đến khi có số.
   const kenh = [...kenhDon.values()].map((r) => {
-    const n = traffic.ok && r.kenh === 'Facebook' ? 0 : null;
+    const n = traffic.ok && (r.kenh === 'Facebook' || r.kenh === 'Instagram') ? 0 : null;
     return { ...r, video: n, view: n, like: n, comment: n };
   });
   for (const { dv, kenh: ten, ...so } of traffic.kenh) {

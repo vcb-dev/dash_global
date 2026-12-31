@@ -224,7 +224,7 @@ function BangMaWin({ data, dv, onXem }) {
   );
 }
 
-/** Gộp các page thành một dòng cho mỗi kênh (Facebook, Instagram, Shopify…). Kênh API chưa có số video thì để null. */
+/** Gộp các page thành một dòng cho mỗi kênh (Facebook, Instagram, Shopify…). Chỉ giữ kênh API có số video; API lỗi (không kênh nào có số) thì giữ cả. */
 function gopKenh(ds) {
   const m = new Map();
   for (const r of ds) {
@@ -236,7 +236,9 @@ function gopKenh(ds) {
     x.don += r.don;
     x.dt += r.dt;
   }
-  return [...m.values()].sort((a, b) => b.dt - a.dt);
+  const tatCa = [...m.values()].sort((a, b) => b.dt - a.dt);
+  const coSo = tatCa.filter((r) => r.video != null);
+  return coSo.length ? coSo : tatCa;
 }
 
 function BangKenh({ rows }) {
@@ -246,7 +248,7 @@ function BangKenh({ rows }) {
       columns={[
       { key: 'kenh', label: 'Kênh' },
       ...[
-        ['video', 'Video', 'Video có gắn mã sản phẩm, đăng trong khoảng ngày lọc. Hiện chỉ có số của page Facebook, kênh khác để —.'],
+        ['video', 'Video', 'Video có gắn mã sản phẩm, đăng trong khoảng ngày lọc. API mới có số của Facebook và Instagram nên bảng chỉ hiện hai kênh này.'],
         ['view', 'Traffic'],
         ['like', 'Like'],
         ['comment', 'Comment'],
