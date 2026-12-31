@@ -5,7 +5,12 @@
  * phải bỏ đơn cũ, chỉ tính đơn mới, cả tiền (tien_goc) lẫn số đơn (dem_don) — cùng đơn với DT thành công.
  * Đơn đổi đã hủy / hoàn mà không có đơn nào thay tiếp thì bỏ đơn đổi, giữ đơn cũ.
  * Nhận biết: ghi chú đơn mới có chữ «đơn đổi …» (scripts/nap_don_doi_global.js đọc từ POS ghi ra file) và cùng khách có đơn trước đó.
- * Số trong ghi chú có khi là giá tiền nên chỉ nhận là mã đơn cũ khi đơn đó cùng khách. DT thành công không đổi.
+ * Số trong ghi chú có khi là giá tiền nên chỉ nhận là mã đơn cũ khi đơn đó cùng khách.
+ *
+ * DT thành công (chốt 31/12/2026, cùng cách Việt Nam): đơn giao xong là tính đủ ở ngày giao; khách trả thì chỉ trừ món bị trả, trừ vào ngày trả.
+ * Mỗi đơn có trả là thêm một dòng đơn âm «4358~TRA» (la_tra) kèm dòng hàng bị trả, chỉ có trong câu dùng bu_tc. Đơn trả hết mọi món thì không đếm (dem_tc = false).
+ * Đơn trả một phần, POS lúc trừ sẵn tiền món trả vào tong_sau_giam lúc không: trừ sẵn rồi thì cộng lại ở ngày giao (bu_tc), chưa thì tính từ món trả.
+ * Dòng trừ nhân tỷ giá ngày giao của chính đơn đó, nên đơn trả hết trừ đúng bằng số đã cộng.
  * Chỉ ĐỌC database. db.js gọi cho các câu có tien_goc, dem_don hoặc global.don_doi_tam.
  */
 const fs = require('fs');
@@ -43,6 +48,24 @@ function chonCu(ds, ma) {
   const gan = s.filter((x) => x.cach <= NGAY_TOI_DA);
   const conHieuLuc = !['returned', 'canceled'].includes(ds[0].moi_st);
   return s.find((x) => ma.includes(x.cu)) || gan.find((x) => HUY.has(x.cu_st)) || (conHieuLuc && gan.find((x) => x.trung_ma)) || null;
+}
+
+// Đơn khách đã nhận rồi trả. tien_tra: tiền các món bị trả sau khi chia đều giảm giá của đơn.
+const SQL_TRA = `SELECT o.order_id AS k, o.trang_thai_ten = 'returned' AS tra_het, o.tong_sau_giam::float AS con, (o.tong_tien - o.tong_giam)::float AS goc,
+    greatest(o.ngay_thanh_cong, coalesce(o.ngay_hoan, o.ngay_hoan_1p, o.ngay_thanh_cong))::text AS ngay,
+    (coalesce((SELECT sum(greatest(coalesce(c.gia_niem_yet,0) - coalesce(c.tong_giam_dong,0) / nullif(c.so_luong,0), 0) * least(c.so_luong_tra, c.so_luong))
+      FROM global.fact_don_hang_ct_moi_nhat c WHERE c.order_id = o.order_id AND c.so_luong > 0), 0) * (1 - coalesce(o.tong_giam / nullif(o.tong_tien,0), 0)))::float AS tien_tra
+  FROM global.fact_don_hang_moi_nhat o WHERE o.trang_thai_ten IN ('returned','part_returned') AND o.ngay_thanh_cong IS NOT NULL`;
+
+/** Mỗi đơn có trả: tien = số trừ ở ngày trả, bu = phần POS đã trừ sẵn phải cộng lại ở ngày giao, het = khách không giữ món nào. */
+function tinhTra(ds) {
+  return ds.map((o) => {
+    if (o.tra_het) return { k: o.k, ngay: o.ngay, tien: o.con, bu: 0, het: true };
+    const daTru = o.goc - o.con > 1;
+    const bu = daTru ? o.goc - o.con : 0;
+    const tien = daTru ? bu : Math.min(o.con, o.tien_tra);
+    return { k: o.k, ngay: o.ngay, tien, bu, het: o.con + bu - tien < 1000 };
+  });
 }
 
 function tinhTru(cap, maTheoDon) {
@@ -93,7 +116,11 @@ async function lay(q) {
   dang = dang || (async () => {
     const don = docFile();
     const ids = Object.keys(don);
-    const kq = tinhTru(ids.length ? await q(SQL_CAP, [ids]) : [], don);
+    const [cap, dsTra] = await Promise.all([ids.length ? q(SQL_CAP, [ids]) : [], q(SQL_TRA)]);
+    const kq = tinhTru(cap, don);
+    kq.tra = tinhTra(dsTra);
+    const mang = (f, kieu) => `unnest('{${kq.tra.map(f).join(',')}}'::${kieu}[])`;
+    kq.sqlTra = `(SELECT ${mang((x) => x.k, 'text')} AS k, ${mang((x) => x.ngay, 'date')} AS ngay, ${mang((x) => x.tien, 'numeric')} AS tien, ${mang((x) => x.bu, 'numeric')} AS bu, ${mang((x) => x.het, 'boolean')} AS het)`;
     const keys = [...kq.tru.keys()];
     kq.sql = `(SELECT unnest('{${keys.join(',')}}'::text[]) AS k, unnest('{${keys.map((k) => kq.tru.get(k)).join(',')}}'::numeric[]) AS tru)`;
     luu = { at: Date.now(), kq };
@@ -109,14 +136,58 @@ async function lay(q) {
 
 const RE_DON = /(?:"global"|\bglobal)\.(?:"fact_don_hang_moi_nhat"|fact_don_hang_moi_nhat\b)/g;
 const RE_TAM = /\bglobal\.don_doi_tam\b/g;
-const RE_COT = /\b(tien_goc|dem_don|hs_xuat|hs_tc)\b/;
+const RE_CT = /(?:"global"|\bglobal)\.(?:"fact_don_hang_ct_moi_nhat"|fact_don_hang_ct_moi_nhat\b)/g;
+const RE_TY_LE = /(?:"global"|\bglobal)\.(?:"mv_order_dt_clean"|mv_order_dt_clean\b)/g;
+const RE_COT = /\b(tien_goc|dem_don|hs_xuat|hs_tc|bu_tc|dem_tc|la_tra)\b/;
 const canApDung = (sql) => (RE_COT.test(sql) && sql.search(RE_DON) >= 0) || sql.search(RE_TAM) >= 0;
-function thayBang(sql, bang) {
+
+const COT = ['lan_tai', 'ngay', 'order_id', 'system_id', 'kho', 'trang_thai', 'trang_thai_ten', 'customer_id', 'customer_code', 'bill_phone', 'bill_name', 'kenh',
+  'ads_source', 'nv_ban', 'nv_tao', 'tong_tien', 'tong_giam', 'tong_sau_giam', 'so_luong', 'is_livestream', 'ly_do_tra', 'inserted_at', 'ngay_xuat',
+  'ngay_thanh_cong', 'ngay_hoan', 'ngay_huy', 'ngay_hoan_1p'];
+// Dòng đơn âm: tiền chốt / xuất bằng 0, không đếm đơn, không có ngày xuất nên không lọt vào chốt / xuất / hoàn.
+const COT_TRA = {
+  order_id: "r_.k || '~TRA'", trang_thai_ten: "'delivered'::text", tong_tien: '0::numeric', tong_giam: '0::numeric', tong_sau_giam: '-r_.tien', so_luong: '0::numeric',
+  ngay_xuat: 'NULL::date', ngay_thanh_cong: 'r_.ngay', ngay_hoan: 'NULL::date', ngay_huy: 'NULL::date', ngay_hoan_1p: 'NULL::date',
+};
+const COT_CT = ['lan_tai', 'ngay', 'order_id', 'line_no', 'kho', 'sku', 'spu_key', 'ten_san_pham', 'size', 'so_luong', 'gia_niem_yet', 'gia_niem_yet_goc',
+  'gia_von_tb', 'giam_moi_sp', 'giam_theo_phan_tram', 'tong_giam_dong', 'so_luong_tra', 'is_bonus'];
+const SL_TRA = 'least(c_.so_luong_tra, c_.so_luong)';
+const COT_CT_TRA = { order_id: "r_.k || '~TRA'", so_luong: SL_TRA, tong_giam_dong: `c_.tong_giam_dong * ${SL_TRA} / c_.so_luong` };
+const TC_TU = '/*tc*/';
+const TC_DEN = '/*het tc*/';
+
+/** kq: kết quả lay(). */
+function thayBang(sql, kq) {
+  const bang = kq.sql;
+  if (!RE_COT.test(sql)) return sql.replace(RE_TAM, () => bang);
   const tg = tyGiaNgay.RE_HS.test(sql) ? tyGiaNgay.manhSql() : { cot: '', ghep: '' };
-  const s = RE_COT.test(sql)
-    ? sql.replace(RE_DON, () => `(SELECT m_.*, greatest(m_.tong_sau_giam - coalesce(x_.tru,0), 0) AS tien_goc, x_.k IS NULL AS dem_don${tg.cot} FROM global.fact_don_hang_moi_nhat m_ LEFT JOIN ${bang} x_ ON x_.k = m_.order_id${tg.ghep})`)
-    : sql;
-  return s.replace(RE_TAM, () => bang);
+  const cotTra = /\b(bu_tc|dem_tc|la_tra)\b/.test(sql);
+  const don = `SELECT ${COT.map((c) => 'm_.' + c).join(', ')}, greatest(m_.tong_sau_giam - coalesce(x_.tru,0), 0) AS tien_goc, x_.k IS NULL AS dem_don${
+    cotTra ? ', coalesce(t_.bu, 0) AS bu_tc, NOT coalesce(t_.het, false) AS dem_tc, false AS la_tra' : ''}${tg.cot}
+    FROM global.fact_don_hang_moi_nhat m_ LEFT JOIN ${bang} x_ ON x_.k = m_.order_id${cotTra ? ` LEFT JOIN ${kq.sqlTra} t_ ON t_.k = m_.order_id` : ''}${tg.ghep}`;
+  const thuong = (s) => s.replace(RE_DON, () => `(${don})`);
+  if (!/\bbu_tc\b/.test(sql) || !kq.tra.length) return thuong(sql).replace(RE_TAM, () => bang);
+
+  // Chỉ câu tính tiền thành công mới ghép dòng trừ hàng trả; câu dài thì chỉ phần nằm giữa hai dấu TC_TU, TC_DEN (như donDoi.js).
+  const ghepTra = (s) => s.replace(RE_DON, () => `(${don} UNION ALL SELECT * FROM tra_don_)`)
+    .replace(RE_CT, () => `(SELECT ${COT_CT.join(', ')} FROM global.fact_don_hang_ct_moi_nhat UNION ALL SELECT * FROM tra_dong_)`)
+    .replace(RE_TY_LE, () => '(SELECT order_id, rev_all, rev_ok FROM global.mv_order_dt_clean UNION ALL SELECT * FROM tra_ty_le_)');
+  const s = sql.includes(TC_TU)
+    ? sql.split(TC_TU).map((x, i) => {
+      if (!i) return thuong(x);
+      const [trong, ...ngoai] = x.split(TC_DEN);
+      return ghepTra(trong) + thuong(ngoai.join(TC_DEN));
+    }).join('')
+    : ghepTra(sql);
+  const { ODC_LINE_REV, DV_LINE_OK } = require('./queries'); // gọi muộn vì queries.js cần db.js
+  const phan = `tra_don_ AS MATERIALIZED (SELECT ${COT.map((c) => `${COT_TRA[c] || 'm_.' + c} AS ${c}`).join(', ')}, 0::numeric AS tien_goc, false AS dem_don, 0::numeric AS bu_tc, false AS dem_tc, true AS la_tra${tg.cot}
+      FROM ${kq.sqlTra} r_ JOIN global.fact_don_hang_moi_nhat m_ ON m_.order_id = r_.k${tg.ghep} WHERE r_.tien > 0),
+    tra_dong_ AS MATERIALIZED (SELECT ${COT_CT.map((c) => `${COT_CT_TRA[c] || 'c_.' + c} AS ${c}`).join(', ')}
+      FROM ${kq.sqlTra} r_ JOIN global.fact_don_hang_ct_moi_nhat c_ ON c_.order_id = r_.k WHERE r_.tien > 0 AND c_.so_luong > 0 AND c_.so_luong_tra > 0),
+    tra_ty_le_ AS MATERIALIZED (SELECT ct.order_id, sum(${ODC_LINE_REV})::float8 AS rev_all, sum(${ODC_LINE_REV}) FILTER (WHERE ${DV_LINE_OK})::float8 AS rev_ok
+      FROM tra_dong_ ct LEFT JOIN global.dim_spu d ON d.spu_key = ct.spu_key GROUP BY ct.order_id)`;
+  const t = s.replace(RE_TAM, () => bang);
+  return /^\s*WITH\s/i.test(t) ? t.replace(/^\s*WITH\s/i, () => `WITH ${phan}, `) : `WITH ${phan} ${t}`;
 }
 
-module.exports = { canApDung, thayBang, lay, tinhTru, FILE_DOI };
+module.exports = { canApDung, thayBang, lay, tinhTru, tinhTra, FILE_DOI };

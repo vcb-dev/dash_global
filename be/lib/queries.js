@@ -1005,14 +1005,14 @@ function sqlOverviewVnRollup(q, params) {
     FROM ord o`;
 }
 
-/** Tiền của đơn khi tính DT thành công. VN: đơn đổi được tính đủ khi đơn cũ bị bỏ vì khách đã trả hàng (bu_tc, xem donDoi.js). */
+/** Tiền của đơn khi tính DT thành công. bu_tc: phần đã bị trừ sẵn phải cộng lại vì hàng trả có dòng trừ riêng (xem donDoi.js, donDoiGlobal.js). */
 function tienTc(bieuThuc) {
-  return bieuThuc.replace(/\bo\.(tien_goc|tong_sau_giam)\b/g, currentSchema() === 'vietnam' ? '(o.tong_sau_giam + o.bu_tc)' : '(o.tong_sau_giam * o.hs_tc)'); // hs_tc: tỷ giá ngày giao (tyGiaNgay.js)
+  return bieuThuc.replace(/\bo\.(tien_goc|tong_sau_giam)\b/g, currentSchema() === 'vietnam' ? '(o.tong_sau_giam + o.bu_tc)' : '((o.tong_sau_giam + o.bu_tc) * o.hs_tc)'); // hs_tc: tỷ giá ngày giao (tyGiaNgay.js)
 }
 
-/** Đếm đơn thành công. VN: đơn khách trả hết và dòng trừ hàng trả thì không đếm (xem donDoi.js). */
+/** Đếm đơn thành công: đơn khách trả hết và dòng trừ hàng trả thì không đếm (xem donDoi.js, donDoiGlobal.js). */
 function sqlDemTc(orderAlias = 'o') {
-  return currentSchema() === 'vietnam' ? `${orderAlias}.dem_tc` : 'TRUE';
+  return `${orderAlias}.dem_tc`;
 }
 
 /**
@@ -1022,8 +1022,8 @@ function sqlTcPred(orderAlias, pFrom = '$1', pTo = '$2') {
   if (currentSchema() === 'global') {
     return `(
       ${orderAlias}.ngay_thanh_cong BETWEEN ${pFrom}::date AND ${pTo}::date
-      AND ${orderAlias}.trang_thai_ten = 'delivered'
-    )`;
+      AND ${orderAlias}.trang_thai_ten IN ('delivered','returned','part_returned','returning')
+    )`; // khách đã nhận là tính đủ; món trả lại đã có dòng trừ riêng (chốt 31/12/2026)
   }
   return `(
     ${orderAlias}.ngay_thanh_cong BETWEEN ${pFrom}::date AND ${pTo}::date
@@ -1036,7 +1036,7 @@ function sqlTcPred(orderAlias, pFrom = '$1', pTo = '$2') {
  * Identity: xuất_kỳ − chưa_TC + (xuất_trước & TC_kỳ) = TC_kỳ.
  */
 function sqlTcEventPred(orderAlias, pFrom = '$1', pTo = '$2') {
-  // Cùng điều kiện ô KPI: giao xong rồi bị hoàn thì không còn là thành công.
+  // Cùng điều kiện ô KPI.
   return sqlTcPred(orderAlias, pFrom, pTo);
 }
 
@@ -5761,7 +5761,7 @@ async function pheoDoanhThu(q) {
     const pDailyTc = [dailyFromEarly, to];
     const whereDailyTc = orderExtraWhere(pDailyTc);
     // Nhóm đơn: chốt và xuất gồm cả đơn hủy, hoàn; chỉ thành công mới bỏ. Bảng và biểu đồ cùng điều kiện như ô KPI.
-    const NHOM_BO_HUY = currentSchema() === 'vietnam' ? "o.trang_thai_ten <> 'canceled'" : `o.trang_thai_ten NOT IN ${SQL_EXCL_HUY_HOAN}`;
+    const NHOM_BO_HUY = "o.trang_thai_ten <> 'canceled'"; // hàng trả đã có dòng trừ riêng
     const nhomXuatPred = `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_xuat IS NOT NULL AND o.ngay_xuat <= $2::date`;
     const nhomTcPred = `o.ngay BETWEEN $1::date AND $2::date AND o.ngay_thanh_cong IS NOT NULL AND o.ngay_thanh_cong <= $2::date
              AND (o.ngay_xuat IS NULL OR o.ngay_thanh_cong >= o.ngay_xuat) AND ${NHOM_BO_HUY}`;
@@ -6623,9 +6623,9 @@ async function pheoDoanhThu(q) {
           ),0)::float AS dt_tc_trong_ky,
           count(*) FILTER (
             WHERE ${sqlDemTc('o')} AND ${sqlTcEventPred('o')}
-          )::int AS don_tc_trong_ky${currentSchema() === 'vietnam' ? `,
+          )::int AS don_tc_trong_ky,
           coalesce(-sum(${tienTc(tienDon(pBridge))}) FILTER (WHERE o.la_tra AND ${sqlTcEventPred('o')}),0)::float AS dt_khach_tra,
-          count(DISTINCT o.system_id) FILTER (WHERE o.la_tra AND ${sqlTcEventPred('o')})::int AS don_khach_tra` : ''}
+          count(DISTINCT o.system_id) FILTER (WHERE o.la_tra AND ${sqlTcEventPred('o')})::int AS don_khach_tra
         FROM ${fq('fact_don_hang_moi_nhat')} o
         ${sqlJoinOrderDtClean('o')}
         WHERE (o.ngay BETWEEN $1::date AND $2::date
@@ -7087,6 +7087,8 @@ async function pheoOrders(q) {
 }
 
 module.exports = {
+  ODC_LINE_REV,
+  DV_LINE_OK,
   SQL_BAN_THAT_VN,
   sqlGiaTriKho,
   sqlDimPkGlobal,

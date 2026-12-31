@@ -245,7 +245,7 @@ async function dbQuery(sql, params) {
   await tepDuLieu.capNhat(async (s, p) => (await dbQueryGoc(s, p)).rows);
   if (donDoiGlobal.canApDung(sql)) {
     const g = await donDoiGlobal.lay(async (s, p) => (await dbQueryGoc(s, p)).rows);
-    return dbQueryGoc(donDoiGlobal.thayBang(sql, g.sql), params);
+    return dbQueryGoc(donDoiGlobal.thayBang(sql, g), params);
   }
   if (!donDoi.canApDung(sql)) return dbQueryGoc(sql, params);
   const kq = await donDoi.layDonDoi(async (s, p) => (await dbQueryGoc(s, p)).rows, currentProject());
