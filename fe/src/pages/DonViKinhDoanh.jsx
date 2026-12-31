@@ -39,7 +39,6 @@ const Ico = {
 };
 
 const ngayVn = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
-const TANG_GIA = 0.1; // Việt Nam: giá tăng từ 10% mới báo
 const TIP = {
   phan_khuc: (d) => `Theo số bán 30 ngày đến ${ngayVn(d.ton_ngay || d.to)} của cả ${d.ton_dv ? 'Global' : 'Việt Nam, gộp mọi kho'}: từ 30 là Bán chạy, 10–29 Bán thường, 1–9 Bán chậm, 0 Tồn xấu. Hàng chế tác xét 60 ngày.`,
   sl_30: (d) => `Số bán 30 ngày đến ${ngayVn(d.ton_ngay || d.to)}, hàng chế tác 60 ngày. ${d.ton_dv ? 'Chọn team thì chỉ tính kho của team đó.' : 'Theo kho đang lọc, không chia theo team.'}`,
@@ -274,7 +273,7 @@ function DonViKinhDoanh({ filters, projects }) {
   const toggleDv = useCallback((dv) => setDvFocus((c) => (c === dv ? '' : dv)), []);
   const units = data?.units || [];
   const locSp = useMemo(() => locTheoTeam(filters, dvFocus), [filters, dvFocus]);
-  const { data: tg, error: tgLoi, loading: tgTai } = useApi('/api/tang-giam', locSp);
+  const { data: tg, error: tgLoi, loading: tgTai } = useApi('/api/tang-giam', locSp, { tat: !data?.ton_dv }); // chỉ Global có cột Cảnh báo
   const tgMa = useMemo(() => {
     const m = new Map((tg?.rows || []).map((r) => [r.spu_key, r]));
     if (m.has('B0084')) m.set('B0049', m.get('B0084')); // đổi mã, số bán đã gộp
@@ -282,7 +281,7 @@ function DonViKinhDoanh({ filters, projects }) {
   }, [tg]);
   const xemCaHai = !projects?.length || ['vietnam', 'global'].every((p) => projects.includes(p));
   const locGia = useMemo(() => ({ from: filters.from, to: filters.to }), [filters.from, filters.to]); // mức thường tính trên mọi mã
-  const { data: soGia } = useApi('/api/so-gia', locGia, { tat: !xemCaHai });
+  const { data: soGia } = useApi('/api/so-gia', locGia, { tat: !xemCaHai || !data?.ton_dv });
   const canhBao = useMemo(() => {
     const m = new Map();
     if (!data?.ton_dv) return m;
@@ -388,8 +387,6 @@ function DonViKinhDoanh({ filters, projects }) {
       </button>
     );
   };
-  // Việt Nam không có cột Cảnh báo, chỉ báo mã tăng giá bất ngờ.
-  const tangGia = laGlobal ? [] : (tg?.rows || []).filter((x) => x.gia_doi >= TANG_GIA).sort((a, b) => b.gia_doi - a.gia_doi);
   const soMa = (id) => [...canhBao].filter(([k, x]) => x.ds.includes(id) && data.spu_info?.[k]).length;
   const mucCb = [
     ...(xemCaHai
@@ -412,7 +409,6 @@ function DonViKinhDoanh({ filters, projects }) {
         ky={tg?.ky || {}}
         soGia={xemCaHai ? locGia : null}
         lech={spLyDo ? canhBao.get(spLyDo.spu_key)?.lech : null}
-        ghiChu={dvFocus && !laGlobal ? 'Số của cả Việt Nam, không chia theo team.' : ''}
         onDong={() => setSpLyDo(null)}
       />
       <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? '' : ' is-1-hang'}`} style={laGlobal ? undefined : { '--so-o': units.length }}>
@@ -459,16 +455,6 @@ function DonViKinhDoanh({ filters, projects }) {
             ))}
           </div>
         </div>
-        {tangGia.length ? (
-          <p className="dvkd-tang-gia" title="Giá khách trả của 30 ngày đến ngày cuối bộ lọc tăng từ 10% so với 30 ngày liền trước, so cùng loại hàng.">
-            <strong>Tăng giá bất ngờ:</strong>
-            {tangGia.map((x) => (
-              <button key={x.spu_key} type="button" className="dvkd-team-nut" title={`${x.ten_san_pham} — bấm để xem giá`} onClick={() => setSpLyDo(x)}>
-                {x.spu_key} +{fmt.num(x.gia_doi * 100)}%
-              </button>
-            ))}
-          </p>
-        ) : null}
         <DataTable
           searchPlaceholder="Tìm SPU / tên…"
           rows={hienRows}

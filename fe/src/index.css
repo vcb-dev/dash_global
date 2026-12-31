@@ -4455,7 +4455,6 @@ table.data tr.row-more button {
 .dvkd-team li strong { min-width: 62px; text-align: right; }
 .dvkd-team-nut { padding: 0 4px; border: 0; background: none; font: inherit; color: #252e80; text-decoration: underline; cursor: pointer; }
 .dvkd-ma { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dvkd-tang-gia { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 0.82rem; }
 .loc-tich-nut { min-width: 18px; min-height: 22px; margin: 0 2px 0 -4px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #fff; font-size: 0.6rem; line-height: 1; vertical-align: middle; cursor: pointer; }
 .loc-tich-nut:hover { background: rgba(255, 255, 255, 0.18); }
 .loc-tich-nut[aria-pressed='true'] { background: #fff; color: #252e80; }

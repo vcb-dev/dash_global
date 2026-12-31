@@ -84,8 +84,7 @@ export default function LyDoTangGiam({ sp, ky, soGia, lech, ghiChu, onDong }) {
   }, [sp]);
   if (!sp) return null;
   const giaXem = sp.gia_xem || [];
-  // Việt Nam chỉ mở ô này từ dòng báo tăng giá.
-  const dauHieu = !giaXem[0]?.ten ? [`Giá tăng ${fmt.num(sp.gia_doi * 100)}%`] : [
+  const dauHieu = [
     ...sp.dau_hieu.filter((x) => x !== 'Chưa rõ'),
     lech?.cao.length ? `Giá ${lech.cao.join(', ')} cao hơn mức thường` : '',
     lech?.thap.length ? `Giá ${lech.thap.join(', ')} thấp hơn mức thường` : '',
