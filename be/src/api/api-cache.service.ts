@@ -57,7 +57,7 @@ const DB_ONLY_PATHS = new Set([
 ]);
 const DB_ONLY_MAX_MS = 6 * 3_600_000;
 /** Không giới hạn thời gian tính nhưng được trả bản cũ trong lúc tính bản mới, như nhóm nặng. */
-const STALE_OK_PATHS = new Set(['/api/dvkd', '/api/hanh-dong', '/api/hang-dang-ve', '/api/du-kien-nhap', '/api/cross-sell', '/api/filters']);
+const STALE_OK_PATHS = new Set(['/api/dvkd', '/api/hanh-dong', '/api/tang-giam', '/api/so-gia', '/api/hang-dang-ve', '/api/du-kien-nhap', '/api/cross-sell', '/api/filters']);
 const DISK_KEEP_MS = 25 * 3_600_000;
 const DISK_SWEEP_MS = 3 * 3_600_000;
 
@@ -66,6 +66,8 @@ const KEY_FIELDS = [
   'trang_thai_day', 'flag_eta', 'trang_thai', 'tuoi_cho', 'lead_bucket', 'cau_noi',
   'pheu_buoc', 'do_theo', 'bucket', 'key', 'kh_key', 'moc_pk',
 ];
+/** Chỉ tính theo ngày cuối của bộ lọc: đổi ngày bắt đầu vẫn dùng lại kết quả cũ. */
+const CHI_THEO_DEN = new Set(['/api/tang-giam', '/api/so-gia']);
 const FILTERS_KEY_FIELDS = ['ma_cu_moi', 'kho', 'phan_khuc'];
 
 class ApiDeadline extends Error {
@@ -129,7 +131,8 @@ export class ApiCacheService {
 
   private apiCacheKey(pathname: string, query: Record<string, string>) {
     const fields = pathname === '/api/filters' ? FILTERS_KEY_FIELDS : KEY_FIELDS;
-    const values = fields.map((f) => (query[f] && query[f] !== 'All' ? query[f] : ''));
+    const boTu = CHI_THEO_DEN.has(pathname);
+    const values = fields.map((f) => (query[f] && query[f] !== 'All' && !(boTu && f === 'from') ? query[f] : ''));
     return [pathname, query.__project || '', ...values, CODE_REV].join('|');
   }
 

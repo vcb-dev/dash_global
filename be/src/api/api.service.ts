@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
+import { Injectable, ForbiddenException, UnauthorizedException, NotFoundException } from '@nestjs/common';
 import { runWithSchema, ALLOWED_SCHEMAS, ENV, dbActiveLevel } from '../../lib/db';
 import * as auth from '../../lib/auth';
 import * as queries from '../../lib/queries';
@@ -7,6 +7,7 @@ import { dvkd } from '../../lib/dvkd';
 import { dayTonXauTeam } from '../../lib/dayTonXauTeam';
 import { hanhDongDat } from '../../lib/hanhDongDat';
 import { crossSell } from '../../lib/crossSell';
+import { soGia, tangGiam } from '../../lib/maGiam';
 import { ApiCacheService, type ApiPayload } from './api-cache.service';
 import { resolveProject } from './project.util';
 
@@ -50,6 +51,8 @@ export class ApiService {
       '/api/ton-kho-chitiet': (q) => queries.tonKhoChiTiet(q),
       '/api/hang-dang-ve': (q) => queries.hangDangVe(q),
       '/api/hanh-dong': (q) => hanhDongDat(q),
+      '/api/tang-giam': (q) => tangGiam(q),
+      '/api/so-gia': (q) => soGia(q),
       '/api/phan-tich-dt': (q) => queries.phanTichDoanhThu(q),
       '/api/phan-tich-dt-kh': (q) => queries.phanTichDtKhOrders(q),
       '/api/day-ton-xau': (q) => dayTonXauTeam(q),
@@ -88,6 +91,10 @@ export class ApiService {
     req: ReqLike,
   ): Promise<{ payload: ApiPayload; maxAge: number }> {
     const user = this.ensureUser(req);
+    // Bảng so giá có số của cả hai thị trường: chỉ người xem được cả hai mới mở được.
+    if (pathname === '/api/so-gia' && user?.projects?.length && !['vietnam', 'global'].every((p) => user.projects.includes(p))) {
+      throw new ForbiddenException({ error: 'forbidden' });
+    }
     const project = resolveProject(query, user);
     const q = { ...query, __project: project };
     const run = () => runWithSchema(project, () => this.dispatch(pathname, q));
@@ -108,7 +115,7 @@ export class ApiService {
       ['/api/hanh-dong', { from, to }],
     ];
     // Nguồn ngoài đã có cache riêng (Sheet 10', Sapo 30') nên hâm không tăng lượt gọi.
-    if (project !== 'do_da') targets.push(['/api/dvkd', { from, to }]);
+    if (project !== 'do_da') targets.push(['/api/dvkd', { from, to }], ['/api/tang-giam', { from, to }], ['/api/so-gia', { from, to }]);
     // Chỉ VN có trang này (FE ẩn ở Global).
     if (project === 'vietnam') targets.push(['/api/du-kien-nhap', { from, to }]);
     return targets;

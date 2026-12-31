@@ -121,6 +121,24 @@ export class ApiController {
     return this.sendCached('/api/hanh-dong', query, req, reply);
   }
 
+  @Get('tang-giam')
+  tangGiam(
+    @Query() query: Record<string, string>,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    return this.sendCached('/api/tang-giam', query, req, reply);
+  }
+
+  @Get('so-gia')
+  soGia(
+    @Query() query: Record<string, string>,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    return this.sendCached('/api/so-gia', query, req, reply);
+  }
+
   @Get('phan-tich-dt')
   phanTichDt(
     @Query() query: Record<string, string>,

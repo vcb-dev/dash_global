@@ -18,6 +18,7 @@ const { SQL_DT_CHOT_GLOBAL } = require('./dtChot');
 const { thongTinSpu } = require('./anhSpu');
 const { themKenh } = require('./maTraffic');
 const { maWin, locWin } = require('./maWin');
+const { maTungBan } = require('./maGiam');
 const { dvKenh, DV_THAI, DV_NHAT, DV_MY } = require('./donVi');
 
 const DON_VI = [DV_THAI, DV_NHAT, DV_MY];
@@ -182,6 +183,8 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = 
   const dvXem = new Set(kho ? kho.map((k) => (k === 'KHO THÁI LAN' ? DV_THAI : k === 'KHO MỸ' ? DV_MY : DV_NHAT)) : DON_VI);
   const winP = tonP.then((t) => maWin(t.ngay || to, (a, b) => loadBanTheoDv(a, b, kho), kho ? dvXem : null));
   winP.catch(() => {}); // lỗi được báo ở chỗ await bên dưới
+  const tungBanP = maTungBan(to);
+  tungBanP.catch(() => {});
   const [ban, don, kenh, tonKho] = await Promise.all([
     dbQuery(
       `SELECT (x.ngay BETWEEN $1::date AND $2::date) AS nay, ${sqlDv('x.kho')} AS dv, x.spu_key, d.ten_san_pham,
@@ -251,9 +254,10 @@ async function dvkdGlobal({ from, to, prevFrom, prevTo, spuLoc, trafficRaw, q = 
     .sort((a, b) => b.dt - a.dt || b.sl - a.sl);
 
   const { traffic, trang, chuaRo } = gomTraffic(trafficRaw, quaLoc, dvXem);
+  const tungBan = (await tungBanP).filter((k) => quaLoc(k) && pk.dm.has(k));
   const spuPo = [...pk.po.keys()].filter(quaLoc);
   const win = locWin(await winP, quaLoc);
-  const dsSpu = [...new Set([...spuBan, ...traffic.rows].map((x) => x.spu_key).concat(spuPo, win.ma, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
+  const dsSpu = [...new Set([...spuBan, ...traffic.rows].map((x) => x.spu_key).concat(spuPo, win.ma, tungBan, spuLoc && quaLoc(spuLoc) ? spuLoc : []))];
   const [anh, ten] = await Promise.all([
     thongTinSpu(dsSpu).catch((e) => {
       console.error('[anh-spu]', e.message || e);

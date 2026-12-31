@@ -9,6 +9,8 @@ import Kpi from '../components/Kpi';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 import { KpiNhom80, KpiSpuCoBan, PhanKhucNhom, TopSpu } from '../components/SanPhamPhan';
 import XemTeam from '../components/XemTeam';
+import LocTich from '../components/LocTich';
+import LyDoTangGiam, { chuTangGiam, lechGia } from '../components/LyDoTangGiam';
 
 function pctText(p) {
   if (p == null) return '';
@@ -37,6 +39,7 @@ const Ico = {
 };
 
 const ngayVn = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
+const TANG_GIA = 0.1; // Việt Nam: giá tăng từ 10% mới báo
 const TIP = {
   phan_khuc: (d) => `Theo số bán 30 ngày đến ${ngayVn(d.ton_ngay || d.to)} của cả ${d.ton_dv ? 'Global' : 'Việt Nam, gộp mọi kho'}: từ 30 là Bán chạy, 10–29 Bán thường, 1–9 Bán chậm, 0 Tồn xấu. Hàng chế tác xét 60 ngày.`,
   sl_30: (d) => `Số bán 30 ngày đến ${ngayVn(d.ton_ngay || d.to)}, hàng chế tác 60 ngày. ${d.ton_dv ? 'Chọn team thì chỉ tính kho của team đó.' : 'Theo kho đang lọc, không chia theo team.'}`,
@@ -46,6 +49,8 @@ const TIP = {
     d.co_the_ban_ngay
       ? `Tồn trừ hàng đang giữ cho đơn, theo ${d.ton_dv ? 'POS' : 'Sapo'} sáng ${ngayVn(d.co_the_ban_ngay)}.`
       : `Không có số ${d.ton_dv ? 'POS' : 'Sapo'} lưu cho ngày này.`,
+  tang_giam: () =>
+    `Số bán 30 ngày đến ngày cuối bộ lọc so với 30 ngày liền trước, trừ đơn hủy và hoàn. Bấm vào số để xem lý do. In đậm khi lệch từ 50%. Giá cao / thấp: giá so với Việt Nam lệch từ 20% so với mức thường của nước đó.`,
   view: (d) => `Lượt xem đến nay của video đăng trong khoảng ngày lọc, chỉ kênh của các đơn vị.`,
 };
 
@@ -258,15 +263,36 @@ function BangKenh({ rows }) {
 const NAVY = '#252e80';
 const NAVY_SOFT = 'rgba(37,46,128,0.28)';
 
-function DonViKinhDoanh({ filters }) {
+function DonViKinhDoanh({ filters, projects }) {
   const { data, error, loading, refreshing } = useApi('/api/dvkd', filters);
   const [dvFocus, setDvFocus] = useState('');
   const [spXem, setSpXem] = useState(null);
   const [spTeam, setSpTeam] = useState(null);
+  const [spLyDo, setSpLyDo] = useState(null);
+  const [locCb, setLocCb] = useState([]); // Global: các mục đang tích ở cột Cảnh báo
   // Bấm lại đúng team → bỏ chọn.
   const toggleDv = useCallback((dv) => setDvFocus((c) => (c === dv ? '' : dv)), []);
   const units = data?.units || [];
   const locSp = useMemo(() => locTheoTeam(filters, dvFocus), [filters, dvFocus]);
+  const { data: tg, error: tgLoi, loading: tgTai } = useApi('/api/tang-giam', locSp);
+  const tgMa = useMemo(() => {
+    const m = new Map((tg?.rows || []).map((r) => [r.spu_key, r]));
+    if (m.has('B0084')) m.set('B0049', m.get('B0084')); // đổi mã, số bán đã gộp
+    return m;
+  }, [tg]);
+  const xemCaHai = !projects?.length || ['vietnam', 'global'].every((p) => projects.includes(p));
+  const locGia = useMemo(() => ({ from: filters.from, to: filters.to }), [filters.from, filters.to]); // mức thường tính trên mọi mã
+  const { data: soGia } = useApi('/api/so-gia', locGia, { tat: !xemCaHai });
+  const canhBao = useMemo(() => {
+    const m = new Map();
+    if (!data?.ton_dv) return m;
+    for (const [k, x] of tgMa) {
+      const lech = lechGia(x, soGia);
+      const ds = [lech.cao.length && 'cao', lech.thap.length && 'thap', x.canh_bao === 'giam' && 'luong'].filter(Boolean);
+      if (ds.length) m.set(k, { lech, ds });
+    }
+    return m;
+  }, [data, tgMa, soGia]);
 
   const drawDt = useCallback(
     (canvas) => {
@@ -309,12 +335,20 @@ function DonViKinhDoanh({ filters }) {
     if (inf?.ten && !m.has(loc)) get({ spu_key: loc, ten_san_pham: inf.ten });
     // Mã đang về mà kỳ này chưa bán, chưa có video vẫn hiện.
     if (!dvFocus) for (const k of data?.spu_po || []) if (!m.has(k)) get({ spu_key: k, ten_san_pham: data.spu_info?.[k]?.ten || '' });
+    // Global: mã đang bị cảnh báo mà ngày lọc không bán cái nào vẫn hiện, để không sót.
+    if (data?.ton_dv)
+      for (const [k, x] of tgMa) if ((x.canh_bao === 'giam' || (locCb.length && canhBao.get(k)?.ds.some((c) => locCb.includes(c)))) && !m.has(k) && data?.spu_info?.[k]) get({ spu_key: k, ten_san_pham: data.spu_info[k].ten || x.ten_san_pham });
     // Global: chọn team nào thì tồn, có thể bán, SL 30 ngày theo kho của team đó.
     const tonDv = dvFocus && data?.ton_dv?.[dvFocus];
     if (tonDv) for (const x of m.values()) [x.ton, x.co_the_ban, x.sl_30] = tonDv[x.spu_key] || [null, null, null];
     for (const x of m.values()) x.teams.sort((a, b) => b.view - a.view);
     return [...m.values()].sort((a, b) => b.sl - a.sl || (b.view || 0) - (a.view || 0));
-  }, [data, tf, dvFocus]);
+  }, [data, tf, dvFocus, tgMa, canhBao, locCb]);
+
+  const hienRows = useMemo(
+    () => (tg && data?.ton_dv && locCb.length ? dtRows.filter((r) => canhBao.get(r.spu_key)?.ds.some((c) => locCb.includes(c))) : dtRows),
+    [data, dtRows, locCb, canhBao, tg]
+  );
 
   const tongK = useMemo(
     () =>
@@ -344,6 +378,28 @@ function DonViKinhDoanh({ filters }) {
     const u = units.find((x) => x.dv === dv);
     return (u && tenGon(u)) || dv;
   };
+  const oTangGiam = (r) => {
+    const x = tgMa.get(r.spu_key);
+    if (!x) return <span className="muted">{tgTai && !tg && !tgLoi ? '…' : '—'}</span>;
+    const lop = x.canh_bao === 'tang' ? ' is-tang' : x.canh_bao === 'giam' ? ' is-giam' : '';
+    return (
+      <button type="button" className={`dvkd-team-nut${lop}`} title="Bấm để xem lý do" onClick={() => setSpLyDo(x)}>
+        {chuTangGiam(x)}
+      </button>
+    );
+  };
+  // Việt Nam không có cột Cảnh báo, chỉ báo mã tăng giá bất ngờ.
+  const tangGia = laGlobal ? [] : (tg?.rows || []).filter((x) => x.gia_doi >= TANG_GIA).sort((a, b) => b.gia_doi - a.gia_doi);
+  const soMa = (id) => [...canhBao].filter(([k, x]) => x.ds.includes(id) && data.spu_info?.[k]).length;
+  const mucCb = [
+    ...(xemCaHai
+      ? [
+          { id: 'cao', ten: 'Giá cao hơn mức thường', so: soMa('cao') },
+          { id: 'thap', ten: 'Giá thấp hơn mức thường', so: soMa('thap') },
+        ]
+      : []),
+    { id: 'luong', ten: 'Lượng bán bất thường', so: soMa('luong') },
+  ];
   const chuaGanTong = (data.chua_gan || []).reduce((s, g) => s + g.dt, 0);
 
   return (
@@ -351,6 +407,14 @@ function DonViKinhDoanh({ filters }) {
       <RefetchOverlay show={refreshing} />
       <XemAnh sp={spXem} onDong={() => setSpXem(null)} />
       <XemTeam sp={spTeam} tenDv={tenDv} onDong={() => setSpTeam(null)} />
+      <LyDoTangGiam
+        sp={spLyDo}
+        ky={tg?.ky || {}}
+        soGia={xemCaHai ? locGia : null}
+        lech={spLyDo ? canhBao.get(spLyDo.spu_key)?.lech : null}
+        ghiChu={dvFocus && !laGlobal ? 'Số của cả Việt Nam, không chia theo team.' : ''}
+        onDong={() => setSpLyDo(null)}
+      />
       <div className={`kpi-row kpi-row-6 dvkd-kpis${laGlobal ? '' : ' is-1-hang'}`} style={laGlobal ? undefined : { '--so-o': units.length }}>
         {laGlobal ? <KpiSanPham filters={locSp} /> : null}
         {units.map((u) => (
@@ -395,9 +459,19 @@ function DonViKinhDoanh({ filters }) {
             ))}
           </div>
         </div>
+        {tangGia.length ? (
+          <p className="dvkd-tang-gia" title="Giá khách trả của 30 ngày đến ngày cuối bộ lọc tăng từ 10% so với 30 ngày liền trước, so cùng loại hàng.">
+            <strong>Tăng giá bất ngờ:</strong>
+            {tangGia.map((x) => (
+              <button key={x.spu_key} type="button" className="dvkd-team-nut" title={`${x.ten_san_pham} — bấm để xem giá`} onClick={() => setSpLyDo(x)}>
+                {x.spu_key} +{fmt.num(x.gia_doi * 100)}%
+              </button>
+            ))}
+          </p>
+        ) : null}
         <DataTable
           searchPlaceholder="Tìm SPU / tên…"
-          rows={dtRows}
+          rows={hienRows}
           pageSize={5000}
           wrapClassName="dvkd-bang"
           columns={[
@@ -436,23 +510,28 @@ function DonViKinhDoanh({ filters }) {
             },
             ...[
               ['sl_30', 'SL 30N'],
-              ['ton', 'Tồn kho'],
-              ['dang_ve', 'Đang về'],
-              ['co_the_ban', 'Có thể bán'],
               ['sl', 'SL bán'],
+              ['ton', 'Tồn kho'],
+              ['co_the_ban', 'Có thể bán'],
+              ['dang_ve', 'Đang về'],
               ['video', 'Video'],
               ['team', 'Team đăng'],
               ['view', 'Traffic'],
-              ['like', 'Like'],
-              ['comment', 'Comment'],
+              ...(laGlobal ? [['tang_giam', 'Cảnh báo']] : []),
             ].map(([k, label]) => ({
               key: k,
               label,
+              headIcon: k === 'tang_giam' ? <LocTich ten={label} muc={mucCb} chon={locCb} onChange={setLocCb} /> : null,
               className: 'num',
               sort: true,
-              sortValue: (r) => r[k] ?? -1e9,
+              sortValue: (r) => {
+                if (k !== 'tang_giam') return r[k] ?? -1e9;
+                const x = tgMa.get(r.spu_key);
+                return x ? x.sl - x.sl_truoc : 0; // theo số cái tăng / giảm, để mã bán nhiều lên trước
+              },
               tip: TIP[k]?.(data),
               render: (r) =>
+                k === 'tang_giam' ? oTangGiam(r) :
                 k === 'team' && r.team ? (
                   <button
                     type="button"
@@ -467,18 +546,17 @@ function DonViKinhDoanh({ filters }) {
             })),
           ]}
           footer={[
-            { content: `Tổng ${fmt.num(dtRows.length)} mã`, colSpan: 2 },
+            { content: `Tổng ${fmt.num(hienRows.length)} mã`, colSpan: 2 },
             { content: '' },
-            { content: tongTraffic(dtRows, 'sl_30'), className: 'num' },
-            { content: tongTraffic(dtRows, 'ton'), className: 'num' },
-            { content: tongTraffic(dtRows, 'dang_ve'), className: 'num' },
-            { content: tongTraffic(dtRows, 'co_the_ban'), className: 'num' },
-            { content: fmt.num(dtRows.reduce((x, r) => x + r.sl, 0)), className: 'num' },
-            { content: tongTraffic(dtRows, 'video'), className: 'num' },
+            { content: tongTraffic(hienRows, 'sl_30'), className: 'num' },
+            { content: fmt.num(hienRows.reduce((x, r) => x + r.sl, 0)), className: 'num' },
+            { content: tongTraffic(hienRows, 'ton'), className: 'num' },
+            { content: tongTraffic(hienRows, 'co_the_ban'), className: 'num' },
+            { content: tongTraffic(hienRows, 'dang_ve'), className: 'num' },
+            { content: tongTraffic(hienRows, 'video'), className: 'num' },
             { content: '' },
-            { content: tongTraffic(dtRows, 'view'), className: 'num' },
-            { content: tongTraffic(dtRows, 'like'), className: 'num' },
-            { content: tongTraffic(dtRows, 'comment'), className: 'num' },
+            { content: tongTraffic(hienRows, 'view'), className: 'num' },
+            ...(laGlobal ? [{ content: '' }] : []),
           ]}
         />
       </div>

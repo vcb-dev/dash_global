@@ -92,7 +92,7 @@ export default function DataTable({
                     </div>
                   ) : (
                     <>
-                      {col.sort ? <span className="sort-ind" aria-hidden="true" /> : null}
+                      {col.headIcon || (col.sort ? <span className="sort-ind" aria-hidden="true" /> : null)}
                       <span className="th-label" title={col.tip || undefined}>
                         {col.label}
                         {col.tip ? <span className="th-tip"> ⓘ</span> : null}

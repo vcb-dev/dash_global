@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { api, filtersKey, getCurrentProject, peekApi } from './api';
 
 export function useApi(path, filters, opts = {}) {
-  const key = `${path}?${filtersKey(filters)}|project=${getCurrentProject()}|skip=${opts.skipCache ? 1 : 0}`;
+  const key = `${path}?${filtersKey(filters)}|project=${getCurrentProject()}|skip=${opts.skipCache ? 1 : 0}${opts.tat ? '|tat' : ''}`;
   const [data, setData] = useState(() => (!opts.skipCache ? peekApi(path, filters) : null));
   const [error, setError] = useState('');
   const dataKey = useRef(data == null ? '' : key); // số đang hiện là của bộ lọc nào
   const [loading, setLoading] = useState(() => data == null);
 
   useEffect(() => {
+    if (opts.tat) {
+      setData(null);
+      setLoading(false);
+      return undefined;
+    }
     const ac = new AbortController();
     let live = true;
     const timers = [];

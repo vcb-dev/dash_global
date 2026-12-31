@@ -4455,19 +4455,36 @@ table.data tr.row-more button {
 .dvkd-team li strong { min-width: 62px; text-align: right; }
 .dvkd-team-nut { padding: 0 4px; border: 0; background: none; font: inherit; color: #252e80; text-decoration: underline; cursor: pointer; }
 .dvkd-ma { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 1320px; }
+.dvkd-tang-gia { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 0.82rem; }
+.loc-tich-nut { min-width: 18px; min-height: 22px; margin: 0 2px 0 -4px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #fff; font-size: 0.6rem; line-height: 1; vertical-align: middle; cursor: pointer; }
+.loc-tich-nut:hover { background: rgba(255, 255, 255, 0.18); }
+.loc-tich-nut[aria-pressed='true'] { background: #fff; color: #252e80; }
+.loc-tich { position: fixed; z-index: 60; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 8px 24px rgba(22, 30, 90, 0.18); font-size: 0.82rem; }
+.loc-tich label { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.loc-tich label:hover { background: #f1f5f9; }
+.loc-tich label > span:nth-child(2) { flex: 1; }
+.loc-tich input { width: 15px; min-width: 15px; height: 15px; min-height: 15px; margin: 0; padding: 0; }
+.loc-tich > button { margin: 2px 8px 4px; }
+.loc-tich > button:disabled { opacity: 0.45; cursor: default; }
+.dvkd-team-nut.is-tang { color: var(--good, #15803d); font-weight: 700; }
+.dvkd-team-nut.is-giam { color: var(--danger); font-weight: 700; }
+.dvkd-ly-do table { width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 0.82rem; }
+.dvkd-ly-do th, .dvkd-ly-do td { padding: 5px 4px; border-top: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.dvkd-ly-do thead th { border-top: 0; font-weight: 600; color: var(--muted); }
+.dvkd-ly-do td:first-child { text-align: left; }
+.dvkd-bang table.data { table-layout: fixed; width: 100%; min-width: 1240px; }
 .dvkd-bang .badge { white-space: nowrap; }
 .dvkd-page .dvkd-bang table.data th, .dvkd-page .dvkd-bang table.data td { padding-left: 7px; padding-right: 7px; }
 .dvkd-bang .th-tip { display: none; }
 .dvkd-bang th:nth-child(1) { width: 104px; }
 .dvkd-bang th:nth-child(n + 3) { width: 82px; }
-.dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(13) { width: 98px; }
+.dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(12) { width: 98px; }
 /* Màn hẹp: bó cột số lại để cột Tên sản phẩm luôn còn chỗ. */
 @media (max-width: 1540px) {
   .dvkd-bang table.data { min-width: 1130px; }
   .dvkd-bang th:nth-child(1) { width: 92px; }
-  .dvkd-bang th:nth-child(n + 3) { width: 70px; }
-  .dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(13) { width: 88px; }
+  .dvkd-bang th:nth-child(n + 3) { width: 74px; }
+  .dvkd-bang th:nth-child(3), .dvkd-bang th:nth-child(7), .dvkd-bang th:nth-child(10), .dvkd-bang th:nth-child(12) { width: 88px; }
 }
 .dvkd-phu { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 400; }
 .dvkd-anh { flex: none; width: 46px; height: 46px; border-radius: 6px; object-fit: cover; background: var(--line); }

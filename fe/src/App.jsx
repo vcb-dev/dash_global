@@ -1217,7 +1217,7 @@ export default function App() {
               ) : null}
               {page === 'hang-dang-ve' ? <HangDangVe filters={filters} /> : null}
               {page === 'du-kien-nhap' ? <DuKienNhap filters={filters} /> : null}
-              {page === 'dvkd' ? <DonViKinhDoanh filters={filters} /> : null}
+              {page === 'dvkd' ? <DonViKinhDoanh filters={filters} projects={user?.projects} /> : null}
             </Suspense>
           )}
         </div>
