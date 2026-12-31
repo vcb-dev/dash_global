@@ -1,15 +1,15 @@
 /**
  * Mã win, lùi từ ngày cuối kỳ lọc (không theo ngày đầu kỳ). Dùng chung cho trang Việt Nam (dvkd.js) và Global (dvkdGlobal.js).
- * - Win traffic: video đăng trong 3 ngày có tổng trên 10.000 view, tính mọi page kể cả page của thị trường kia và page chưa gán đơn vị.
+ * - Win traffic: video đăng trong 3 ngày có tổng từ 50.000 view, tính mọi page kể cả page của thị trường kia và page chưa gán đơn vị.
  *   API chỉ có view cộng dồn đến lần quét gần nhất nên xem ngày đã qua lâu thì view lớn hơn view của riêng 3 ngày đó.
- * - Win bán: trên 20 sản phẩm trong 7 ngày ở thị trường đang xem, trừ đơn hủy / hoàn, bỏ hộp, dịch vụ, mã trung gian.
+ * - Win bán: từ 20 sản phẩm trong 7 ngày ở thị trường đang xem, trừ đơn hủy / hoàn, bỏ hộp, dịch vụ, mã trung gian.
  * Trả từng dòng theo đơn vị để trang tự cộng lại khi chọn một đơn vị.
  */
 const { loadTraffic } = require('./traffic');
 const { chuanHoaTraffic } = require('./maTraffic');
 const { dvKenh } = require('./donVi');
 
-const MUC_VIEW = 10_000;
+const MUC_VIEW = 50_000;
 const MUC_BAN = 20;
 const luiNgay = (ymd, n) => new Date(Date.parse(`${ymd}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 const mocWin = (moc) => ({ den: moc, view_tu: luiNgay(moc, 2), ban_tu: luiNgay(moc, 6) });
@@ -17,7 +17,7 @@ const mocWin = (moc) => ({ den: moc, view_tu: luiNgay(moc, 2), ban_tu: luiNgay(m
 const datMuc = (ds, k, muc) => {
   const m = new Map();
   for (const r of ds) m.set(r.spu_key, (m.get(r.spu_key) || 0) + r[k]);
-  return [...m].filter(([, v]) => v > muc).map(([ma]) => ma);
+  return [...m].filter(([, v]) => v >= muc).map(([ma]) => ma);
 };
 
 /** `loadBan(từ, đến)` trả [{ spu_key, ten, dv, sl }]; `dvXem`: chỉ tính page của các đơn vị này (khi đang lọc kho). */

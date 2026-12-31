@@ -4455,6 +4455,19 @@ table.data tr.row-more button {
 .dvkd-team li strong { min-width: 62px; text-align: right; }
 .dvkd-team-nut { padding: 0 4px; border: 0; background: none; font: inherit; color: #252e80; text-decoration: underline; cursor: pointer; }
 .dvkd-ma { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-win-nut { width: 20px; height: 20px; margin-left: 7px; padding: 0; border: 1px solid #c7d0ee; border-radius: 50%; background: #eef1fb; color: var(--navy); font-size: 0.74rem; font-weight: 700; line-height: 1; vertical-align: 1px; cursor: help; }
+.dk-win-nut:hover, .dk-win-nut[aria-expanded='true'] { background: var(--navy); border-color: var(--navy); color: #fff; }
+@media (pointer: coarse) { .dk-win-nut { width: 28px; height: 28px; } }
+.dk-win { position: fixed; z-index: 60; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 12px 32px rgba(22, 30, 90, 0.2); font-size: 0.82rem; }
+.dk-win h3 { margin: 0 0 4px; font-size: 0.92rem; color: var(--navy); }
+.dk-win section { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; padding: 10px 0; }
+.dk-win section + section { border-top: 1px solid var(--line); }
+.dk-win-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #eef1fb; color: var(--navy); }
+.dk-win p { margin: 0; }
+.dk-win-muc { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px !important; }
+.dk-win-muc b { font-size: 1.05rem; color: var(--navy); font-variant-numeric: tabular-nums; }
+.dk-win-ky { margin-top: 2px !important; font-size: 0.74rem; color: var(--muted); line-height: 1.35; }
+.dk-win-chan { padding-top: 9px; border-top: 1px solid var(--line); font-size: 0.76rem; font-weight: 600; }
 .loc-tich-nut { min-width: 18px; min-height: 22px; margin: 0 2px 0 -4px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #fff; font-size: 0.6rem; line-height: 1; vertical-align: middle; cursor: pointer; }
 .loc-tich-nut:hover { background: rgba(255, 255, 255, 0.18); }
 .loc-tich-nut[aria-pressed='true'] { background: #fff; color: #252e80; }

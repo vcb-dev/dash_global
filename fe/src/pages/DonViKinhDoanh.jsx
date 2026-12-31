@@ -9,6 +9,7 @@ import Kpi from '../components/Kpi';
 import PageLoading, { RefetchOverlay } from '../components/PageLoading';
 import { KpiNhom80, KpiSpuCoBan, PhanKhucNhom, TopSpu } from '../components/SanPhamPhan';
 import XemTeam from '../components/XemTeam';
+import DieuKienWin from '../components/DieuKienWin';
 import LocTich from '../components/LocTich';
 import LyDoTangGiam, { chuTangGiam, lechGia } from '../components/LyDoTangGiam';
 
@@ -20,6 +21,12 @@ function pctText(p) {
 const tongTraffic = (rows, k) => {
   const co = rows.filter((r) => r[k] != null);
   return co.length ? fmt.num(co.reduce((x, r) => x + r[k], 0)) : '—';
+};
+
+/** Trung bình view mỗi video của các mã đang hiện. */
+const tbTraffic = (rows) => {
+  const [view, video] = rows.reduce((s, r) => [s[0] + (r.view || 0), s[1] + (r.video || 0)], [0, 0]);
+  return video ? fmt.num(view / video) : '—';
 };
 
 const Ico = {
@@ -50,7 +57,7 @@ const TIP = {
       : `Không có số ${d.ton_dv ? 'POS' : 'Sapo'} lưu cho ngày này.`,
   tang_giam: () =>
     `Số bán 30 ngày đến ngày cuối bộ lọc so với 30 ngày liền trước, trừ đơn hủy và hoàn. Bấm vào số để xem lý do. In đậm khi lệch từ 50%. Giá cao / thấp: giá so với Việt Nam lệch từ 20% so với mức thường của nước đó.`,
-  view: (d) => `Lượt xem đến nay của video đăng trong khoảng ngày lọc, chỉ kênh của các đơn vị.`,
+  traffic: () => 'Trung bình view mỗi video đăng trong khoảng ngày lọc (tổng view chia số video), chỉ kênh của các đơn vị.',
 };
 
 function AnhSpu({ src, ten, onXem }) {
@@ -142,7 +149,7 @@ function dongMaWin(data, dv) {
   const tonDv = dv && data.ton_dv?.[dv];
   if (tonDv) for (const x of m.values()) x.co_the_ban = tonDv[x.spu_key]?.[1] ?? null;
   return [...m.values()]
-    .map((x) => ({ ...x, win_view: x.view > w.muc_view, win_ban: x.ban > w.muc_ban, trang: x.trang.sort((a, b) => b.view - a.view) }))
+    .map((x) => ({ ...x, win_view: x.view >= w.muc_view, win_ban: x.ban >= w.muc_ban, trang: x.trang.sort((a, b) => b.view - a.view) }))
     .filter((x) => x.win_view || x.win_ban)
     .sort((a, b) => b.win_view - a.win_view || b.ban - a.ban || b.view - a.view);
 }
@@ -177,7 +184,7 @@ function BangMaWin({ data, dv, onXem }) {
           label: 'Win',
           sort: true,
           sortValue: (r) => (r.win_view ? 2 : 0) + (r.win_ban ? 1 : 0),
-          tip: `Traffic: trên ${fmt.num(w.muc_view)} view trong 3 ngày. Bán: trên ${fmt.num(w.muc_ban)} sản phẩm trong 7 ngày.`,
+          tip: `Traffic: từ ${fmt.num(w.muc_view)} view trong 3 ngày. Bán: từ ${fmt.num(w.muc_ban)} sản phẩm trong 7 ngày, trừ đơn hủy và hoàn.`,
           render: (r) => [r.win_view && 'Traffic', r.win_ban && 'Bán'].filter(Boolean).join(' + '),
         },
         {
@@ -340,7 +347,10 @@ function DonViKinhDoanh({ filters, projects }) {
     // Global: chọn team nào thì tồn, có thể bán, SL 30 ngày theo kho của team đó.
     const tonDv = dvFocus && data?.ton_dv?.[dvFocus];
     if (tonDv) for (const x of m.values()) [x.ton, x.co_the_ban, x.sl_30] = tonDv[x.spu_key] || [null, null, null];
-    for (const x of m.values()) x.teams.sort((a, b) => b.view - a.view);
+    for (const x of m.values()) {
+      x.teams.sort((a, b) => b.view - a.view);
+      x.traffic = x.video ? x.view / x.video : x.view; // trung bình view mỗi video
+    }
     return [...m.values()].sort((a, b) => b.sl - a.sl || (b.view || 0) - (a.view || 0));
   }, [data, tf, dvFocus, tgMa, canhBao, locCb]);
 
@@ -502,7 +512,7 @@ function DonViKinhDoanh({ filters, projects }) {
               ['dang_ve', 'Đang về'],
               ['video', 'Video'],
               ['team', 'Team đăng'],
-              ['view', 'Traffic'],
+              ['traffic', 'Traffic'],
               ...(laGlobal ? [['tang_giam', 'Cảnh báo']] : []),
             ].map(([k, label]) => ({
               key: k,
@@ -541,7 +551,7 @@ function DonViKinhDoanh({ filters, projects }) {
             { content: tongTraffic(hienRows, 'dang_ve'), className: 'num' },
             { content: tongTraffic(hienRows, 'video'), className: 'num' },
             { content: '' },
-            { content: tongTraffic(hienRows, 'view'), className: 'num' },
+            { content: tbTraffic(hienRows), className: 'num' },
             ...(laGlobal ? [{ content: '' }] : []),
           ]}
         />
@@ -561,6 +571,7 @@ function DonViKinhDoanh({ filters, projects }) {
             <h2>
               Mã win
               {dvFocus ? <span className="muted"> · {dvFocus}</span> : null}
+              <DieuKienWin win={data.ma_win} />
             </h2>
             {dvFocus ? (
               <button type="button" className="linkish" onClick={() => setDvFocus('')}>
