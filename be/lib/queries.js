@@ -547,7 +547,8 @@ function sqlSanHuyPred(orderAlias = 'o') {
 
 /** Tiền ở DT xuất: hàng đã rời kho là tính đủ, kể cả cả hai đơn của khách đổi hàng (chốt 28/12/2026). Số đơn xuất cũng không lọc dem_don. */
 function tienXuat(bieuThuc, orderAlias = 'o') {
-  return bieuThuc.replaceAll(sqlTienGoc(orderAlias), `${orderAlias}.${currentSchema() === 'vietnam' ? 'tong_tien' : 'tong_sau_giam'}`);
+  // Global: hs_xuat đổi sang tỷ giá ngày xuất (tyGiaNgay.js).
+  return bieuThuc.replaceAll(sqlTienGoc(orderAlias), currentSchema() === 'vietnam' ? `${orderAlias}.tong_tien` : `(${orderAlias}.tong_sau_giam * ${orderAlias}.hs_xuat)`);
 }
 
 /** Đơn còn tính là bán (bỏ hủy/hoàn): dùng cho số lượng bán, khách hàng, tồn xấu. DT chốt và DT xuất KHÔNG dùng. */
@@ -1006,7 +1007,7 @@ function sqlOverviewVnRollup(q, params) {
 
 /** Tiền của đơn khi tính DT thành công. VN: đơn đổi được tính đủ khi đơn cũ bị bỏ vì khách đã trả hàng (bu_tc, xem donDoi.js). */
 function tienTc(bieuThuc) {
-  return bieuThuc.replace(/\bo\.(tien_goc|tong_sau_giam)\b/g, currentSchema() === 'vietnam' ? '(o.tong_sau_giam + o.bu_tc)' : 'o.tong_sau_giam');
+  return bieuThuc.replace(/\bo\.(tien_goc|tong_sau_giam)\b/g, currentSchema() === 'vietnam' ? '(o.tong_sau_giam + o.bu_tc)' : '(o.tong_sau_giam * o.hs_tc)'); // hs_tc: tỷ giá ngày giao (tyGiaNgay.js)
 }
 
 /** Đếm đơn thành công. VN: đơn khách trả hết và dòng trừ hàng trả thì không đếm (xem donDoi.js). */

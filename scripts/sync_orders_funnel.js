@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { Client } = require(path.join(__dirname, '..', 'be', 'node_modules', 'pg')); // eslint-disable-line
 const { maTrungGianLines, writeMaTrungGian } = require('./lib/ma_trung_gian');
+const { tyGiaVcb } = require('./lib/ty_gia_vcb');
 
 function loadEnv(p) {
   const env = { ...process.env };
@@ -63,15 +64,75 @@ const STATUS_HOAN_1P = 15; // part_returned
 
 /**
  * Fallback tỷ giá POS→VND (tỷ giá cấu hình trên shop Pancake, không phải market).
- * Override: FX_JPY / FX_THB / FX_USD trong .env.
+ * KHÓA CỨNG (31/12/2026), .env không ghi đè: đây là tỷ giá của mọi đơn trước 01/12/2026, đổi là lệch hết tháng cũ.
  * USD shop ≈ 256 (đã suy từ analytics residual), không dùng ~25000.
  */
-const FX_FALLBACK = {
-  VND: 1,
-  JPY: Number(ENV.FX_JPY) || 159.09,
-  THB: Number(ENV.FX_THB) || 7.4227,
-  USD: Number(ENV.FX_USD) || 256,
-};
+const FX_FALLBACK = { VND: 1, JPY: 159.09, THB: 7.4227, USD: 256 };
+
+/**
+ * Đơn lên từ ngày này nhân tỷ giá Vietcombank của ngày lên đơn; đơn trước đó giữ tỷ giá cố định ở trên.
+ * Người dùng chốt 31/12/2026: áp dụng cả tháng 12/2026, từ tháng 11 trở về trước giữ nguyên. Thử ngày khác: --vcb-tu=<ngày> --dry=<file>
+ */
+const VCB_TU_NGAY = '2026-12-01';
+const vcbTu = (process.argv.find((a) => a.startsWith('--vcb-tu=')) || '').slice(9) || VCB_TU_NGAY;
+if (vcbTu !== VCB_TU_NGAY && !process.argv.some((a) => a.startsWith('--dry='))) {
+  throw new Error('--vcb-tu chỉ dùng để thử, phải kèm --dry=<file>');
+}
+
+/** Tỷ giá các ngày đã chốt, lưu trong database từ những lần kéo trước. Ngày trùng với ngày kéo thì bỏ vì trong ngày còn đổi. */
+async function tyGiaDaLuu() {
+  const c = new Client({ connectionString: ENV.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
+  await c.connect();
+  try {
+    const r = await c.query("SELECT noi_dung FROM global.dash_tep WHERE ten = 'ty_gia_global'");
+    const j = r.rows[0]?.noi_dung;
+    if (!j) return {};
+    const ngayKeo = new Date(j.luc).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 10);
+    return Object.fromEntries(Object.entries(j.ngay || {}).filter(([d]) => d < ngayKeo));
+  } finally {
+    await c.end();
+  }
+}
+
+/**
+ * Đơn sale chọn nhầm tiền Việt trên POS (số tiền gõ là Yên / Baht). Chỉ đổi khi POS còn ghi VND, sale sửa rồi thì tự thôi.
+ * Baht trên POS ghi theo đơn vị nhỏ (1 Baht = 100) nên phải nhân 100.
+ */
+const NHAM_TIEN = { 4914: 'JPY', 5964: 'THB' };
+function suaNhamTien(orders, items, tgLines) {
+  const nhan = new Map();
+  for (const [id, ccy] of Object.entries(NHAM_TIEN)) {
+    const o = orders.get(id);
+    if (!o || o.order_currency !== 'VND') continue;
+    const k = ccy === 'JPY' ? 1 : 100;
+    o.order_currency = ccy;
+    for (const c of ['tong_tien', 'tong_giam', 'tong_sau_giam']) o[c] *= k;
+    nhan.set(id, k);
+    console.log(`Đơn ${id}: POS ghi VND, tính là ${ccy}`);
+  }
+  for (const it of items) {
+    const k = nhan.get(it.order_id);
+    if (k) for (const c of ['gia_niem_yet', 'gia_niem_yet_goc', 'giam_moi_sp', 'tong_giam_dong']) if (it[c]) it[c] *= k;
+  }
+  for (const t of tgLines) if (nhan.has(t.order_id) && t.gia_tri_native) t.gia_tri_native *= nhan.get(t.order_id);
+}
+
+/** Tỷ giá cho be/lib/tyGiaNgay.js: DT xuất, thành công nhân tỷ giá của ngày xuất, ngày giao. */
+function ghiTyGiaChoDash(orders, vcb) {
+  const macDinh = (kho) => (kho === 'KHO THÁI LAN' ? 'THB' : kho === 'KHO MỸ' ? 'USD' : 'JPY');
+  const ngay = {};
+  for (const o of orders.values()) {
+    for (const d of [o.ngay, o.ngay_xuat, o.ngay_thanh_cong]) {
+      if (d && d >= vcbTu && !ngay[d]) ngay[d] = Object.fromEntries(['THB', 'JPY', 'USD'].map((c) => [c, Number((vcb(c, d) * (c === 'JPY' ? 1 : 100)).toFixed(4))]));
+    }
+  }
+  const khac = {};
+  for (const o of orders.values()) if (o.order_currency !== macDinh(o.kho)) khac[o.order_id] = o.order_currency;
+  const co_dinh = { THB: FX_FALLBACK.THB * 100, JPY: FX_FALLBACK.JPY, USD: FX_FALLBACK.USD * 100 };
+  const f = path.join(__dirname, '..', 'be', '.cache', 'ty_gia_global.json');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ luc: new Date().toISOString(), tu: vcbTu, co_dinh, ngay, khac }));
+}
 
 function fq(t) {
   return `"${SCHEMA}"."${t}"`;
@@ -289,6 +350,8 @@ async function main() {
     console.log('');
   }
 
+  suaNhamTien(orders, items, tgLines);
+
   // Tỷ giá theo ngày×kho từ analytics/sale (VND) — chỉ nhận ngày đơn-tiền tệ, khớp số đơn
   console.log('Fetching analytics rates (VND)...');
   const sale = await apiGet('analytics/sale', {
@@ -393,7 +456,7 @@ async function main() {
   );
 
   // POS quy đổi bằng tỷ giá cố định trên shop → dùng thẳng, không suy theo ngày. Suy ngược chỉ để cảnh báo khi POS đổi tỷ giá.
-  const CO_DINH = new Set(['VND', 'JPY', 'THB']);
+  const CO_DINH = new Set(['VND', 'JPY', 'THB', 'USD']); // USD suy theo ngày từng ra 7.822–25.003, chốt cố định 25.600
   for (const ccy of ['JPY', 'THB']) {
     const rs = [...rateByDayWhCur].filter(([k]) => k.endsWith(`|${ccy}`)).map(([, r]) => r).sort((a, b) => a - b);
     const giua = rs[rs.length >> 1];
@@ -410,8 +473,18 @@ async function main() {
     return currencyRate[ccy] != null ? currencyRate[ccy] : fxOf(ccy);
   }
 
+  const dungVcb = (o) => Boolean(vcbTu && o.ngay && o.ngay >= vcbTu);
+  // Cả ngày xuất, ngày giao: DT xuất và thành công cần tỷ giá các ngày đó.
+  const vcb = vcbTu
+    ? await tyGiaVcb([...orders.values()].flatMap((o) => [o.ngay, o.ngay_xuat, o.ngay_thanh_cong]).filter((d) => d && d >= vcbTu), await tyGiaDaLuu())
+    : null;
+  if (vcbTu) console.log(`Tỷ giá Vietcombank theo ngày lên đơn, từ ${vcbTu}`);
+  const tyGia = {}; // chỉ để so khi chạy --dry
+
   for (const o of orders.values()) {
-    const rate = rateForOrder(o);
+    const cu = rateForOrder(o);
+    const rate = dungVcb(o) ? vcb(String(o.order_currency || 'VND').toUpperCase(), o.ngay) : cu;
+    tyGia[o.order_id] = { ccy: o.order_currency, cu, moi: rate };
     o.tong_tien = (o.tong_tien || 0) * rate;
     o.tong_giam = (o.tong_giam || 0) * rate;
     o.tong_sau_giam = (o.tong_sau_giam || 0) * rate;
@@ -446,7 +519,7 @@ async function main() {
 
   const dryArg = process.argv.find((a) => a.startsWith('--dry='));
   if (dryArg) {
-    fs.writeFileSync(dryArg.slice(6), JSON.stringify({ orderRows, items, tgLines }));
+    fs.writeFileSync(dryArg.slice(6), JSON.stringify({ orderRows, items, tgLines, tyGia }));
     console.log('[dry] chỉ ghi file, không đụng DB');
     return;
   }
@@ -623,6 +696,7 @@ async function main() {
       FROM ${fq('fact_don_hang_moi_nhat')}
       WHERE ngay BETWEEN $1::date AND $2::date`, [from, to]);
     console.log('DB moi_nhat', check.rows[0]);
+    if (vcb && SCHEMA === 'global') ghiTyGiaChoDash(orders, vcb);
     console.log('OK lan_tai', lanTai);
   } finally {
     await client.end();

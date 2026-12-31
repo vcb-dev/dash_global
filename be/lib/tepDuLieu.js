@@ -1,5 +1,5 @@
 /**
- * 6 file dữ liệu phụ (phiếu trả, tiền cọc, đơn đổi Global, page của đơn Global, lý do hoàn / hủy, khu vực và giới tính khách) do scripts/nap_*.js ghi ở máy nạp dữ liệu.
+ * 7 file dữ liệu phụ (phiếu trả, tiền cọc, đơn đổi Global, page của đơn Global, lý do hoàn / hủy, khu vực và giới tính khách, tỷ giá theo ngày) do các script ghi ở máy nạp dữ liệu.
  * Web thật không có các file đó nên đọc bản trong bảng global.dash_tep (scripts/day_tep_len_db.js đẩy lên) rồi ghi vào be/.cache.
  * File ở máy mới hơn bản trong bảng thì giữ nguyên. Ở đây chỉ ĐỌC database.
  */
@@ -8,7 +8,7 @@ const path = require('path');
 
 const GOC_BE = path.basename(path.dirname(__dirname)) === 'dist' ? path.join(__dirname, '..', '..') : path.join(__dirname, '..');
 const THU_MUC = path.join(GOC_BE, '.cache');
-const TEP = ['don_tra', 'tien_coc', 'don_doi_global', 'page_don_global', 'ly_do_hoan_huy', 'khach_vung'];
+const TEP = ['don_tra', 'tien_coc', 'don_doi_global', 'page_don_global', 'ly_do_hoan_huy', 'khach_vung', 'ty_gia_global'];
 const TTL = 5 * 60 * 1000;
 const TTL_LOI = 20 * 1000;
 

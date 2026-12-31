@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const tyGiaNgay = require('./tyGiaNgay');
 const GOC_BE = path.basename(path.dirname(__dirname)) === 'dist' ? path.join(__dirname, '..', '..') : path.join(__dirname, '..');
 const FILE_DOI = path.join(GOC_BE, '.cache', 'don_doi_global.json');
 const TTL = 10 * 60 * 1000;
@@ -108,10 +109,12 @@ async function lay(q) {
 
 const RE_DON = /(?:"global"|\bglobal)\.(?:"fact_don_hang_moi_nhat"|fact_don_hang_moi_nhat\b)/g;
 const RE_TAM = /\bglobal\.don_doi_tam\b/g;
-const canApDung = (sql) => (/\b(tien_goc|dem_don)\b/.test(sql) && sql.search(RE_DON) >= 0) || sql.search(RE_TAM) >= 0;
+const RE_COT = /\b(tien_goc|dem_don|hs_xuat|hs_tc)\b/;
+const canApDung = (sql) => (RE_COT.test(sql) && sql.search(RE_DON) >= 0) || sql.search(RE_TAM) >= 0;
 function thayBang(sql, bang) {
-  const s = /\b(tien_goc|dem_don)\b/.test(sql)
-    ? sql.replace(RE_DON, () => `(SELECT m_.*, greatest(m_.tong_sau_giam - coalesce(x_.tru,0), 0) AS tien_goc, x_.k IS NULL AS dem_don FROM global.fact_don_hang_moi_nhat m_ LEFT JOIN ${bang} x_ ON x_.k = m_.order_id)`)
+  const tg = tyGiaNgay.RE_HS.test(sql) ? tyGiaNgay.manhSql() : { cot: '', ghep: '' };
+  const s = RE_COT.test(sql)
+    ? sql.replace(RE_DON, () => `(SELECT m_.*, greatest(m_.tong_sau_giam - coalesce(x_.tru,0), 0) AS tien_goc, x_.k IS NULL AS dem_don${tg.cot} FROM global.fact_don_hang_moi_nhat m_ LEFT JOIN ${bang} x_ ON x_.k = m_.order_id${tg.ghep})`)
     : sql;
   return s.replace(RE_TAM, () => bang);
 }
