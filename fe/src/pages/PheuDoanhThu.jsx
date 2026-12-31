@@ -265,13 +265,21 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
       label: 'SPU',
       search: true,
       render: (r) => (
-        <button type="button" className="linkish" onClick={() => applyChartFilter({ spu: r.spu_key })}>
+        <button type="button" className="linkish" title={r.spu_key} onClick={() => applyChartFilter({ spu: r.spu_key })}>
           {r.spu_key}
           {r.cho_hang_po ? <span className="tag-po"> chờ hàng PO</span> : null}
         </button>
       ),
     },
-    { key: 'ten_san_pham', label: 'Tên SP' },
+    {
+      key: 'cho_ngay',
+      label: 'Số ngày chờ',
+      tip: 'Đơn chốt sớm nhất của mã mà chưa xuất: số ngày chờ tính đến ngày cuối bộ lọc.',
+      sort: true,
+      sortValue: (r) => r.cho_ngay ?? -1,
+      render: (r) => (r.cho_ngay == null ? '—' : `${fmt.num(r.cho_ngay)} ngày`),
+    },
+    { key: 'ten_san_pham', label: 'Tên SP', cellStyle: () => ({ width: '100%' }), render: (r) => <span title={r.ten_san_pham}>{r.ten_san_pham}</span> },
     {
       key: 'don_chot',
       label: 'Số đơn',
@@ -564,7 +572,7 @@ function PheuDoanhThu({ filters, doTheo = 'phat_sinh' }) {
                         0;
                       const dt = rows.reduce((s, r) => s + (Number(r.dt_chot) || 0), 0);
                       return [
-                        { content: `Tổng ${fmt.num(rows.length)} mã`, colSpan: 2 },
+                        { content: `Tổng ${fmt.num(rows.length)} mã`, colSpan: 3 },
                         { content: fmt.num(don), className: 'num' },
                         { content: fmt.moneyFull(dt), className: 'num' },
                       ];

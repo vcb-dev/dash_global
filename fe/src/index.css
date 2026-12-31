@@ -4551,6 +4551,10 @@ table.data tr.row-more button {
   .pheo-page .pheo-bridge-kho .table-card .table-wrap.pheo-spu-age-table { flex: 1 1 0; min-height: 0; max-height: none; }
   .pheo-page .pheo-bridge-kho .table-card table.data :is(th, td) { padding: 3px 5px; font-size: 0.64rem; }
   .pheo-page .pheo-bridge-kho .table-card td:nth-child(2):not(.num) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  /* Bảng chốt chưa xuất: Tên SP chiếm hết chỗ còn lại, dài quá mới cắt */
+  .pheo-page .pheo-bridge-kho .table-card .pheo-spu-age-table td:nth-child(2) { max-width: none; }
+  .pheo-page .pheo-bridge-kho .table-card .pheo-spu-age-table tbody td:nth-child(1) { max-width: 134px; overflow: hidden; text-overflow: ellipsis; }
+  .pheo-page .pheo-bridge-kho .table-card .pheo-spu-age-table tbody td:nth-child(3) { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pheo-page .pheo-bridge-kho .table-card-head { flex: 0 0 auto; flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .pheo-page .pheo-bridge-kho .seg-btn { padding: 2px 10px; font-size: 0.66rem; }
   .pheo-page .pheo-bridge-row { font-size: 0.68rem; }

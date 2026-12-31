@@ -6266,9 +6266,10 @@ async function pheoDoanhThu(q) {
         SELECT z.spu_key,
                coalesce(sum(z.dt_line),0)::float AS dt_chot,
                count(DISTINCT z.order_id) FILTER (WHERE z.dem_don)::int AS don_chot,
-               coalesce(sum(z.sl),0)::float AS sl_chot
+               coalesce(sum(z.sl),0)::float AS sl_chot,
+               min(z.ngay) FILTER (WHERE z.dem_don) AS ngay_cho
         FROM (
-          SELECT ct.spu_key, o.order_id, o.dem_don,
+          SELECT ct.spu_key, o.order_id, o.dem_don, o.ngay,
                  CASE WHEN ${sqlSanHuyPred('o')} THEN 0 ELSE coalesce(ct.so_luong, 0) END::float AS sl,
                  ${TIEN_DONG} AS dt_line
           FROM ${fq('fact_don_hang_ct_moi_nhat')} ct
@@ -6401,7 +6402,9 @@ async function pheoDoanhThu(q) {
              x.dt_thanh_cong, x.don_thanh_cong, x.dt_hoan, x.don_hoan,
              CASE WHEN x.don_chot = 0 THEN NULL ELSE x.don_thanh_cong::float / x.don_chot END AS ty_le_tc,
              (x.don_waitting > 0 AND x.dang_ve > 0) AS cho_hang_po
+             ${tuoiCho ? `, ($2::date - c.ngay_cho)::int AS cho_ngay` : ''}
       FROM x
+      ${tuoiCho ? 'LEFT JOIN chot c ON c.spu_key = x.spu_key' : ''}
       ${dimSpuJoin}
       WHERE 1=1 ${dimSpuWhere}
         AND ${
