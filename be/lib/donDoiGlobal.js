@@ -1,8 +1,9 @@
 /**
- * Đơn đổi hàng Global: DT chốt chỉ tính 1 đơn, DT xuất vẫn tính cả hai lần xuất (chốt 28/12/2026).
+ * Đơn đổi hàng Global: đổi khi đơn cũ chưa xuất kho thì DT chốt chỉ tính 1 đơn; đơn cũ đã xuất rồi mới đổi thì chốt giữ nguyên,
+ * tính cả hai đơn như DT xuất (chốt 01/01/2027).
  *
  * Khách đổi size / đổi hàng thì sale tạo đơn mới đủ giá, đơn cũ chuyển sang hoàn. DT chốt giữ nguyên cả đơn hoàn nên
- * phải bỏ đơn cũ, chỉ tính đơn mới, cả tiền (tien_goc) lẫn số đơn (dem_don) — cùng đơn với DT thành công.
+ * đơn cũ chưa xuất thì phải bỏ, chỉ tính đơn mới, cả tiền (tien_goc) lẫn số đơn (dem_don) — cùng đơn với DT thành công.
  * Đơn đổi đã hủy / hoàn mà không có đơn nào thay tiếp thì bỏ đơn đổi, giữ đơn cũ.
  * Nhận biết: ghi chú đơn mới có chữ «đơn đổi …» (scripts/nap_don_doi_global.js đọc từ POS ghi ra file) và cùng khách có đơn trước đó.
  * Số trong ghi chú có khi là giá tiền nên chỉ nhận là mã đơn cũ khi đơn đó cùng khách.
@@ -25,7 +26,7 @@ const HUY = new Set(['returned', 'canceled', 'part_returned']);
 
 // Ghép theo mã khách và theo số điện thoại ở hai nhánh riêng: gộp bằng OR thì database phải so từng cặp đơn (gần 2 giây).
 const SQL_CAP = `WITH d AS MATERIALIZED (
-    SELECT order_id, trang_thai_ten, ngay, inserted_at, tong_sau_giam, nullif(customer_id,'') AS khach,
+    SELECT order_id, trang_thai_ten, ngay, inserted_at, tong_sau_giam, ngay_xuat IS NOT NULL AS xuat, nullif(customer_id,'') AS khach,
       nullif(regexp_replace(coalesce(bill_phone,''),'[^0-9]','','g'),'') AS so
     FROM global.fact_don_hang_moi_nhat WHERE tong_sau_giam > 0
   ), n AS MATERIALIZED (SELECT * FROM d WHERE order_id = ANY($1)
@@ -37,7 +38,7 @@ const SQL_CAP = `WITH d AS MATERIALIZED (
     SELECT n.order_id AS moi, c.* FROM cap JOIN n ON n.order_id = cap.moi JOIN d c ON c.order_id = cap.cu
     WHERE c.order_id <> n.order_id AND c.inserted_at < n.inserted_at)
   SELECT n.order_id AS moi, n.trang_thai_ten AS moi_st, n.ngay::text AS moi_ngay, n.inserted_at::text AS moi_luc, n.tong_sau_giam::float AS moi_tien,
-    c.order_id AS cu, c.trang_thai_ten AS cu_st, c.inserted_at::text AS cu_luc, c.tong_sau_giam::float AS cu_tien, n.ngay - c.ngay AS cach,
+    c.order_id AS cu, c.trang_thai_ten AS cu_st, c.inserted_at::text AS cu_luc, c.tong_sau_giam::float AS cu_tien, c.xuat AS cu_xuat, n.ngay - c.ngay AS cach,
     EXISTS (SELECT 1 FROM global.fact_don_hang_ct_moi_nhat a JOIN global.fact_don_hang_ct_moi_nhat b ON b.spu_key = a.spu_key
       WHERE a.order_id = n.order_id AND b.order_id = c.order_id) AS trung_ma
   FROM n LEFT JOIN hop c ON c.moi = n.order_id`;
@@ -87,6 +88,7 @@ function tinhTru(cap, maTheoDon) {
   const laCu = new Set(capDoi.map((c) => c.cu));
   for (const c of capDoi) {
     const { moi } = c;
+    if (c.cu_xuat) continue; // đã xuất rồi mới đổi: chốt giữ cả hai đơn
     const boMoi = ['returned', 'canceled'].includes(c.moi_st) && !laCu.has(moi);
     const k = boMoi ? moi : c.cu;
     const t = Math.min(c.cu_tien, c.moi_tien);

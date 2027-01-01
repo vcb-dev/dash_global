@@ -15,8 +15,9 @@
  * chỉ có trong câu truy vấn dùng bu_tc. Đơn trả hết mọi món thì không đếm (dem_tc = false).
  * Đơn cũ đã trừ hàng trả thì đơn đổi được tính đủ giá ở thành công (cột bu_tc). Phiếu trả đọc từ file do scripts/nap_don_tra.js ghi;
  * file cũ chưa có từng món thì bỏ cả đơn có trả hàng.
- * DT chốt và DT xuất (chốt 28/12/2026, cột tien_goc): giữ giá trị ban đầu, không trừ hủy / hoàn / mất cọc, riêng đơn đổi
- * chỉ tính 1 đơn (đơn mới), cả tiền lẫn số đơn (cột dem_don), và chỉ ở DT chốt; DT xuất tính cả hai.
+ * DT chốt và DT xuất (chốt 28/12/2026, cột tien_goc): giữ giá trị ban đầu, không trừ hủy / hoàn / mất cọc, riêng khách đổi
+ * khi đơn cũ CHƯA xuất kho thì chỉ tính 1 đơn (đơn mới), cả tiền lẫn số đơn (cột dem_don), và chỉ ở DT chốt. Đơn cũ đã xuất rồi mới đổi thì
+ * chốt của ngày đó giữ nguyên, tính cả hai đơn như DT xuất (chốt 01/01/2027).
  * Ngoại lệ (chốt 28/12/2026): đơn sàn (TikTok Shop, Shopee…) hủy khi chưa xuất kho thì không tính DT chốt; đã xuất rồi mới hoàn vẫn tính.
  * Hủy khi hàng chưa rời kho rồi trả lại tiền (chốt 28/12/2026): Sapo ghi «refunded» nên database để là hoàn → coi là đơn hủy. Hoàn là hàng đã gửi rồi quay về.
  * Phí ship: DT xuất và thành công có tính, DT chốt không tính (chốt 29/12/2026, xem SHIP).
@@ -121,7 +122,7 @@ function tinhTru(moi, cu, phieu, cungKhach = new Map()) {
       const daTra = o.fs === 'paid';
       if (daTra) truMoi += t;
       cong(daTra ? n.k : o.k, t);
-      chiTiet.push({ moi: n.id, ngay: n.ngay, tien_moi: n.tien, moi_k: n.k, cu_k: o.k, cu_tc: o.co_tc, cu: o.id, ngay_cu: o.ngay, tien_cu: o.tien, da_tra_don_cu: daTra, co_phieu: coPhieu, do_theo_khach: doTheoKhach, tru: t });
+      chiTiet.push({ moi: n.id, ngay: n.ngay, tien_moi: n.tien, moi_k: n.k, cu_k: o.k, cu_tc: o.co_tc, cu_xuat: o.co_xuat, cu: o.id, ngay_cu: o.ngay, tien_cu: o.tien, da_tra_don_cu: daTra, co_phieu: coPhieu, do_theo_khach: doTheoKhach, tru: t });
     }
     n.tinh_lai = n.tien - truMoi;
   }
@@ -129,12 +130,13 @@ function tinhTru(moi, cu, phieu, cungKhach = new Map()) {
 }
 
 /**
- * Đơn đổi ở DT chốt: mỗi cặp chỉ tính 1 đơn, cả tiền lẫn số đơn (chốt 28/12/2026). Đơn cũ đã hoàn nên bỏ đơn cũ, đơn mới tính đủ
+ * Đơn đổi ở DT chốt: đơn cũ đã xuất kho rồi mới đổi thì giữ cả hai đơn (chốt 01/01/2027). Đổi khi đơn cũ chưa xuất thì mỗi cặp chỉ tính 1 đơn,
+ * cả tiền lẫn số đơn: bỏ đơn cũ, đơn mới tính đủ
  * — cùng đơn với DT thành công. Ngoại lệ: đơn cũ vẫn là doanh thu thành công thì giữ đơn cũ; đơn đổi đã hủy / hoàn mà không có
  * đơn nào thay tiếp thì bỏ đơn đổi. Đơn có trong Map trả về là đơn không đếm.
  */
 function tinhTruChot(moi, cu, phieu, cungKhach, chiTiet, loaiTc) {
-  const cap = chiTiet.map((x) => ({ n: { k: x.moi_k, tien: x.tien_moi, tinh: true }, o: { k: x.cu_k, tien: x.tien_cu }, t: x.tru,
+  const cap = chiTiet.filter((x) => !x.cu_xuat).map((x) => ({ n: { k: x.moi_k, tien: x.tien_moi, tinh: true }, o: { k: x.cu_k, tien: x.tien_cu }, t: x.tru,
     giuCu: x.da_tra_don_cu && x.cu_tc && !loaiTc.has(x.cu_k) }));
   const daCo = new Set(chiTiet.map((x) => x.moi_k + '|' + x.cu_k));
   for (const n of moi) {
@@ -143,7 +145,7 @@ function tinhTruChot(moi, cu, phieu, cungKhach, chiTiet, loaiTc) {
       && (n.luc - o.luc <= NGAY_TOI_DA * 86400 || (o.khach && o.khach === n.khach)));
     if (!ds.length && cungKhach.has(n.k)) ds = [cungKhach.get(n.k)];
     for (const o of ds) {
-      if (o.loai_kho || !(o.tien > 0) || daCo.has(n.k + '|' + o.k) || (n.tinh && o.tinh)) continue;
+      if (o.co_xuat || o.loai_kho || !(o.tien > 0) || daCo.has(n.k + '|' + o.k) || (n.tinh && o.tinh)) continue;
       cap.push({ n, o, t: Math.min(o.tien, phieu.has(o.id) ? phieu.get(o.id) : o.tien, n.tien), giuCu: false });
     }
   }
